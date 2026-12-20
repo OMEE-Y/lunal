@@ -220,6 +220,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.107.1
         version: 5.107.1(@types/react@19.3.0)(react@19.3.1)
+      '@tiun/sdk':
+        specifier: ^0.12.0
+        version: 0.12.0
       '@xterm/addon-fit':
         specifier: 0.10.0
         version: 0.10.0(@xterm/xterm@5.5.0)
@@ -2770,6 +2773,9 @@ packages:
     resolution: {integrity: sha512-KbNjXivytiyb05KMYWDX0tS1AEswvJ+4d7/8FEiahnEzc1DZ9eSxl08hFBQ0apn1WIxNAWN4qjfbbSKKj9XNCQ==}
     engines: {node: '>=22.0.0'}
     hasBin: true
+
+  '@tiun/sdk@0.12.0':
+    resolution: {integrity: sha512-MkQvig6HyyQNMVy2R/uVKx69FOpZQvl7G8zlU4fmQbHE/dDfgycDTYpo8kQdbL1jeVmpinzz9wxrb45bwZnPkg==}
 
   '@tokenizer/inflate@0.4.1':
     resolution: {integrity: sha512-2mAv+8pkG6GIZiF1kNg1jAjh27IDxEPKwdGul3snfztFerfPGI1LjDezZp3i7BElXompqEtPmoPx6c2wgtWsOA==}
@@ -9454,6 +9460,8 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@tiun/sdk@0.12.0': {}
 
   '@tokenizer/inflate@0.4.1':
     dependencies:

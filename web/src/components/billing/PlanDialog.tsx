@@ -83,7 +83,7 @@ export function SelfHostPlan({ className }: { className?: string }) {
     checkout.mutate(undefined, {
       onError: (error) => toast.error("Couldn't open checkout", { description: apiErrorMessage(error) }),
     })
-  const busy = checkout.isPending || checkout.isSuccess
+  const busy = checkout.isPending
 
   return (
     <PlanCard

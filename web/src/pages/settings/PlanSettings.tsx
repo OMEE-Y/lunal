@@ -1,18 +1,35 @@
 import { SelfHostPlan, SELF_HOST_PERKS } from '@/components/billing/PlanDialog'
 import { rowsClass, SettingRow, SettingsFrame, SettingsSection } from '@/components/settings/SettingsFrame'
+import { useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Badge from '@/components/ui/Badge'
-import Button from '@/components/ui/Button'
 import { Loading } from '@/components/ui/Spinner'
 import { IconCheck } from '@/icons'
-import { formatPrice, useBilling, usePortal } from '@/hooks/useBilling'
+import { formatPrice, useBilling, useCheckout } from '@/hooks/useBilling'
 import { apiErrorMessage } from '@/lib/apiError'
 import { toast } from '@/lib/toast'
 
-/** The user's plan: Self-host, bought once through Polar. */
+/** The user's plan: Self-host, bought once through Tiun. */
 export default function PlanSettings() {
   const billing = useBilling()
-  const portal = usePortal()
+  const checkout = useCheckout()
   const data = billing.data
+  // ?buy=1, from the website's "Buy lifetime": opens checkout once the plan is known.
+  const [params, setParams] = useSearchParams()
+  const buy = params.get('buy') === '1'
+  const ready = !!data
+  const canBuy = !!data?.enabled && !data.licensed
+  useEffect(() => {
+    if (!buy || !ready) return
+    setParams({}, { replace: true })
+    if (canBuy) {
+      checkout.mutate(undefined, {
+        onError: (error) => toast.error("Couldn't open checkout", { description: apiErrorMessage(error) }),
+      })
+    }
+    // checkout.mutate is stable; this runs once, when the plan arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buy, ready, canBuy, setParams])
 
   return (
     <SettingsFrame title="Plan" description="Lunal runs on your own agent subscriptions and sandbox keys.">
@@ -49,19 +66,7 @@ export default function PlanSettings() {
                 ))}
               </ul>
             </div>
-            <SettingRow title="Receipts" description="Your order and invoice, on Polar.">
-              <Button
-                size="sm"
-                loading={portal.isPending}
-                onClick={() =>
-                  portal.mutate(undefined, {
-                    onError: (error) => toast.error("Couldn't open receipts", { description: apiErrorMessage(error) }),
-                  })
-                }
-              >
-                Open
-              </Button>
-            </SettingRow>
+            <SettingRow title="Receipts" description="Tiun emailed your receipt when you bought it." />
           </div>
         </SettingsSection>
       ) : (

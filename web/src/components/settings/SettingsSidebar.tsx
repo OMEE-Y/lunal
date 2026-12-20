@@ -13,7 +13,7 @@ export const SETTINGS_PAGES = [
   { group: null, to: '/settings', label: 'General', icon: IconSettings, keywords: 'defaults new task harness model effort' },
   { group: null, to: '/settings/appearance', label: 'Appearance', icon: IconSun, keywords: 'theme dark light background dots color' },
   { group: null, to: '/settings/keyboard', label: 'Keyboard shortcuts', icon: IconKeyboard, keywords: 'keys hotkeys keybindings shortcuts command palette' },
-  { group: null, to: '/settings/plan', label: 'Plan', icon: IconKey, keywords: 'billing payment license self-host price receipt invoice polar' },
+  { group: null, to: '/settings/plan', label: 'Plan', icon: IconKey, keywords: 'billing payment license self-host price receipt invoice tiun' },
   { group: null, to: '/settings/environments', label: 'Environments', icon: IconLayers, keywords: 'repos setup script env vars machine snapshot' },
   { group: 'Connections', to: '/settings/agents', label: 'Agents', icon: IconBot, keywords: 'keys api subscription login claude codex opencode gemini' },
   { group: 'Connections', to: '/settings/sandboxes', label: 'Sandboxes', icon: IconCube, keywords: 'vm provider e2b daytona modal vercel pause idle delete running' },

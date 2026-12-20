@@ -38,12 +38,12 @@ export const api = import.meta.env.PUBLIC_API_URL || 'https://api.lunal.cloud/ap
 
 // Buying: the button checks Clerk's session (the same instance as the app, so
 // the sign-in is shared across lunal.cloud). Signed out goes to the app's login
-// and back; signed in goes straight to Polar's checkout. The key is public, as
+// and back; signed in goes to the app's Plan settings, which open Tiun's checkout. The key is public, as
 // in web/.env.production.
 export const clerkKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsubHVuYWwuY2xvdWQk'
 
 // The Self-host price the page is built with, in cents: the charged price
-// (Polar's) and the crossed-out one (the database's selfhost.originalCents).
+// (Tiun's) and the crossed-out one (the database's selfhost.originalCents).
 // The page swaps in the live pair from the API when it answers.
 export const selfHostPrice = { amount: 499, currency: 'usd', original: 4999 }
 

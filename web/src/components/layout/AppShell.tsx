@@ -8,6 +8,7 @@ import SettingsSidebar from '@/components/settings/SettingsSidebar'
 import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import QuickInputHost from '@/components/tasks/QuickInput'
+import TiunLicenseSync from '@/components/billing/TiunLicenseSync'
 import { useSettings } from '@/hooks/useSettings'
 import { useCommands } from '@/lib/shortcuts/dispatcher'
 import { setKeybindingOverrides, useShortcutHint } from '@/lib/shortcuts/store'
@@ -232,6 +233,7 @@ export default function AppShell() {
         </div>
       </div>
       <QuickInputHost />
+      <TiunLicenseSync />
       <CommandPaletteHost onOpen={closeDrawer} />
     </div>
   )

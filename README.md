@@ -178,7 +178,7 @@ pnpm start:core
 | `PREVIEW_BASE_URL` | For previews | A wildcard DNS record (`*.preview.example.com`) pointing at core. |
 | `GITHUB_APP_*` | For GitHub | A GitHub App to clone repos and open PRs (all of its values or none). |
 | `R2_*` | Recommended | Cloudflare R2 for uploads, daemon binaries and saved work (all of its values or none). |
-| `BILLING_ENABLED`, `POLAR_*` | No | Paid licenses through Polar. Off: anyone can start tasks. |
+| `BILLING_ENABLED`, `TIUN_*` | No | Paid licenses through Tiun. Off: anyone can start tasks. |
 | `ADMIN_API_KEY` | No | Turns on the admin API at `/admin/v1`. |
 
 **Web (app).** A static build. In production it's a Cloudflare Worker serving `web/dist` (`web/wrangler.jsonc`):
@@ -212,7 +212,7 @@ A pnpm workspace:
 ## Tech stack
 
 - **Frontend:** React 19, React Router 7, TanStack Query, Tailwind CSS v4, Framer Motion, Monaco Editor, xterm.js, Clerk.
-- **Backend:** Node, Express 5, Prisma, Postgres, WebSockets, Clerk, Polar (billing), Cloudflare R2.
+- **Backend:** Node, Express 5, Prisma, Postgres, WebSockets, Clerk, Tiun (billing), Cloudflare R2.
 - **Sandbox:** Bun (daemon), the Claude Agent SDK, the Codex app server, the Agent Client Protocol, and a Debian image with a desktop.
 - **Website:** Astro.
 - **Tooling:** TypeScript everywhere, pnpm workspaces, Vitest, oxlint, GitHub Actions.

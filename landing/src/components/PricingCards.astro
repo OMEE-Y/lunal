@@ -66,7 +66,8 @@ const money = (cents: number) =>
     .catch(() => {}) // Keeps the price the page was built with.
 
   // Buy lifetime. Clerk loads on first hover or click, not for every visitor.
-  // Signed out: the app's login, then back here. Signed in: straight to Polar.
+  // Signed out: the app's login, then back here. Signed in: the app's Plan
+  // settings, which open Tiun's checkout over the page (?buy=1).
   const buy = document.querySelector('[data-buy]')
   const buyError = document.querySelector('[data-buy-error]')
   let clerkLoading
@@ -109,22 +110,8 @@ const money = (cents: number) =>
         location.assign(`${appUrl}/auth?redirect_url=${encodeURIComponent(back.href)}`)
         return // The button keeps loading while the page changes.
       }
-      const token = await clerk.session.getToken()
-      const res = await fetch(`${api}/billing/checkout`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      })
-      const body = await res.json().catch(() => ({}))
-      if (res.ok && body.data?.url) {
-        location.assign(body.data.url)
-        return
-      }
-      // Already has it: the app is where it lives.
-      if (body.error?.code === 'already_licensed') {
-        location.assign(`${appUrl}/dashboard`)
-        return
-      }
-      fail(body.error?.message || "Couldn't start checkout. Try again.")
+      // Already bought: the app shows the plan instead of checkout.
+      location.assign(`${appUrl}/settings/plan?buy=1`)
     } catch {
       fail("Couldn't start checkout. Try again.")
     }

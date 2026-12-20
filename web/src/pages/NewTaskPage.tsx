@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useRepoBranches } from '@/hooks/useGithub'
 import { FaApple, FaLinux, FaWindows } from 'react-icons/fa'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { IconAdd, IconBranch, IconLayers, IconLock, IconSettings } from '@/icons'
 import AgentMenu from '@/components/tasks/AgentMenu'
 import ConnectProviderDialog from '@/components/providers/ConnectProviderDialog'
@@ -59,19 +59,9 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const settings = useSettings()
   const picture = useBackgroundImage(background.style === 'image' ? settings.data?.backgroundImage : null)
   const defaults = settings.data?.defaults
-  const [params, setParams] = useSearchParams()
-  // Back from Polar's checkout: wait for the payment to land.
-  const [checkedOut] = useState(() => params.get('checkout') === 'success')
-  const billing = useBilling(checkedOut)
+  const billing = useBilling()
   const needsPlan = billing.data?.enabled === true && !billing.data.licensed
   const [planOpen, setPlanOpen] = useState(() => !!returned?.planNeeded)
-  useEffect(() => {
-    if (!checkedOut) return
-    setParams({}, { replace: true })
-  }, [checkedOut, setParams])
-  useEffect(() => {
-    if (checkedOut && billing.data?.licensed) toast.success('You’re on the Self-host plan', { description: 'Start your first task.' })
-  }, [checkedOut, billing.data?.licensed])
 
   // The unsent message comes back, with the environment it was for.
   const [prompt, setPrompt] = useState(() => returned?.prompt ?? newTaskDraft()?.text ?? '')
