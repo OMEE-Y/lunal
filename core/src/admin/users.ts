@@ -24,7 +24,7 @@ const findUser = async (id: string) => {
 }
 
 export interface UserChange {
-  /** Give the Self-host license (as if bought), or take it away. Neither charges nor refunds in Polar. */
+  /** Give the Self-host license (as if bought), or take it away. Neither charges nor refunds in Tiun. */
   license?: boolean
   role?: 'USER' | 'ADMIN'
   /** Block (ban in Clerk: signed out, can't sign in or use the API) or unblock. */

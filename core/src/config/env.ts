@@ -39,7 +39,7 @@ const schema = z.object({
 
   /**
    * Payments on or off. false hides the Self-host plan and lets anyone start
-   * tasks, even with Polar's keys set (for local development).
+   * tasks, even with Tiun's keys set (for local development).
    */
   BILLING_ENABLED: z
     .enum(['true', 'false', '1', '0'])
@@ -47,16 +47,20 @@ const schema = z.object({
     .transform((value) => value === 'true' || value === '1'),
 
   /**
-   * Polar payments for the Self-host license. Without all three, billing is off
+   * Tiun payments for the Self-host license. Without all three, billing is off
    * and anyone can start tasks (a server run for yourself needs no license).
+   * API & Webhook → API Keys in Tiun's dashboard. A server secret.
    */
-  POLAR_ACCESS_TOKEN: z.string().trim().min(1).optional(),
-  /** The webhook endpoint's secret, for /api/webhooks/polar. */
-  POLAR_WEBHOOK_SECRET: z.string().trim().min(1).optional(),
-  /** The Self-host license: a one-time product in Polar. */
-  POLAR_SELFHOST_PRODUCT_ID: z.string().trim().min(1).optional(),
-  /** Polar's sandbox (test payments) or production. */
-  POLAR_SERVER: z.enum(['sandbox', 'production']).default('sandbox'),
+  TIUN_API_KEY: z.string().trim().min(1).optional(),
+  /** The checkout snippet's id (public: the app loads checkout with it). */
+  TIUN_SNIPPET_ID: z.string().trim().min(1).optional(),
+  /** The Self-host license: a one-time product in Tiun (p-live-… or p-test-…). */
+  TIUN_SELFHOST_PRODUCT_ID: z.string().trim().min(1).optional(),
+  /** Tiun's sandbox (test payments) instead of live. Its key, snippet and product are separate. */
+  TIUN_SANDBOX: z
+    .enum(['true', 'false', '1', '0'])
+    .default('false')
+    .transform((value) => value === 'true' || value === '1'),
 
   /** Frontend origins allowed by CORS and accepted as the token's `azp` claim. */
   WEB_ORIGINS: csv.default(['http://localhost:3000']),

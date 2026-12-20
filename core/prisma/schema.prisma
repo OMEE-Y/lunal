@@ -47,11 +47,13 @@ model User {
   keybindings                Json?
   /// What new work branches start with, before a name from the task's first message ("lunal/add-search-ab12cd"). Null = "lunal/"; "" = none.
   branchPrefix               String?
-  /// Polar's customer for this user (checkout sets its external id to the user's id).
+  /// The Tiun account that bought the Self-host license (Tiun has its own sign-in). One Tiun purchase licenses one user.
+  tiunUserId                 String?   @unique
+  /// Polar's customer, for licenses bought before the move to Tiun.
   polarCustomerId            String?   @unique
   /// When the Self-host license was bought. Null = not bought, or refunded. Starting tasks needs it.
   selfHostLicensedAt         DateTime?
-  /// The Polar order that bought it, so a refund of that order takes it back.
+  /// The Polar order that bought it, for licenses bought before the move to Tiun.
   selfHostOrderId            String?   @unique
   /// Where they last signed in from, as Clerk resolves it from the session's IP (the IP itself isn't kept): country and city names ("India", "Faridabad").
   country                    String?

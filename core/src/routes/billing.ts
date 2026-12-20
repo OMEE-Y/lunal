@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { requireAuth } from '../middleware/auth.js'
-import { billingStatus, createCheckout, createPortal, publicPrice } from '../services/billing-service.js'
+import { HttpError } from '../lib/http-error.js'
+import { billingStatus, claimLicense, publicPrice } from '../services/billing-service.js'
 
 export const billingRouter = Router()
 
@@ -21,12 +22,15 @@ billingRouter.get('/', async (req, res) => {
   res.json({ data: await billingStatus(req.user!.id) })
 })
 
-/** Starts a Polar checkout for the license. */
-billingRouter.post('/checkout', async (req, res) => {
-  res.json({ data: { url: await createCheckout(req.user!) } })
-})
-
-/** Polar's customer portal: receipts and invoices. */
-billingRouter.post('/portal', async (req, res) => {
-  res.json({ data: { url: await createPortal(req.user!) } })
+/**
+ * After Tiun's checkout: { token } is the Tiun session's verification token
+ * (tiun.getUserVerificationToken()). Grants the license if that Tiun account
+ * bought it. Answers the plan, as GET / does.
+ */
+billingRouter.post('/claim', async (req, res) => {
+  const token = (req.body as { token?: unknown } | undefined)?.token
+  if (typeof token !== 'string' || !token || token.length > 8192) {
+    throw new HttpError(400, 'invalid_token', 'A Tiun verification token is required.')
+  }
+  res.json({ data: await claimLicense(req.user!.id, token) })
 })

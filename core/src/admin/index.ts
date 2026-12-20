@@ -185,6 +185,7 @@ adminRoutes.get('/users', async (req, res) => {
         selfHostLicensedAt: true,
         selfHostOrderId: true,
         polarCustomerId: true,
+        tiunUserId: true,
         country: true,
         city: true,
         github: { select: { login: true } },
@@ -197,8 +198,8 @@ adminRoutes.get('/users', async (req, res) => {
   res.json({
     users: page.map(({ github, _count, selfHostOrderId, ...u }) => ({
       ...u,
-      /** Bought through Polar (else granted here, or none). */
-      licensePaid: selfHostOrderId !== null,
+      /** Bought through Tiun, or earlier Polar (else granted here, or none). */
+      licensePaid: u.selfHostLicensedAt !== null && (selfHostOrderId !== null || u.tiunUserId !== null),
       githubLogin: github?.login ?? null,
       tasks: _count.tasks,
       credentials: _count.credentials,
@@ -470,12 +471,12 @@ adminRoutes.get('/onboarding/source-stats', async (_req, res) => {
 
 const cents = (value: unknown) => (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 1_000_000 ? (value as number) : null)
 
-/** { pricing: { enabled, currency, licenseCents, originalCents } }: the charged price (Polar's) and the crossed-out one. */
+/** { pricing: { enabled, currency, licenseCents, originalCents } }: the charged price (Tiun's) and the crossed-out one. */
 adminRoutes.get('/pricing', async (_req, res) => {
   res.json({ pricing: await pricing() })
 })
 
-/** { licenseCents, originalCents }: originalCents 0 for no crossed-out price. */
+/** { licenseCents, originalCents }: originalCents 0 for no crossed-out price. licenseCents must be Tiun's current price (it's changed in Tiun's dashboard). */
 adminRoutes.put('/pricing', async (req, res) => {
   const body = (req.body ?? {}) as { licenseCents?: unknown; originalCents?: unknown }
   const licenseCents = cents(body.licenseCents)

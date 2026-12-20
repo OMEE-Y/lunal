@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import { formatWithOptions, inspect } from 'node:util'
 
 /*
- * Keeps secrets out of the server's logs. Errors from sandbox providers, Polar,
+ * Keeps secrets out of the server's logs. Errors from sandbox providers, Tiun,
  * GitHub and the rest are logged whole, and some SDKs put the request they
  * made inside the error: its headers (Authorization, an API key header), its
  * URL (a password, a ?token=). Logs go to the host (Railway…), where more
