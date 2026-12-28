@@ -178,9 +178,9 @@ const money = (cents: number) =>
     background: color-mix(in srgb, var(--brand) 45%, #fff);
   }
   /* The closing card's gray painting in light brand pink: its lights are the
-     tint behind it, and its darks are lifted to the brand color. */
-  .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(1.08) contrast(1.2); mix-blend-mode: multiply; }
-  .picture::after { content: ''; position: absolute; inset: 0; background: var(--brand); mix-blend-mode: screen; opacity: 0.85; }
+     tint behind it, and its darks are lifted to a deep brand pink. */
+  .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(1.03) contrast(1.55); mix-blend-mode: multiply; }
+  .picture::after { content: ''; position: absolute; inset: 0; background: var(--brand); mix-blend-mode: screen; opacity: 0.68; }
   [data-price] :global(.price-now) { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; color: var(--ink); }
   [data-price] :global(.price-was) { font-size: 21px; font-weight: 500; color: var(--muted); text-decoration: line-through; }
   [data-price] :global(.price-unit) { font-size: 14px; color: var(--muted); }
