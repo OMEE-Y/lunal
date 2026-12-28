@@ -264,7 +264,7 @@ What the app actually does. Where these differ from the general notes below, **t
 - **FAQ questions** are separate cards, 8px apart: 4% ink fill (6% on hover and while open), no border, 16px corners.
 - **Changelog cards:** the newest four releases in a row (two columns on tablets, one on phones), 4% ink fill, no border, 12px corners, with a muted date and the title at 15px. A pink text link with an arrow follows.
 - **Threads in the hero's preview** are the app's list: the Threads heading with search and + buttons, then two-line rows (52px, 2px apart): the title and age, then the environment (or repo, with the GitHub mark), the sandbox provider's logo and the agent's, or overlapping tiles for two agents. Search opens a small thread search over the preview (type, ↑↓, ↵, Esc). Providers and agents shown there have a key on the preview's own Sandboxes and Agents pages.
-- While you're on another tab, the page's tab title reads "Lunal is waiting"; its own title is back when you return.
+- While you're on another tab, the page's tab title reads "Lunal is waiting"; its own title is back when you return (the web app does the same, `web/src/main.tsx`).
 - "Coming to" is a small muted row, centered under the hero's buttons and in the closing card.
 - Section and feature titles are weight 580; the hero and closing card are 600. Section and feature titles stay on one line (long section titles may wrap on phones), so keep feature titles under about 27 characters.
 
