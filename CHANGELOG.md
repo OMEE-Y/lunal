@@ -6,8 +6,14 @@ Each product has its own version and tag: `web-vX.Y.Z` (web app + core) and `cli
 
 The landing page's changelog (`/changelog`) is built from this file: each release is a `## web 0.1.0 - YYYY-MM-DD` (or `cli`) heading, an optional `### Short title` (shown on the home page's changelog cards), an optional paragraph, then `- ` bullets.
 
-## Unreleased
+## web 0.1.0-beta.37 - 2026-12-29
 
+### A new look for lunal.cloud
+
+- The website is redesigned, with painted backgrounds, feature windows you can click through, and a preview of the app with the current sidebar.
+- The students page is redesigned too, with the steps and what you get as cards.
+- The website's pictures are less than half the size, so pages load faster, most of all on phones.
+- The browser tab reads "Lunal is waiting" while you're on another one, in the app and on the website.
 - A Self-host license granted by hand in admin stays when an old order is refunded.
 - Saved work comes back even if the base branch moved while the task slept, and a failed snapshot leaves no temporary commits behind.
 - Large environment and sandbox setups save instead of failing, and oversized request bodies say what's too large.
