@@ -1,8 +1,6 @@
 ---
 // One feature: a card with a few words beside a large stage: a working piece
-// of the app over the hero's painted ceiling and an animated dot field. The
-// scene goes in the slot.
-import DotField from './DotField.astro'
+// of the app over the hero's painted ceiling. The scene goes in the slot.
 import ceiling from '../assets/ceiling.webp'
 
 interface Props {
@@ -19,7 +17,6 @@ const { title, text } = Astro.props
   </div>
   <div class="stage">
     <img src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" />
-    <DotField class="stage-dots absolute inset-0 -z-10 h-full w-full" />
     <slot />
   </div>
 </article>
@@ -48,17 +45,14 @@ const { title, text } = Astro.props
     padding: 3rem;
     border-radius: 0.875rem;
     overflow: hidden;
-    background: color-mix(in srgb, var(--dots) 7%, var(--paper));
+    background: light-dark(#e9e9e9, #121212);
   }
-  :global(:root[data-theme='dark']) .stage { background: #191216; }
-  /* Each stage shows another part of the ceiling, barely there. */
-  .stage > img { position: absolute; z-index: -20; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% var(--part, 0%); opacity: 0.12; }
+  /* Each stage shows another part of the ceiling, in gray. */
+  .stage > img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% var(--part, 0%); opacity: 0.3; }
   article:nth-child(2) { --part: 69%; }
   article:nth-child(3) { --part: 43%; }
   article:nth-child(4) { --part: 81%; }
   article:nth-child(5) { --part: 69%; }
-  .stage-dots { opacity: 0.6; }
-  :global(:root[data-theme='dark']) .stage-dots { opacity: 0.45; }
 
   @media (min-width: 901px) {
     article:nth-child(even) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }

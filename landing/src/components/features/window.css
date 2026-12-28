@@ -17,7 +17,7 @@
   overflow: hidden;
   border-radius: 12px;
   background: var(--w);
-  box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.16)), 0 30px 60px -18px rgb(30 5 18 / 0.55), 0 8px 20px -8px rgb(30 5 18 / 0.35);
+  box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.16)), 0 30px 60px -18px rgb(0 0 0 / 0.55), 0 8px 20px -8px rgb(0 0 0 / 0.35);
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
