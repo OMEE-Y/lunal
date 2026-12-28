@@ -4,7 +4,6 @@ import Button from '../Button.astro'
 import CloudBand from '../CloudBand.astro'
 import Globe from '../Globe.astro'
 import Icon from '../Icon.astro'
-import JiggIcon from '../JiggIcon.astro'
 import AgentConfetti from '../AgentConfetti.astro'
 import ComingTo from '../ComingTo.astro'
 import { changelog, discord, tryUrl } from '../../data/site'
@@ -28,7 +27,8 @@ const release = latest('web')
           <span class="h-3.5 w-px bg-border-strong" aria-hidden="true"></span>
           <span class="inline-flex items-center gap-1 text-muted transition-colors duration-150 group-hover:text-ink">
             What's new
-            <JiggIcon name="arrowRight" class="size-3.5 transition-transform duration-200 ease-smooth group-hover:translate-x-0.5" />
+            <!-- FiArrowRight from react-icons, inlined: this site has no React. -->
+            <svg class="size-3.5 transition-transform duration-200 ease-smooth group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
           </span>
         </a>
       )
