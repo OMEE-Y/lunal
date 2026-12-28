@@ -47,13 +47,13 @@ const money = (cents: number) =>
   <!-- Students have the same plan free, a year at a time. -->
   <a href={students} class="student group mt-3 flex items-center gap-3.5 rounded-[1.5rem] py-3.5 pr-6 pl-3.5 transition-colors duration-150">
     <span class="grid size-11 shrink-0 place-items-center rounded-[0.875rem] bg-brand/15 text-brand">
-      <!-- LuGraduationCap and FiArrowRight from react-icons, inlined: this site has no React. -->
-      <svg class="size-[1.375rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"></path><path d="M22 10v6"></path><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path></svg>
+      <JiggIcon name="hatGraduation" class="size-6" />
     </span>
     <span class="min-w-0 flex-1">
       <span class="block text-[15px] font-semibold tracking-[-0.01em] text-ink">Student?</span>
       <span class="mt-0.5 block text-[14px] leading-5 text-muted">Get it free for a year.</span>
     </span>
+    <!-- FiArrowRight from react-icons, inlined: this site has no React. -->
     <svg class="size-4 shrink-0 text-muted transition-[color,transform] duration-200 ease-smooth group-hover:translate-x-1 group-hover:text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
   </a>
 </div>
