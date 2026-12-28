@@ -2,7 +2,7 @@
 import FooterArt from './FooterArt.astro'
 import Icon from './Icon.astro'
 import JiggIcon from './JiggIcon.astro'
-import { changelog, discord, facebook, github, home, instagram, linkedin, pricing, privacy, refund, students, tagline, terms, tryUrl, x } from '../data/site'
+import { changelog, discord, facebook, github, home, instagram, linkedin, pricing, privacy, refund, students, tagline, terms, x } from '../data/site'
 import type { JiggName } from '../lib/jigg'
 
 const columns = [
@@ -25,7 +25,6 @@ const columns = [
       { label: 'Instagram', href: instagram },
       { label: 'Facebook', href: facebook },
       { label: 'LinkedIn', href: linkedin },
-      { label: 'Try on Web', href: tryUrl, sameTab: true },
     ],
   },
   {
@@ -74,8 +73,8 @@ const external = (href: string) => /^https?:/.test(href)
                   <a
                     class="text-[14px] text-muted transition-colors duration-150 hover:text-ink"
                     href={link.href}
-                    target={external(link.href) && !(link as any).sameTab ? '_blank' : undefined}
-                    rel={external(link.href) && !(link as any).sameTab ? 'noopener' : undefined}
+                    target={external(link.href) ? '_blank' : undefined}
+                    rel={external(link.href) ? 'noopener' : undefined}
                   >
                     {link.label}
                   </a>
