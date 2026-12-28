@@ -22,8 +22,10 @@ export interface Chat {
 export interface Thread {
   id: string
   title: string
-  /** How long ago it ran; running threads show a live dot instead. */
-  when?: string
+  /** The environment it runs in: the sidebar lists it there. */
+  env: string
+  /** How long ago it ran. */
+  when: string
   chats: Chat[]
 }
 
@@ -33,6 +35,8 @@ export const threads: Thread[] = [
   {
     id: 'flaky',
     title: 'Fix flaky checkout test',
+    env: 'checkout-app',
+    when: '12m',
     chats: [
       {
         id: 'flaky-1',
@@ -72,6 +76,8 @@ export const threads: Thread[] = [
   {
     id: 'paginate',
     title: 'Paginate the orders API',
+    env: 'checkout-app',
+    when: '34m',
     chats: [
       {
         id: 'paginate-1',
@@ -93,6 +99,8 @@ export const threads: Thread[] = [
   {
     id: 'ratelimit',
     title: 'Rate limit the login route',
+    env: 'checkout-app',
+    when: '1h',
     chats: [
       {
         id: 'ratelimit-1',
@@ -109,6 +117,7 @@ export const threads: Thread[] = [
   {
     id: 'darkmode',
     title: 'Dark mode for settings',
+    env: 'storefront',
     when: '2h',
     chats: [
       {
@@ -126,6 +135,7 @@ export const threads: Thread[] = [
   {
     id: 'nplus1',
     title: 'Fix N+1 query in orders',
+    env: 'checkout-app',
     when: '5h',
     chats: [
       {
@@ -143,6 +153,7 @@ export const threads: Thread[] = [
   {
     id: 'vite',
     title: 'Upgrade to Vite 7',
+    env: 'storefront',
     when: '1d',
     chats: [
       {
@@ -160,6 +171,7 @@ export const threads: Thread[] = [
   {
     id: 'webhooks',
     title: 'Retry failed webhooks',
+    env: 'checkout-app',
     when: '2d',
     chats: [
       {
@@ -175,14 +187,15 @@ export const threads: Thread[] = [
   },
   {
     id: 'emails',
-    title: 'Translate onboarding emails',
+    title: 'Translate signup emails',
+    env: 'email-service',
     when: '3d',
     chats: [
       {
         id: 'emails-1',
-        title: 'Translate onboarding emails',
+        title: 'Translate signup emails',
         agent: 'Gemini',
-        ask: 'Translate the three onboarding emails into Spanish, French and German.',
+        ask: 'Translate the three signup emails into Spanish, French and German.',
         answer: `
           <p>Added <code>es</code>, <code>fr</code> and <code>de</code> versions of all three emails. They're picked from the user's locale, with English as the fallback.</p>`,
         usage: usage(22.6, 3.8, 2),
@@ -192,6 +205,7 @@ export const threads: Thread[] = [
   {
     id: 'images',
     title: 'Cache product images',
+    env: 'storefront',
     when: '4d',
     chats: [
       {

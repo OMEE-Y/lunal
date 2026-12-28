@@ -32,6 +32,7 @@ export { default as hatGraduation } from './hat-graduation'
 export { default as history } from './history'
 export { default as info } from './info';
 export { default as keyboard } from './keyboard';
+export { default as layer } from './layer';
 export { default as lock } from './lock'
 export { default as navigation } from './navigation'
 export { default as open } from './open';

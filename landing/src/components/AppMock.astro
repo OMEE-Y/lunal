@@ -17,9 +17,9 @@ const agentNames: AgentName[] = ['Claude Code', 'Codex', 'Gemini', 'OpenCode']
 
 const nav: { id: string; label: string; icon: JiggName }[] = [
   { id: 'new', label: 'New task', icon: 'compose' },
-  { id: 'environments', label: 'Environments', icon: 'cube' },
+  { id: 'environments', label: 'Environments', icon: 'layer' },
   { id: 'agents', label: 'Agents', icon: 'bot' },
-  { id: 'sandboxes', label: 'Sandboxes', icon: 'box' },
+  { id: 'sandboxes', label: 'Sandboxes', icon: 'cube' },
 ]
 
 const views: { id: string; label: string; icon: JiggName }[] = [
@@ -47,8 +47,10 @@ walk(tree)
 const environments = [
   { name: 'checkout-app', repo: 'acme/checkout-app', branch: 'main', extras: 'Scripts · 3 variables' },
   { name: 'storefront', repo: 'acme/storefront', branch: 'main', extras: '1 variable' },
-  { name: 'data-pipeline', repo: 'acme/data-pipeline', branch: 'develop', extras: 'Scripts' },
+  { name: 'email-service', repo: 'acme/email-service', branch: 'develop', extras: 'Scripts' },
 ]
+// The sidebar's threads under the environment they run in, the one used last first.
+const groups = [...new Set(threads.map((thread) => thread.env))].map((name) => ({ name, threads: threads.filter((thread) => thread.env === name) }))
 const agentRows = [
   { name: 'Claude Code', description: 'Anthropic’s coding agent. Use an Anthropic API key or a Claude subscription token.', keys: [{ label: 'Claude Max', hint: 'a91f' }] },
   { name: 'Codex', description: 'OpenAI’s coding agent. Use your ChatGPT plan or an OpenAI API key.', keys: [{ label: 'ChatGPT Pro', hint: '7c2e' }] },
@@ -116,22 +118,56 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
         ))
       }
     </nav>
-    <div class="groups">
-      <section>
-        <h3 class="group">Threads</h3>
-        <ul class="threads" data-running>
+    <div class="threads-head">
+      <h3>Threads</h3>
+      <div class="menu-wrap">
+        <button type="button" class="mini" data-menu="filter" aria-haspopup="menu" aria-expanded="false" aria-label="Filter by environment">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M7 12h10M10 18h4" /></svg>
+        </button>
+        <div class="menu" data-menu-list="filter" role="menu" hidden>
+          <p class="menu-label">Show threads from</p>
           {
-            threads.map((thread, index) => (
-              <li>
-                <button type="button" class:list={['row', 'thread', { on: index === 0 }]} data-thread={thread.id}>
-                  <span class="title">{thread.title}</span>
-                  <span class="when">{thread.when ?? ['12m', '34m', '1h'][index] ?? '1h'}</span>
-                </button>
-              </li>
+            groups.map((group) => (
+              <button type="button" role="menuitemcheckbox" aria-checked="false" class="menu-item" data-pick-env={group.name}>
+                <JiggIcon name="layer" class="ico" />
+                {group.name}
+              </button>
             ))
           }
-        </ul>
-      </section>
+          <button type="button" role="menuitem" class="menu-item clear" data-clear-filter hidden><JiggIcon name="dismiss" class="ico" />Clear filter</button>
+        </div>
+      </div>
+      <button type="button" class="mini" data-nav="new" aria-label="New task"><JiggIcon name="add" class="ico" /></button>
+    </div>
+    <div class="groups">
+      <div class="filtered" data-filtered hidden>
+        <JiggIcon name="layer" class="ico" />
+        <span class="title" data-filter-names></span>
+        <button type="button" class="mini" data-clear-filter aria-label="Clear filter"><JiggIcon name="dismiss" class="ico" /></button>
+      </div>
+      <ul class="envs" data-envs>
+        {
+          groups.map((group) => (
+            <li class="env" data-env={group.name}>
+              <button type="button" class="row env-head" data-toggle-env aria-expanded="true">
+                <JiggIcon name="layer" class="ico" />
+                <span class="name">{group.name}</span>
+                <JiggIcon name="chevronRight" class="ico chev" />
+              </button>
+              <ul class="threads">
+                {group.threads.map((thread) => (
+                  <li>
+                    <button type="button" class:list={['row', 'thread', { on: thread === threads[0] }]} data-thread={thread.id}>
+                      <span class="title">{thread.title}</span>
+                      <span class="when">{thread.when}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))
+        }
+      </ul>
     </div>
     <div class="account">
       <button type="button" class="user">
@@ -296,7 +332,7 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
             </div>
           </div>
           <div class="tray-row">
-            <button type="button" class="chip"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('cube')} />checkout-app<svg class="ico caret" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('chevronDown')} /></button>
+            <button type="button" class="chip"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('layer')} />checkout-app<svg class="ico caret" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('chevronDown')} /></button>
             <button type="button" class="chip push"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('lock')} />Full access<svg class="ico caret" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('chevronDown')} /></button>
           </div>
         </form>
@@ -316,7 +352,7 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
             {
               environments.map((env) => (
                 <button type="button" class="env-row">
-                  <span class="tile"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('cube')} /></span>
+                  <span class="tile"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('layer')} /></span>
                   <span class="who">
                     <span class="name">{env.name}</span>
                     <span class="hint repo">
@@ -531,6 +567,8 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       agent: 'Claude Code',
       effort: 'High',
       access: 'Full access',
+      /** The environments the sidebar is narrowed to; none shows them all. */
+      filter: [] as string[],
     }
     for (const tab of $$('[data-tab]')) if (!state.chatOf[tab.dataset.of!]) state.chatOf[tab.dataset.of!] = tab.dataset.tab!
 
@@ -641,7 +679,11 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       const li = document.createElement('li')
       li.innerHTML = `<button type="button" class="row thread" data-thread="${id}"><span class="title"></span><span class="when">now</span></button>`
       li.querySelector('.title')!.textContent = title
-      $('[data-running]').prepend(li)
+      // Where new tasks start in this preview; the environment used last comes first.
+      const env = $('[data-env="checkout-app"]')
+      env.querySelector('.threads')!.prepend(li)
+      $('[data-envs]').prepend(env)
+      if (state.filter.length && !state.filter.includes('checkout-app')) setFilter([...state.filter, 'checkout-app'])
       const chat = addChat(id, title, text)
       state.chatOf[id] = chat
       showThread(id)
@@ -693,6 +735,19 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       for (const list of $$('[data-menu-list]')) list.hidden = true
       for (const button of $$('[data-menu]')) button.setAttribute('aria-expanded', 'false')
     }
+    function setFilter(names: string[]) {
+      state.filter = names
+      for (const env of $$('[data-env]')) env.hidden = names.length > 0 && !names.includes(env.dataset.env!)
+      for (const item of $$('[data-pick-env]')) {
+        item.classList.toggle('on', names.includes(item.dataset.pickEnv!))
+        item.setAttribute('aria-checked', String(names.includes(item.dataset.pickEnv!)))
+      }
+      $('[data-filtered]').hidden = names.length === 0
+      $('[data-filter-names]').textContent = names.join(', ')
+      $('.menu [data-clear-filter]').hidden = names.length === 0
+      $('[data-menu="filter"]').classList.toggle('on', names.length > 0)
+    }
+
     function syncMenus() {
       for (const item of $$('[data-pick-agent]')) item.classList.toggle('on', item.dataset.pickAgent === state.agent)
       for (const item of $$('[data-pick-effort]')) item.classList.toggle('on', item.dataset.pickEffort === state.effort)
@@ -850,6 +905,17 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
 
       const thread = hit('[data-thread]')
       if (thread) return showThread(thread.dataset.thread!)
+      const envRow = hit('[data-toggle-env]')
+      if (envRow) {
+        const shut = envRow.parentElement!.classList.toggle('shut')
+        return envRow.setAttribute('aria-expanded', String(!shut))
+      }
+      const pickEnv = hit('[data-pick-env]')?.dataset.pickEnv
+      if (pickEnv) return setFilter(state.filter.includes(pickEnv) ? state.filter.filter((name) => name !== pickEnv) : [...state.filter, pickEnv])
+      if (hit('[data-clear-filter]')) {
+        setFilter([])
+        return closeMenus()
+      }
       const navRow = hit('[data-nav]')
       if (navRow) {
         setPage(navRow.dataset.nav!)
@@ -1170,36 +1236,121 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     background: var(--a-wash-strong);
     color: var(--a-fg);
   }
-  [data-preview] .group {
-    padding: 0.5rem 0.625rem 0.375rem;
+  /* Threads, under the environment they run in */
+  [data-preview] .threads-head {
+    position: relative;
+    z-index: 6;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+    margin-top: 0.75rem;
+    padding: 0 0.75rem 0 1.125rem;
+  }
+  [data-preview] .threads-head h3 {
+    flex: 1;
     color: var(--a-muted);
     font-size: 12.5px;
     font-weight: 600;
   }
+  [data-preview] .mini {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--a-subtle);
+    transition:
+      background-color 150ms,
+      color 150ms;
+  }
+  [data-preview] .mini .ico {
+    width: 14px;
+    height: 14px;
+  }
+  [data-preview] .mini:hover {
+    background: var(--a-wash);
+    color: var(--a-fg);
+  }
+  [data-preview] .mini.on,
+  [data-preview] .mini[aria-expanded='true'] {
+    background: var(--a-wash-strong);
+    color: var(--a-fg);
+  }
+  [data-preview] .threads-head .menu {
+    top: calc(100% + 6px);
+    bottom: auto;
+    width: 15rem;
+  }
+  [data-preview] .threads-head .menu-item .ico {
+    color: var(--a-subtle);
+  }
+  [data-preview] .threads-head .clear {
+    margin-top: 4px;
+  }
   [data-preview] .groups {
     flex: 1;
     min-height: 0;
-    margin-top: 1.25rem;
     padding: 0 0.5rem 1rem;
     overflow: hidden;
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
   }
-  [data-preview] .groups section {
-    margin-bottom: 1rem;
+  [data-preview] .filtered {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 32px;
+    margin-bottom: 6px;
+    padding: 0 4px 0 0.625rem;
+    border-radius: 6px;
+    background: var(--a-wash);
+    color: var(--a-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  [data-preview] .filtered > .ico {
+    color: var(--a-subtle);
+  }
+  [data-preview] .env:not(:first-child) {
+    margin-top: 10px;
+  }
+  [data-preview] .env-head {
+    gap: 0.5rem;
+    color: var(--a-fg);
+  }
+  [data-preview] .env-head .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  [data-preview] .env-head .chev {
+    width: 12px;
+    height: 12px;
+    margin-left: -4px;
+    transform: rotate(90deg);
+    transition: transform 200ms var(--ease);
+  }
+  [data-preview] .env.shut .chev {
+    transform: none;
+  }
+  /* Shut, it still shows the thread you're on. */
+  [data-preview] .env.shut .threads > li:not(:has(.on)) {
+    display: none;
   }
   [data-preview] .threads {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    margin-top: 2px;
   }
+  /* Titles start where the environment's name does. */
   [data-preview] .thread {
     gap: 0.5rem;
-  }
-  [data-preview] .thread .spin {
-    width: 14px;
-    height: 14px;
-    margin: 0 1px;
+    padding-left: 34px;
+    font-weight: 400;
   }
   [data-preview] .title {
     flex: 1;
@@ -1212,9 +1363,6 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     color: var(--a-faint);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-  }
-  [data-preview] .thread {
-    font-weight: 400;
   }
   [data-preview] .live {
     position: relative;
