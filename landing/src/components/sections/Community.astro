@@ -14,7 +14,11 @@ import { discord, tryUrl } from '../../data/site'
   <div class="community-card relative isolate mx-auto overflow-hidden max-w-[72rem] rounded-[1.25rem] px-8 py-20 text-center max-mobile:rounded-[0.875rem] max-mobile:px-5 max-mobile:py-14" data-reveal-group>
     <img class="community-ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" />
     <div class="flex flex-col items-center">
-      <img class="community-logo rounded-[0.875rem]" src="/logo-128.png" alt="" width="80" height="80" data-reveal style="--rise: 10px" />
+      <!-- The statue cut out like a sticker, as on the app's sign-in: outlined in black, or white in dark. -->
+      <span class="block size-24" data-reveal style="--rise: 10px">
+        <img class="logo-light" src="/logo-cut.webp" alt="" width="96" height="96" loading="lazy" decoding="async" />
+        <img class="logo-dark" src="/logo-cut-dark.webp" alt="" width="96" height="96" loading="lazy" decoding="async" />
+      </span>
       <h2 class="mt-6 text-[clamp(1.5rem,2.8vw,2rem)] leading-[1.15] font-semibold tracking-[-0.025em] text-balance" data-reveal style="--rise: 14px; --delay: 60ms">
         Start your first task today
       </h2>
@@ -46,9 +50,11 @@ import { discord, tryUrl } from '../../data/site'
     object-fit: cover;
     opacity: 0.12;
   }
-  .community-logo {
-    box-shadow:
-      0 0 0 1px var(--border),
-      0 10px 30px -12px rgb(0 0 0 / 0.3);
+  .logo-dark,
+  :global(:root[data-theme='dark']) .logo-light {
+    display: none;
+  }
+  :global(:root[data-theme='dark']) .logo-dark {
+    display: block;
   }
 </style>
