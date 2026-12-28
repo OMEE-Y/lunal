@@ -117,6 +117,18 @@ export function usePurchases() {
     }
   }
 
+  /** Apple's own sheet for a code from App Store Connect: apps may not ask for one themselves. */
+  const redeem = async (): Promise<PurchaseResult> => {
+    if (!shop) return 'failed'
+    try {
+      const purchase = await shop.store.openRedeemOfferCode()
+      // None: they closed it, or the App Store delivers the purchase on its own, which the flow is listening for.
+      return purchase ? resultOf(await shop.flow.processPurchase(purchase)) : 'canceled'
+    } catch (error) {
+      return shop.store.isUserCancelledError(error) ? 'canceled' : 'failed'
+    }
+  }
+
   const restore = async (): Promise<PurchaseResult> => {
     if (!shop) return 'failed'
     try {
@@ -128,5 +140,5 @@ export function usePurchases() {
     }
   }
 
-  return { canBuy: !!shop, price: shop?.product.displayPrice, buy, restore }
+  return { canBuy: !!shop, price: shop?.product.displayPrice, buy, redeem, restore }
 }

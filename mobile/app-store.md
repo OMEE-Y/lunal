@@ -64,6 +64,8 @@ What goes in each field of App Store Connect. The screenshots are in `app-store/
 
 Submit it together with the app's first version: Apple reviews a first purchase only with a build.
 
+**Coupon codes:** "Use a coupon code" on the plan's sheet opens Apple's sheet, which takes offer codes for this purchase. Make them in the purchase's own page → Offer Codes, once the app is released and the purchase is approved: a custom code (one word for everyone, like LAUNCH50) or one-time codes. Sandbox codes are for testing before that. The web's codes are Polar discounts, and the two don't work in each other's place.
+
 App Information → App Store Server Notifications, Version 2, production and sandbox: `https://api.lunal.cloud/api/webhooks/apple`
 
 ## App privacy

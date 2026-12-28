@@ -33,12 +33,14 @@ const SAID: Partial<Record<PurchaseResult, [title: string, message: string]>> = 
   failed: ['That didn’t go through', 'If you were charged, tap Restore purchase, or open the app again later. You won’t be charged twice.'],
 }
 
+type Action = 'buy' | 'redeem' | 'restore'
+
 /** The Self-host plan, bought through the App Store. */
 export default function Plan() {
   const c = useColors()
   const licensed = useBilling().data?.licensed
-  const { canBuy, price, buy, restore } = usePurchases()
-  const [busy, setBusy] = useState<'buy' | 'restore' | null>(null)
+  const { canBuy, price, ...purchases } = usePurchases()
+  const [busy, setBusy] = useState<Action | null>(null)
 
   // Bought, restored, or approved while this was open.
   useEffect(() => {
@@ -47,9 +49,9 @@ export default function Plan() {
     router.back()
   }, [licensed])
 
-  const run = async (what: 'buy' | 'restore') => {
+  const run = async (what: Action) => {
     setBusy(what)
-    const result = await (what === 'buy' ? buy() : restore())
+    const result = await purchases[what]()
     // Done: the plan is on its way in, which closes this.
     if (result === 'done') return
     setBusy(null)
@@ -92,6 +94,13 @@ export default function Plan() {
           </View>
           <View style={styles.actions}>
             <Button label="Get Self-host" loading={busy === 'buy'} disabled={!!busy} onPress={() => void run('buy')} />
+            <Button
+              label="Use a coupon code"
+              variant="ghost"
+              loading={busy === 'redeem'}
+              disabled={!!busy}
+              onPress={() => void run('redeem')}
+            />
             <Button
               label="Restore purchase"
               variant="ghost"
