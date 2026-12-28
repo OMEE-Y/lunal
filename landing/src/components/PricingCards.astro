@@ -174,10 +174,11 @@ const money = (cents: number) =>
     overflow: hidden;
     aspect-ratio: 2.7;
     border-radius: calc(1.75rem - var(--pad));
-    background: #191216;
+    isolation: isolate;
+    background: #ff7fa6;
   }
-  /* The closing card's painting, stronger here as nothing sits on it. */
-  .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.45; }
+  /* The closing card's gray painting, printed in pink. */
+  .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(1.08) contrast(1.2); mix-blend-mode: multiply; }
   [data-price] :global(.price-now) { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; color: var(--ink); }
   [data-price] :global(.price-was) { font-size: 21px; font-weight: 500; color: var(--muted); text-decoration: line-through; }
   [data-price] :global(.price-unit) { font-size: 14px; color: var(--muted); }
