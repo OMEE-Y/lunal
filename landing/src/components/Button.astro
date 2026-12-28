@@ -1,6 +1,5 @@
 ---
 // A link styled as a button. External links open in a new tab.
-import JiggIcon from './JiggIcon.astro'
 interface Props {
   // Without an href it renders a <button>.
   href?: string
@@ -63,5 +62,6 @@ const sizes = {
   ]}
 >
   <slot />
-  {arrow && <JiggIcon name="arrowRight" class="transition-transform duration-200 ease-smooth group-hover:translate-x-0.5" />}
+  {/* FiArrowRight from react-icons, inlined: this site has no React. */}
+  {arrow && <svg class="transition-transform duration-200 ease-smooth group-hover:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>}
 </Tag>
