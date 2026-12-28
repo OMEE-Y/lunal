@@ -254,7 +254,7 @@ What the app actually does. Where these differ from the general notes below, **t
 - Follows the Figma file "Lunal website". The dark page is `#151515`; panels on it (feature stages, the closing card) are `#191216`. Light mode has the same pictures on its own page color.
 - **Pictures:** a painted ceiling in gray at 11–12% behind the nav, hero, agents, feature stages and closing card; raspberry sky and clouds (`CloudBand.astro`) rising over the app preview and hanging behind the closing card and footer; LUNAL in printed dots behind a painted table at the very end (`FooterArt.astro`).
 - "Coming to" is a small muted row, centered under the hero's buttons and in the closing card.
-- Section titles are weight 500, the Features title and its rows 400; the hero and closing card stay 600. The animated dots are only on feature stages and, very faint, the price card. Stages melt into the page at the bottom.
+- Section titles are weight 580 and feature titles 540; the hero and closing card are 600. Section and feature titles stay on one line (long section titles may wrap on phones), so keep feature titles under about 27 characters. The animated dots are only on feature stages and, very faint, the price card. Stages melt into the page at the bottom.
 
 ---
 
