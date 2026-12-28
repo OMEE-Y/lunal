@@ -33,6 +33,7 @@ import {
   useProviderCatalog,
   withKeyModels,
 } from '@/hooks/useProviders'
+import { usePurchases } from '@/hooks/usePurchases'
 import { useSettings } from '@/hooks/useSettings'
 import { newTaskId, useCreateTask } from '@/hooks/useTasks'
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
@@ -42,8 +43,6 @@ import { getPref, setPref, useAccessMode, usePref } from '@/lib/prefs'
 import { useColors, useIsDark } from '@/lib/theme'
 
 const DRAFT = 'lunal.new-task.draft'
-
-const needsPlan = () => notify('Your account needs a plan', 'Starting tasks takes the Self-host plan, and this account doesn’t have it.')
 
 /** New task: what to do, where (environment, branch, sandbox) and with what (agent, model), as on web. */
 export default function NewTask() {
@@ -57,6 +56,11 @@ export default function NewTask() {
   const agents = useAgentCatalog()
   const settings = useSettings()
   const billing = useBilling()
+  const { canBuy } = usePurchases()
+  const needsPlan = () =>
+    canBuy
+      ? router.push('/plan')
+      : notify('Your account needs a plan', 'Starting tasks takes the Self-host plan, and this account doesn’t have it.')
   const { data: me } = useGetMe()
   const setup = useOnboardingSteps(me)
   const { harnesses } = useHarnesses()

@@ -1,4 +1,4 @@
-import { useAuth } from '@clerk/expo'
+import { useAuth, useUser } from '@clerk/expo'
 import { reloadAppAsync } from 'expo'
 import Constants from 'expo-constants'
 import { Image } from 'expo-image'
@@ -28,9 +28,11 @@ import {
   useProviderCatalog,
   withKeyModels,
 } from '@/hooks/useProviders'
+import { usePurchases } from '@/hooks/usePurchases'
 import { useRefresh } from '@/hooks/useRefresh'
 import { useSettings } from '@/hooks/useSettings'
 import { apiErrorMessage } from '@/lib/api'
+import { confirmWithApple } from '@/lib/appleAccount'
 import { themeById } from '@/lib/colorThemes'
 import { confirmDestructive, notify } from '@/lib/feedback'
 import { openPage, PRIVACY_URL, TERMS_URL } from '@/lib/legal'
@@ -51,6 +53,7 @@ export default function Settings() {
   const environments = useEnvironments()
   const settings = useSettings()
   const billing = useBilling()
+  const { canBuy } = usePurchases()
   const [access, setAccess] = useAccessMode()
   const [appearance] = useAppearance()
   const mode = APPEARANCE_OPTIONS.find((option) => option.value === appearance)!.label
@@ -137,6 +140,7 @@ export default function Settings() {
             title="Plan"
             value={billing.data.studentUntil ? 'Self-host · Student' : billing.data.licensed ? 'Self-host' : 'None yet'}
             tile={<IconTile ios="key" md="key" />}
+            onPress={canBuy && !billing.data.licensed ? () => router.push('/plan') : undefined}
           />
         ) : null}
       </Section>
@@ -320,6 +324,7 @@ function SignOut() {
 
 function DeleteAccount() {
   const { signOut } = useAuth()
+  const { user } = useUser()
   const remove = useDeleteAccount()
   const [busy, setBusy] = useState(false)
   const leave = async () => {
@@ -332,8 +337,11 @@ function DeleteAccount() {
     )
       return
     setBusy(true)
+    // Apple wants its sign-in ended too, which takes a code from its own sheet. Closing that keeps the account.
+    const apple = user?.externalAccounts.some((account) => account.provider === 'apple') ? await confirmWithApple() : undefined
+    if (apple?.canceled) return setBusy(false)
     try {
-      await remove.mutateAsync()
+      await remove.mutateAsync(apple?.code)
     } catch (error) {
       setBusy(false)
       return notify("Couldn't delete your account", apiErrorMessage(error))

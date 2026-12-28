@@ -8,6 +8,10 @@ export interface Billing {
   licensed: boolean
   /** They have it free as a student, until then. Null when not. */
   studentUntil: string | null
+  /** The plan in the App Store. Null (or missing, on an older server) when it can't be bought in the app. */
+  appleProductId?: string | null
 }
 
-export const useBilling = () => useQuery({ queryKey: ['billing'], queryFn: () => api.get<Billing>('/billing') })
+export const BILLING_QUERY_KEY = ['billing'] as const
+
+export const useBilling = () => useQuery({ queryKey: BILLING_QUERY_KEY, queryFn: () => api.get<Billing>('/billing') })

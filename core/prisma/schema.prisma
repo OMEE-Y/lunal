@@ -53,6 +53,8 @@ model User {
   selfHostLicensedAt         DateTime?
   /// The Polar order that bought it, so a refund of that order takes it back.
   selfHostOrderId            String?   @unique
+  /// The App Store purchase that bought it, when that's how: one purchase is one account's. Cleared when Apple refunds it.
+  appleTransactionId         String?   @unique
   /// A verified student has the Self-host plan free until then. Null = never verified, or taken back. The records are in StudentVerification.
   studentUntil               DateTime?
   /// Where they last signed in from, as Clerk resolves it from the session's IP (the IP itself isn't kept): country and city names ("India", "Faridabad").

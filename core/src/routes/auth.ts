@@ -26,9 +26,13 @@ authRouter.get('/me', requireAuth, (req, res) => {
   res.json({ data: toMeDto(req.user!) })
 })
 
+/** `appleCode`: a fresh authorization code from Apple's sheet, for people who sign in with Apple. */
+const deleteSchema = z.object({ appleCode: z.string().min(1).max(2000).optional() })
+
 /** Deletes their own account and everything it has, its sign-in included. The apps ask first. */
 authRouter.delete('/me', requireAuth, async (req, res) => {
-  await deleteUserCompletely(req.user!.id)
+  const { appleCode } = deleteSchema.parse(req.body ?? {})
+  await deleteUserCompletely(req.user!.id, appleCode)
   res.json({ data: { deleted: true } })
 })
 
