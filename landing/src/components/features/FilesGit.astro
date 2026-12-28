@@ -1,86 +1,228 @@
 ---
-// Feature 4. The file tree with search, next to source control: staged files,
-// a commit message and the commit-and-push button.
-import './scene.css'
+// Feature 4: project search behind, source control in front, as two windows.
+// A click brings either forward. Search is live over the demo files, a result
+// opens its diff, and the files picked are committed.
+import Window from './Window.astro'
 import Glyph from './Glyph.astro'
+import { current, files } from './project'
 
-const results = [
-  { file: 'src/cart.ts', line: 14, before: 'const off = ', hit: 'coupon', after: '?.amount' },
-  { file: 'src/coupon.ts', line: 3, before: 'export type ', hit: 'Coupon', after: ' = {' },
-  { file: 'tests/coupon.spec.ts', line: 8, before: "describe('", hit: 'coupon', after: " rules'" },
-]
-const staged = [
-  { name: 'cart.ts', dir: 'src', code: 'M' },
-  { name: 'coupon.spec.ts', dir: 'tests', code: 'A' },
-]
+const lines = files.flatMap((file) => current(file).map((line, i) => ({ path: file.path, n: i + 1, text: line.text.trim() })))
+const start = 'expired'
+const split = (text: string) => {
+  const at = text.toLowerCase().indexOf(start)
+  return [text.slice(0, at), text.slice(at, at + start.length), text.slice(at + start.length)]
+}
+const hits = lines.filter((line) => line.text.toLowerCase().includes(start))
 ---
 
-<div class="fx-scene fg" role="img"
-  aria-label="Project search for 'coupon' with three matches, beside source control on the branch fix/coupon-expiry with two staged files, a commit message and a Commit and push button.">
-  <div class="fx-win">
-    <div class="fx-bar">
-      <span class="fx-seg">
-        <span><Glyph name="folder" size={13} /></span>
-        <span class="on"><Glyph name="search" size={13} /></span>
-        <span><Glyph name="branch" size={13} /></span>
-      </span>
-      <span class="fx-grow" />
-      <span class="fx-chip"><Glyph name="branch" size={12} />fix/coupon-expiry</span>
-    </div>
+<div class="s-git" role="group" aria-label="Demo: search the project, review the diff and commit" data-git>
+  <Window title="Search" class="find">
+    <label class="field"><Glyph name="search" size={14} /><input type="text" value={start} placeholder="Search the project" aria-label="Search the project" autocomplete="off" spellcheck="false" maxlength="40" data-query /></label>
+    <p class="total muted" data-total aria-live="polite">{hits.length} results</p>
+    <ul data-hits>
+      {hits.map((hit) => {
+        const [before, match, after] = split(hit.text)
+        return <li><button type="button" data-path={hit.path}><span class="ink cut">{hit.path.slice(4)}<span class="faint">:{hit.n}</span></span><span class="mono cut">{before}<mark>{match}</mark>{after}</span></button></li>
+      })}
+    </ul>
+  </Window>
 
-    <div class="cols">
-      <div class="search">
-        <div class="field"><Glyph name="search" size={12} class="fx-faint" /><span class="fx-ink">coupon</span><span class="fx-grow" /><span class="fx-badge">3</span></div>
+  <Window title="Changes" class="scm">
+    <div class="fw-body">
+      <div class="list">
+        <p class="branch muted"><Glyph name="branch" size={13} /><span class="cut">fix/coupon-expiry</span></p>
         <ul>
-          {results.map((result) => (
-            <li>
-              <p class="file fx-mono fx-ink fx-trunc"><Glyph name="file" size={12} class="fx-faint" />{result.file}</p>
-              <p class="hit fx-mono fx-muted fx-trunc"><span class="n fx-faint">{result.line}</span>{result.before}<mark>{result.hit}</mark>{result.after}</p>
+          {files.map((file, i) => (
+            <li class:list={{ on: i === 0 }} data-row={file.path}>
+              <input type="checkbox" checked aria-label={`Commit ${file.name}`} />
+              <button type="button" data-diff={file.path}><span class="cut">{file.name}</span></button>
+              <span class="mono add">+{file.added}</span>{file.removed > 0 && <span class="mono del">−{file.removed}</span>}
             </li>
           ))}
         </ul>
+        <form>
+          <input type="text" value="Ignore expired coupons" aria-label="Commit message" autocomplete="off" maxlength="72" data-message />
+          <button type="submit" class="commit" data-commit>Commit and push</button>
+        </form>
+        <div class="done" data-done hidden>
+          <p class="ink"><Glyph name="check" size={14} class="add" /><span data-pushed>Pushed 3 files</span></p>
+          <button type="button" data-again>Start over</button>
+        </div>
       </div>
-
-      <div class="scm">
-        <p class="group fx-muted"><span class="fx-grow">Staged changes</span><span class="fx-badge">{staged.length}</span></p>
-        <ul>
-          {staged.map((file) => (
-            <li class="staged">
-              <span class="fx-grow fx-trunc"><span class="fx-ink">{file.name}</span> <span class="fx-faint">{file.dir}</span></span>
-              <span class:list={['code fx-mono', file.code === 'A' ? 'fx-add' : 'mod']}>{file.code}</span>
-            </li>
-          ))}
-        </ul>
-        <div class="msg">Ignore expired coupons</div>
-        <div class="push"><Glyph name="check" size={13} />Commit and push</div>
+      <div class="diffs">
+        {files.map((file, i) => (
+          <pre tabindex="0" aria-label={`Changes in ${file.name}`} data-of={file.path} hidden={i !== 0}>{file.lines.map((line) => <code class:list={{ plus: line.mark === '+', minus: line.mark === '-' }}><span class="m">{line.mark}</span><Fragment set:html={line.html || ' '} /></code>)}</pre>
+        ))}
       </div>
     </div>
-  </div>
+  </Window>
+  <script type="application/json" data-lines set:html={JSON.stringify(lines).replace(/</g, '\\u003c')} />
 </div>
 
-<style>
-  .fg { width: min(100%, 30rem); }
-  .cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
-  .search { padding: 10px 10px 12px; background: var(--tray); box-shadow: inset -0.5px 0 0 var(--border); }
-  .field { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 0.5px var(--border-strong); }
-  .search ul { display: grid; gap: 9px; margin-top: 11px; }
-  .file { display: flex; align-items: center; gap: 6px; font-size: 0.9em; }
-  .hit { margin-top: 2px; padding-left: 18px; font-size: 0.86em; }
-  .n { margin-right: 0.7em; }
-  mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, #f5b400 35%, transparent); color: var(--ink); }
+<script>
+  import { el, moving, wait, whenSeen } from '../../scripts/features'
 
-  .scm { padding: 10px 10px 12px; }
-  .group { display: flex; align-items: center; padding: 6px 4px 4px; font-weight: 550; font-size: 0.92em; }
-  .scm ul { display: grid; gap: 1px; }
-  .staged { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px; border-radius: 6px; }
-  .code { font-weight: 600; }
-  .mod { color: light-dark(#a06b00, #e8b453); }
-  .msg { margin-top: 12px; padding: 7px 9px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 0.5px var(--border-strong); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .push { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; margin-top: 7px; border-radius: 8px; background: light-dark(#2f6fe0, #2d5fc4); color: #fff; font-weight: 550; }
+  const scene = document.querySelector<HTMLElement>('[data-git]')
+  if (scene) {
+    const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
+    const $$ = (selector: string) => [...scene.querySelectorAll<HTMLElement>(selector)]
+    const lines = JSON.parse($('[data-lines]').textContent!) as { path: string; n: number; text: string }[]
+    const query = $<HTMLInputElement>('[data-query]')
+    const commit = $<HTMLButtonElement>('[data-commit]')
+    const message = $<HTMLInputElement>('[data-message]')
+    const windows = $$('.fw')
 
-  @container stage (max-width: 30rem) {
-    .cols { grid-template-columns: minmax(0, 1fr); }
-    .search { box-shadow: inset 0 -0.5px 0 var(--border); }
-    .fx-bar .fx-chip { display: none; }
+    // The window you use comes to the front.
+    const front = (win: HTMLElement) => windows.forEach((item) => item.classList.toggle('front', item === win))
+    windows.forEach((win) => ['pointerdown', 'focusin'].forEach((type) => win.addEventListener(type, () => front(win))))
+
+    const search = () => {
+      const text = query.value.trim().toLowerCase()
+      const found = text ? lines.filter((line) => line.text.toLowerCase().includes(text)) : []
+      $('[data-total]').textContent = !text ? 'Type to search' : found.length === 1 ? '1 result' : `${found.length || 'No'} results`
+      $('[data-hits]').replaceChildren(
+        ...found.map((line) => {
+          const at = line.text.toLowerCase().indexOf(text)
+          const button = el('button') as HTMLButtonElement
+          button.type = 'button'
+          button.dataset.path = line.path
+          const name = el('span', 'ink cut', line.path.slice(4))
+          name.append(el('span', 'faint', `:${line.n}`))
+          const code = el('span', 'mono cut')
+          code.append(line.text.slice(0, at), el('mark', '', line.text.slice(at, at + text.length)), line.text.slice(at + text.length))
+          button.append(name, code)
+          const item = el('li')
+          item.append(button)
+          return item
+        }),
+      )
+    }
+    query.addEventListener('input', search)
+
+    // Opens a diff at its first change, with two lines above it.
+    const toChange = () => {
+      const diff = $$('[data-of]').find((item) => !item.hidden)
+      const change = diff?.querySelector<HTMLElement>('.minus, .plus')
+      if (diff && change) diff.scrollTop = change.getBoundingClientRect().top - diff.getBoundingClientRect().top + diff.scrollTop - 2.5 * change.offsetHeight
+    }
+    toChange()
+
+    const show = (path: string) => {
+      $$('[data-of]').forEach((diff) => (diff.hidden = diff.dataset.of !== path))
+      $$('[data-row]').forEach((row) => row.classList.toggle('on', row.dataset.row === path))
+      toChange()
+    }
+    const picked = () => $$('[data-row]').filter((row) => !row.hidden && row.querySelector('input')!.checked)
+    const update = () => {
+      commit.disabled = !picked().length || !message.value.trim()
+    }
+    scene.addEventListener('click', (event) => {
+      const target = event.target as Element
+      const hit = target.closest<HTMLElement>('[data-path]')
+      if (hit) {
+        show(hit.dataset.path!)
+        front($('.scm'))
+      }
+      const diff = target.closest<HTMLElement>('[data-diff]')
+      if (diff) show(diff.dataset.diff!)
+      if (target.closest('[data-again]')) {
+        $$('[data-row]').forEach((row) => {
+          row.hidden = false
+          row.querySelector('input')!.checked = true
+        })
+        $('.list form').hidden = false
+        $('[data-done]').hidden = true
+        commit.textContent = 'Commit and push'
+        message.value = 'Ignore expired coupons'
+        show($('[data-row]').dataset.row!)
+        update()
+      }
+    })
+    scene.addEventListener('change', update)
+    message.addEventListener('input', update)
+    $('.list form').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const rows = picked()
+      if (!rows.length || commit.textContent === 'Pushing…') return
+      commit.disabled = true
+      commit.textContent = 'Pushing…'
+      await wait(900)
+      rows.forEach((row) => (row.hidden = true))
+      $('[data-pushed]').textContent = `Pushed ${rows.length} ${rows.length === 1 ? 'file' : 'files'}`
+      $('.list form').hidden = true
+      $('[data-done]').hidden = false
+      const left = $$('[data-row]').find((row) => !row.hidden)
+      show(left?.dataset.row ?? '')
+    })
+
+    if (moving) {
+      const text = query.value
+      query.value = ''
+      search()
+      whenSeen(scene, async () => {
+        await wait(500)
+        for (let i = 1; i <= text.length; i++) {
+          if (document.activeElement === query) return
+          query.value = text.slice(0, i)
+          search()
+          await wait(90)
+        }
+      })
+    }
+  }
+</script>
+
+<style is:global>
+  .s-git {
+    position: relative;
+    .fw { position: absolute; }
+    .fw.front { z-index: 2; }
+    .find { inset: 0 38% 30% 0; }
+    .scm { inset: 27% 0 0 24%; z-index: 1; }
+
+    .field { display: flex; flex: none; align-items: center; gap: 8px; height: 34px; margin: 12px 12px 0; padding: 0 11px; border-radius: 9px; background: var(--w-wash); box-shadow: inset 0 0 0 1px var(--w-line); color: var(--muted); }
+    .field:focus-within { box-shadow: inset 0 0 0 1px var(--w-line-strong); }
+    .field input { flex: 1; min-width: 0; background: none; color: var(--ink); outline: none; }
+    .total { flex: none; padding: 8px 14px 4px; font-size: 12px; }
+    .find ul { min-height: 0; padding: 0 6px 8px; overflow-y: auto; scrollbar-width: thin; }
+    .find li button { display: grid; width: 100%; padding: 5px 8px; border-radius: 8px; text-align: left; }
+    .find li button:hover { background: var(--w-wash); }
+    mark { border-radius: 3px; background: color-mix(in srgb, var(--brand) 38%, transparent); color: var(--ink); }
+
+    .list { display: flex; flex-direction: column; width: 13.5rem; flex: none; padding: 10px 8px 12px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
+    .branch { display: flex; align-items: center; gap: 6px; padding: 0 6px 8px; font-size: 12px; }
+    .list li { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 7px; border-radius: 8px; }
+    .list li:hover { background: var(--w-wash); }
+    .list li.on { background: var(--w-wash-strong); }
+    .list li button { flex: 1; min-width: 0; height: 100%; color: var(--ink); text-align: left; display: flex; align-items: center; }
+    .list input[type='checkbox'] { width: 14px; height: 14px; flex: none; accent-color: var(--brand); cursor: pointer; }
+    .list form { display: grid; gap: 7px; margin-top: auto; }
+    .list form input { min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--w); box-shadow: inset 0 0 0 1px var(--w-line-strong); color: var(--ink); font-size: 12.5px; }
+    .commit { height: 32px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600; text-align: center; transition: opacity 150ms; }
+    .commit:not(:disabled):hover { filter: brightness(1.07); }
+    .commit:disabled { opacity: 0.5; }
+    .done { margin-top: auto; padding: 0 6px; }
+    .done p { display: flex; align-items: center; gap: 7px; font-weight: 550; }
+    .done button { margin: 2px 0 0 21px; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+    .done button:hover { color: var(--ink); }
+
+    .diffs { flex: 1; min-width: 0; }
+    .diffs pre { height: 100%; margin: 0; padding: 10px 0; overflow: auto; scrollbar-width: thin; color: var(--ink); font: 11.5px/1.75 var(--mono); font-variant-ligatures: none; }
+    .diffs code { display: block; width: max-content; min-width: 100%; padding-right: 14px; font: inherit; white-space: pre; }
+    .plus { background: color-mix(in srgb, var(--w-add) 13%, transparent); }
+    .minus { background: color-mix(in srgb, var(--w-del) 13%, transparent); }
+    .m { display: inline-block; width: 2.2em; color: var(--faint); text-align: center; user-select: none; }
+    .plus .m { color: var(--w-add); }
+    .minus .m { color: var(--w-del); }
+
+    @container stage (max-width: 34rem) {
+      .find { inset: 0 8% 46% 0; }
+      .scm { inset: 33% 0 0 6%; }
+      .scm .fw-body { flex-direction: column-reverse; }
+      .list { width: auto; box-shadow: inset 0 1px 0 var(--w-line); }
+      .list form { margin-top: 8px; }
+      .branch { display: none; }
+      .diffs { min-height: 0; }
+    }
   }
 </style>

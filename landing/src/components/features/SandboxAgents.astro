@@ -1,109 +1,200 @@
 ---
-// Feature 1, as a screenshot of the app: one task with three agents, each in
-// its own chat tab, and Claude Code's chat open. It wears the hero preview's
-// styles (AppMock.astro, [data-preview]), so it matches the real app, but it's
-// a still: nothing in it can be clicked.
+// Feature 1: three agents in one sandbox. Each has a chat tab, all three work
+// at once, and the panel beside them lists the files they share. The tabs
+// switch chats, and the message box answers.
+import Window from './Window.astro'
+import Glyph from './Glyph.astro'
 import AgentMark from '../AgentMark.astro'
-import JiggIcon from '../JiggIcon.astro'
+import ProviderMark from '../ProviderMark.astro'
 import { agents } from '../../lib/marks'
-import type { JiggName } from '../../lib/jigg'
+import { files } from './project'
 
 const mark = (name: string) => agents.find((agent) => agent.name === name)!
 
-const tabs = [
-  { agent: 'Claude Code', title: 'Fix the cart total' },
-  { agent: 'Codex', title: 'Write coupon tests' },
-  { agent: 'Gemini', title: 'Review checkout' },
+// at: when each part shows up, in ms after the scene starts.
+const chats = [
+  {
+    id: 'claude', agent: 'Claude Code', title: 'Fix the total',
+    ask: 'Expired coupons still lower the total. Fix it.',
+    steps: [
+      { at: 500, verb: 'Read', what: 'cart.ts, coupon.ts' },
+      { at: 1400, verb: 'Edited', what: 'src/coupon.ts', add: 5 },
+      { at: 2300, verb: 'Edited', what: 'src/cart.ts', add: 1, del: 1 },
+      { at: 3600, verb: 'Ran', what: 'pnpm test' },
+    ],
+    at: 4500,
+    answer: 'Expired coupons no longer change the total. Codex’s tests are in this sandbox too, so I ran them: <strong>2 of 2</strong> pass.',
+  },
+  {
+    id: 'codex', agent: 'Codex', title: 'Write tests',
+    ask: 'Write tests for expired and live coupons.',
+    steps: [
+      { at: 700, verb: 'Read', what: 'src/cart.ts' },
+      { at: 1900, verb: 'Created', what: 'src/cart.test.ts', add: 14 },
+      { at: 3100, verb: 'Ran', what: 'pnpm test' },
+    ],
+    at: 3500,
+    answer: 'Two tests: an expired coupon is ignored, and a live one still takes $10 off. Both pass with Claude Code’s fix.',
+  },
+  {
+    id: 'gemini', agent: 'Gemini', title: 'Review',
+    ask: 'Review the coupon change. Anything we missed?',
+    steps: [
+      { at: 2600, verb: 'Read', what: 'cart.ts, coupon.ts' },
+      { at: 4000, verb: 'Searched', what: 'expires' },
+    ],
+    at: 5600,
+    answer: 'The fix is right. One thing to decide: <code>expires</code> has no time, so a coupon stops at the <strong>start</strong> of its last day, not the end. Want me to change that?',
+  },
 ]
-const views: JiggName[] = ['chatEmpty', 'code', 'globe', 'desktop']
+const shared = [
+  { at: 1400, path: 'src/coupon.ts', agent: 'Claude Code' },
+  { at: 1900, path: 'src/cart.test.ts', agent: 'Codex' },
+  { at: 2300, path: 'src/cart.ts', agent: 'Claude Code' },
+].map((row) => ({ ...row, file: files.find((file) => file.path === row.path)! }))
 ---
 
-<div class="shot" data-preview="still" data-page="task" role="img"
-  aria-label="A task in Lunal with three chat tabs in one sandbox: Claude Code, Codex and Gemini. In the open chat, Claude Code fixed the cart total and ran the tests Codex wrote.">
-  <div class="main" inert>
-    <div class="bar">
-      <div class="tabs">
-        {tabs.map((tab, i) => (
-          <div class:list={['tab', { on: i === 0 }]}>
-            <button type="button" role="tab" tabindex="-1">
-              <AgentMark mark={mark(tab.agent)} size={14} />
-              <span class="label">{tab.title}</span>
-            </button>
-          </div>
+<Window title="checkout-app" class="s-agents" role="group" aria-label="Demo: three agents working in one sandbox" data-agents>
+  <div class="fw-body">
+    <div class="chatside">
+      <div class="fw-tabs" role="tablist" aria-label="Chats">
+        {chats.map((chat, i) => (
+          <button type="button" role="tab" aria-selected={String(i === 0)} aria-label={`${chat.agent}: ${chat.title}`} data-tab={chat.id}>
+            <span class="spin" data-until={chat.at} hidden></span>
+            <span class="logo"><AgentMark mark={mark(chat.agent)} size={14} /></span>
+            <span class="label">{chat.title}</span>
+          </button>
         ))}
-        <span class="icon-btn"><JiggIcon name="add" class="ico" still /></span>
       </div>
-      <div class="seg">
-        {views.map((view, i) => <span class:list={['seg-btn', { on: i === 0 }]}><JiggIcon name={view} class="ico" still /></span>)}
-      </div>
-    </div>
 
-    <div class="pane">
-      <ol class="log">
-        <li class="you"><p>Expired coupons still lower the total. Fix it. Codex is writing the tests in the next tab.</p></li>
-        <li class="agent">
-          <p class="meta">
-            <span class="meta-btn"><JiggIcon name="chevronRight" class="ico" still />Worked for 1m 48s <span class="faint">·</span> 12 steps</span>
-            <span class="rule" />
-          </p>
-          <div class="answer">
-            <p>Expired coupons no longer change the total.</p>
-            <h4>What I changed</h4>
-            <ul>
-              <li><a>src/coupon.ts</a> compares the expiry date with today.</li>
-              <li><a>src/cart.ts</a> skips a coupon that has expired.</li>
-            </ul>
-            <h4>Checks</h4>
-            <p>Codex’s tests are in this sandbox too, so I ran them: <code>pnpm test coupon</code> passed <strong>8 of 8</strong>.</p>
-          </div>
-        </li>
-      </ol>
-    </div>
-
-    <div class="composer">
-      <div class="composer-box">
-        <p class="ask">Ask for a follow-up…</p>
-        <div class="composer-row">
-          <span class="plus-btn"><JiggIcon name="add" class="ico" still /></span>
-          <span class="chip"><AgentMark mark={mark('Claude Code')} size={14} />Opus<span class="dim">High</span><JiggIcon name="chevronDown" class="ico caret" still /></span>
-          <span class="chip access"><JiggIcon name="lock" class="ico" still />Full access<JiggIcon name="chevronDown" class="ico caret" still /></span>
-          <span class="send"><JiggIcon name="arrowUp" class="ico" still /></span>
+      {chats.map((chat, i) => (
+        <div class="chat" role="tabpanel" aria-label={chat.title} data-chat={chat.id} data-agent={chat.agent} hidden={i !== 0}>
+          <p class="you">{chat.ask}</p>
+          <ul class="steps">
+            {chat.steps.map((step) => (
+              <li data-at={step.at}>
+                <Glyph name="check" size={13} class="faint" />
+                <span class="muted">{step.verb}</span>
+                <span class="mono ink cut">{step.what}</span>
+                {'add' in step && <span class="mono add">+{step.add}</span>}
+                {'del' in step && <span class="mono del">−{step.del}</span>}
+              </li>
+            ))}
+          </ul>
+          <p class="answer" data-at={chat.at} set:html={chat.answer} />
         </div>
-      </div>
+      ))}
+
+      <form class="composer">
+        <input type="text" placeholder="Ask for a follow-up…" aria-label="Message the agent" autocomplete="off" maxlength="200" />
+        <div class="row">
+          {chats.map((chat, i) => <span class="who" data-who={chat.id} hidden={i !== 0}><AgentMark mark={mark(chat.agent)} size={13} />{chat.agent}</span>)}
+          <button type="submit" class="send" aria-label="Send"><Glyph name="send" size={14} /></button>
+        </div>
+      </form>
     </div>
+
+    <aside class="box">
+      <p class="head"><ProviderMark name="Daytona" size={15} uid="s-agents" /><span class="ink cut">Daytona sandbox</span></p>
+      <p class="state muted"><span class="live"></span>Running · 3 agents</p>
+      <p class="group muted">Changed files</p>
+      <ul>
+        {shared.map(({ at, agent, file }) => (
+          <li data-at={at}>
+            <AgentMark mark={mark(agent)} size={13} />
+            <span class="ink cut">{file.name}</span>
+            <span class="grow"></span>
+            <span class="mono add">+{file.added}</span>
+            {file.removed > 0 && <span class="mono del">−{file.removed}</span>}
+          </li>
+        ))}
+      </ul>
+    </aside>
   </div>
-</div>
+</Window>
 
-<style>
-  /* Drawn at 80%, like the hero's preview. */
-  .shot[data-preview] {
-    width: 100%;
-    height: 540px;
-    border-radius: 14px;
-    background: var(--a-bg);
-    pointer-events: none;
-    user-select: none;
-  }
-  .shot .bar { box-shadow: inset 0 -1px 0 var(--a-border); }
-  .shot .main > .bar { padding-left: 0.75rem !important; }
-  .shot .pane { overflow: hidden; }
-  .shot .log { gap: 1.75rem; width: 100%; padding: 1.5rem 1.5rem 0; }
-  .shot .ask { padding: 14px 16px 8px; color: var(--a-faint); font-size: 15px; line-height: 24px; }
-  .shot .send { opacity: 0.35; }
+<script>
+  import { el, moving, wait, whenSeen } from '../../scripts/features'
 
-  /* Narrow stages: the other tabs keep just their agent's logo. */
-  @container stage (max-width: 34rem) {
-    .shot .seg { display: none; }
-    /* !important: the hero's phone styles hide them. */
-    .shot .tab:not(.on) { display: flex !important; }
-    .shot .tab:not(.on) .label { display: none; }
-    .shot .tab:not(.on) > button { padding: 0 0.625rem; }
-    /* Taller than the window here, so it's scrolled to the end, like a chat. */
-    .shot .pane {
-      justify-content: flex-end;
-      -webkit-mask-image: linear-gradient(to bottom, transparent, #000 2rem);
-      mask-image: linear-gradient(to bottom, transparent, #000 2rem);
+  const scene = document.querySelector<HTMLElement>('[data-agents]')
+  if (scene) {
+    const all = <T extends HTMLElement = HTMLElement>(selector: string) => [...scene.querySelectorAll<T>(selector)]
+    const tabs = all('[data-tab]')
+    let open = tabs[0].dataset.tab!
+
+    const show = (id: string) => {
+      open = id
+      tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === id)))
+      all('[data-chat]').forEach((chat) => (chat.hidden = chat.dataset.chat !== id))
+      all('[data-who]').forEach((who) => (who.hidden = who.dataset.who !== id))
     }
-    .shot .log { gap: 1.25rem; padding: 1.25rem 1rem 1rem; }
+    tabs.forEach((tab) => tab.addEventListener('click', () => show(tab.dataset.tab!)))
+
+    // While an agent works, its tab spins; then its logo is back.
+    const working = (tab: HTMLElement, on: boolean) => {
+      tab.querySelector<HTMLElement>('.spin')!.hidden = !on
+      tab.querySelector<HTMLElement>('.logo')!.hidden = on
+    }
+    if (moving) {
+      const parts = all('[data-at]')
+      parts.forEach((part) => part.classList.add('later'))
+      tabs.forEach((tab) => working(tab, true))
+      whenSeen(scene, () => {
+        parts.forEach((part) => setTimeout(() => part.classList.add('shown'), Number(part.dataset.at)))
+        tabs.forEach((tab) => setTimeout(() => working(tab, false), Number(tab.querySelector<HTMLElement>('.spin')!.dataset.until)))
+      })
+    }
+
+    scene.querySelector('form')!.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const input = scene.querySelector('input')!
+      const text = input.value.trim()
+      if (!text) return
+      input.value = ''
+      const tab = tabs.find((item) => item.dataset.tab === open)!
+      const chat = all('[data-chat]').find((item) => item.dataset.chat === open)!
+      const reply = el('p', 'answer')
+      reply.append(el('span', 'muted', 'Thinking…'))
+      chat.append(el('p', 'you', text), reply)
+      chat.scrollTop = chat.scrollHeight
+      working(tab, true)
+      await wait(1200)
+      working(tab, false)
+      reply.textContent = `This is a demo, so I can’t run that here. In Lunal, ${chat.dataset.agent} would start on it in this sandbox, next to the other two.`
+      chat.scrollTop = chat.scrollHeight
+    })
+  }
+</script>
+
+<style is:global>
+  .s-agents {
+    .chatside { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+    .chat { flex: 1; min-height: 0; padding: 18px 18px 8px; overflow-y: auto; scrollbar-width: thin; }
+    .you { width: fit-content; max-width: 88%; margin-left: auto; padding: 8px 13px; border-radius: 13px 13px 5px 13px; background: color-mix(in srgb, var(--brand) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent); color: var(--ink); overflow-wrap: anywhere; }
+    .steps { display: grid; gap: 7px; margin-top: 18px; }
+    .steps li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .answer { margin-top: 14px; font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; }
+    .answer + .you { margin-top: 18px; }
+    .answer strong { color: var(--ink); font-weight: 600; }
+    .answer code { padding: 0.05em 0.35em; border-radius: 5px; background: var(--w-wash-strong); color: var(--ink); font-family: var(--mono); font-size: 0.88em; }
+    .composer { flex: none; margin: 0 12px 12px; border-radius: 13px; background: light-dark(#fff, #19191b); box-shadow: 0 0 0 1px var(--w-line); }
+    .composer:focus-within { box-shadow: 0 0 0 1px var(--w-line-strong); }
+    .composer input { width: 100%; padding: 12px 14px 6px; background: none; color: var(--ink); outline: none; }
+    .composer input::placeholder { color: var(--faint); }
+    .row { display: flex; align-items: center; padding: 0 8px 8px 14px; }
+    .who { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+    .send { display: grid; place-items: center; width: 28px; height: 28px; margin-left: auto; border-radius: 50%; background: var(--ink); color: var(--w); }
+
+    .box { width: 12.5rem; flex: none; padding: 13px 12px; background: var(--w-side); box-shadow: inset 1px 0 0 var(--w-line); }
+    .head { display: flex; align-items: center; gap: 7px; font-weight: 550; }
+    .state { display: flex; align-items: center; gap: 7px; margin: 3px 0 0 4px; font-size: 12px; }
+    .group { margin-top: 20px; font-size: 12px; font-weight: 500; }
+    .box ul { display: grid; gap: 9px; margin-top: 9px; }
+    .box li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+    @container stage (max-width: 34rem) {
+      .box { display: none; }
+      .fw-tabs button:not([aria-selected='true']) .label { display: none; }
+    }
   }
 </style>

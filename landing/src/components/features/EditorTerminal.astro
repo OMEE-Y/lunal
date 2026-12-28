@@ -1,72 +1,161 @@
 ---
-// Feature 3. The code editor with a file open, and a full terminal under it
-// where the dev server is running and the tests have just passed.
-import './scene.css'
+// Feature 3: the editor over a terminal. The files open, and the terminal
+// takes a handful of commands.
+import Window from './Window.astro'
 import Glyph from './Glyph.astro'
+import { current, files } from './project'
 
-// Each line is a list of [text, token] pairs, so the code can be coloured.
-type Token = 'kw' | 'fn' | 'str' | 'ty' | 'num' | undefined
-const code: [string, Token][][] = [
-  [['import', 'kw'], [' { validDiscount } ', undefined], ['from', 'kw'], [" './coupon'", 'str']],
-  [],
-  [['export function', 'kw'], [' total', 'fn'], ['(cart: ', undefined], ['Cart', 'ty'], [') {', undefined]],
-  [['  const', 'kw'], [' off = ', undefined], ['validDiscount', 'fn'], ['(cart.coupon)', undefined]],
-  [['  return', 'kw'], [' cart.subtotal - off', undefined]],
-  [['}', undefined]],
-]
-const active = 3
+const texts = Object.fromEntries(files.map((file) => [file.path, current(file).map((line) => line.text)]))
+const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 passed (1)', '      Tests  2 passed (2)']
 ---
 
-<div class="fx-scene et" role="img"
-  aria-label="The code editor with cart.ts open, and a terminal below it where pnpm dev is running on localhost:3000 and pnpm test shows all tests passing.">
-  <div class="fx-win">
-    <div class="fx-bar">
-      <span class="fx-tab on"><Glyph name="file" size={12} class="ts" />cart.ts</span>
-      <span class="fx-tab"><Glyph name="file" size={12} class="ts" />coupon.ts</span>
-      <span class="fx-grow" />
-      <span class="fx-faint"><Glyph name="plus" size={14} /></span>
+<Window title="checkout-app" class="s-editor" role="group" aria-label="Demo: a code editor and a terminal" data-editor>
+  <div class="fw-body">
+    <div class="tree">
+      <p class="muted"><Glyph name="folder" size={14} />src</p>
+      {files.map((file, i) => (
+        <button type="button" aria-pressed={String(i === 0)} data-open={file.path}>
+          <span class="cut">{file.name}</span>
+          <span class:list={['mono', file.status === 'A' ? 'add' : 'mod']}>{file.status}</span>
+        </button>
+      ))}
     </div>
-
-    <pre class="editor">{code.map((line, i) => (
-      <code class:list={{ on: i === active }}><span class="n">{i + 1}</span>{line.map(([text, token]) => <span class={token}>{text}</span>)}</code>
-    ))}</pre>
-
-    <div class="term">
-      <div class="fx-bar">
-        <Glyph name="terminal" size={13} class="fx-muted" />
-        <span class="fx-ink">Terminal</span>
-        <span class="fx-grow" />
-        <span class="fx-tab on">dev</span><span class="fx-tab">test</span>
+    <div class="work">
+      <div class="fw-tabs" role="tablist" aria-label="Open files">
+        {files.map((file, i) => <button type="button" role="tab" aria-selected={String(i === 0)} data-open={file.path}><span class="ts">TS</span>{file.name}</button>)}
       </div>
-      <pre><code><span class="fx-faint">$</span> pnpm install</code><code class="fx-muted">Done in 2.1s</code><code><span class="fx-faint">$</span> pnpm dev</code><code><span class="fx-add">ready</span> <span class="fx-muted">on</span> localhost:3000</code><code><span class="fx-faint">$</span> pnpm test<span class="caret" /></code></pre>
+      {files.map((file, i) => (
+        <pre class="code" role="tabpanel" aria-label={file.name} tabindex="0" data-file={file.path} hidden={i !== 0}>{current(file).map((line, n) => <code class:list={{ new: line.mark === '+' && file.status === 'M' }}><span class="n">{n + 1}</span><Fragment set:html={line.html || ' '} /></code>)}</pre>
+      ))}
+      <div class="term">
+        <p class="top"><Glyph name="terminal" size={14} /><span class="ink">Terminal</span></p>
+        <div class="out" data-out>
+          <p><span class="faint">$ </span>pnpm test</p>
+          {passed.map((line) => <p class:list={{ add: line.startsWith('<ok>') }}>{line.replace('<ok>', '') || ' '}</p>)}
+        </div>
+        <form>
+          <span class="faint">$</span>
+          <input type="text" placeholder="Try ls, git status or help" aria-label="Terminal" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" />
+        </form>
+      </div>
     </div>
   </div>
-</div>
+  <script type="application/json" data-texts set:html={JSON.stringify({ texts, passed }).replace(/</g, '\\u003c')} />
+</Window>
 
-<style>
-  .et { width: min(100%, 30rem); }
-  pre { margin: 0; font-family: var(--fx-mono); font-size: 0.9em; line-height: 1.8; }
-  pre code { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-  .ts { color: #3178c6; }
-  .fx-bar :global(.fx-tab) { height: 26px; }
+<script>
+  import { el, moving, wait, whenSeen } from '../../scripts/features'
 
-  .editor { padding: 8px 0 10px; color: var(--ink); }
-  .editor code { padding-right: 12px; }
-  .editor code.on { background: var(--fx-wash); }
-  .n { display: inline-block; width: 2.6em; padding-right: 1em; text-align: right; color: var(--faint); }
-  .kw { color: light-dark(#a626a4, #c792ea); }
-  .fn { color: light-dark(#2f6fe0, #82aaff); }
-  .str { color: light-dark(#18794a, #a5d6a7); }
-  .ty { color: light-dark(#b06a00, #e8b453); }
+  const scene = document.querySelector<HTMLElement>('[data-editor]')
+  if (scene) {
+    const { texts, passed } = JSON.parse(scene.querySelector('[data-texts]')!.textContent!) as { texts: Record<string, string[]>; passed: string[] }
+    const all = (selector: string) => [...scene.querySelectorAll<HTMLElement>(selector)]
+    const out = scene.querySelector<HTMLElement>('[data-out]')!
+    const input = scene.querySelector('input')!
 
-  .term { background: light-dark(#ffffff, #121214); box-shadow: inset 0 0.5px 0 var(--border-strong); }
-  .term .fx-bar { min-height: 34px; }
-  .term pre { padding: 6px 14px 11px; color: var(--ink); }
-  .caret { display: inline-block; width: 0.55em; height: 1.05em; margin-left: 0.3em; vertical-align: text-bottom; background: var(--ink); animation: et-blink 1.1s steps(1) infinite; }
-  @keyframes et-blink { 50% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+    const open = (path: string) => {
+      all('[data-file]').forEach((file) => (file.hidden = file.dataset.file !== path))
+      all('[data-open]').forEach((button) => button.setAttribute(button.role === 'tab' ? 'aria-selected' : 'aria-pressed', String(button.dataset.open === path)))
+    }
+    all('[data-open]').forEach((button) => button.addEventListener('click', () => open(button.dataset.open!)))
 
-  @container stage (max-width: 30rem) {
-    .fx-bar :global(.fx-tab:nth-child(2)) { display: none; }
+    const print = (line: string) => {
+      const ok = line.startsWith('<ok>')
+      out.append(el('p', ok ? 'add' : '', line.replace('<ok>', '') || ' '))
+      out.scrollTop = out.scrollHeight
+    }
+    const paths = Object.keys(texts)
+    const answer = (command: string): string[] => {
+      const [name, ...args] = command.split(/\s+/)
+      const rest = args.join(' ')
+      if (/^(pnpm|npm)( run)? (test|t)$/.test(command) || command === 'vitest') return passed
+      if (/^(pnpm|npm)( run)? dev$/.test(command)) return ['<ok>  VITE v7.3.0  ready in 312 ms', '', '  ➜  Local:   http://localhost:3000/']
+      if (/^(pnpm|npm) (i|install)$/.test(command)) return ['Lockfile is up to date, resolution step is skipped', 'Already up to date', '<ok>Done in 0.4s']
+      if (name === 'ls') return rest.replace(/^\.?\/?/, '').startsWith('src') ? paths.map((path) => path.slice(4)) : ['package.json', 'pnpm-lock.yaml', 'src', 'tsconfig.json']
+      if (name === 'pwd') return ['/home/sandbox/checkout-app']
+      if (name === 'whoami') return ['sandbox']
+      if (name === 'cat') {
+        const path = paths.find((item) => item === rest || item === `src/${rest}`)
+        if (path) open(path)
+        return path ? texts[path] : [`cat: ${rest || 'which file?'}${rest ? ': No such file or directory' : ''}`]
+      }
+      if (command === 'git status' || command === 'git diff --stat') return ['On branch fix/coupon-expiry', '  modified:   src/cart.ts', '  modified:   src/coupon.ts', '  new file:   src/cart.test.ts']
+      if (name === 'help') return ['This demo knows: pnpm test, pnpm dev, pnpm install,', 'ls, cat <file>, git status, pwd, clear']
+      return [`${name}: command not found. Type help to see what this demo knows.`]
+    }
+    let busy = false
+    const run = async (command: string) => {
+      busy = true
+      const line = el('p')
+      line.append(el('span', 'faint', '$ '), command)
+      out.append(line)
+      if (command === 'clear') out.replaceChildren()
+      else
+        for (const text of answer(command)) {
+          if (moving) await wait(command.startsWith('cat') ? 12 : 90)
+          print(text)
+        }
+      out.scrollTop = out.scrollHeight
+      busy = false
+    }
+    scene.querySelector('form')!.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const command = input.value.trim()
+      if (!command || busy) return
+      input.value = ''
+      run(command)
+    })
+    // A click anywhere in the terminal types in it, unless it's to select text.
+    scene.querySelector('.term')!.addEventListener('click', () => getSelection()?.isCollapsed && input.focus({ preventScroll: true }))
+
+    if (moving) {
+      out.replaceChildren()
+      whenSeen(scene, async () => {
+        await wait(500)
+        for (const letter of 'pnpm test') {
+          // The visitor started typing: theirs now.
+          if (document.activeElement === input) return
+          input.value += letter
+          await wait(65)
+        }
+        await wait(250)
+        if (document.activeElement === input) return
+        input.value = ''
+        run('pnpm test')
+      })
+    }
+  }
+</script>
+
+<style is:global>
+  .s-editor {
+    .tree { width: 10.5rem; flex: none; padding: 10px 7px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
+    .tree p { display: flex; align-items: center; gap: 7px; padding: 3px 7px 6px; font-weight: 500; }
+    .tree button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 28px; padding: 0 8px 0 27px; border-radius: 7px; color: var(--text); text-align: left; }
+    .tree button:hover { background: var(--w-wash); }
+    .tree button[aria-pressed='true'] { background: var(--w-wash-strong); color: var(--ink); }
+    .mod { color: light-dark(#b25e00, #f2a15c); }
+    .work { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+    .ts { color: #3f8ad8; font: 700 9.5px var(--mono); }
+
+    .code { flex: 1; min-height: 0; margin: 0; padding: 10px 0; overflow: auto; scrollbar-width: thin; color: var(--ink); font: 12px/1.75 var(--mono); font-variant-ligatures: none; }
+    .code code { display: block; width: max-content; min-width: 100%; padding-right: 16px; font: inherit; white-space: pre; }
+    .code code.new { background: color-mix(in srgb, var(--w-add) 12%, transparent); box-shadow: inset 2px 0 0 var(--w-add); }
+    .n { display: inline-block; width: 3.4em; padding-right: 1.4em; color: var(--faint); text-align: right; user-select: none; }
+
+    .term { display: flex; flex: none; flex-direction: column; height: 40%; background: var(--w-side); box-shadow: inset 0 1px 0 var(--w-line); font: 12px/1.65 var(--mono); }
+    .top { display: flex; align-items: center; gap: 7px; padding: 8px 14px 4px; color: var(--muted); font: 500 12.5px var(--font-sans); }
+    .out { min-height: 0; padding: 0 14px; overflow-y: auto; scrollbar-width: thin; color: var(--text); }
+    .out p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .out p.add { color: var(--w-add); }
+    .term form { display: flex; flex: none; gap: 0.6em; padding: 0 14px 10px; }
+    .term input { flex: 1; min-width: 0; background: none; color: var(--ink); caret-color: var(--brand); outline: none; }
+    .term input::placeholder { color: var(--faint); }
+
+    @container stage (max-width: 34rem) {
+      .tree { display: none; }
+      .fw-tabs button { padding: 0 8px; }
+      .ts { display: none; }
+    }
   }
 </style>

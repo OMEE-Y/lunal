@@ -352,12 +352,12 @@ export default defineConfig({
 
 // ── A little syntax colouring, done at build time ───────────────────────────
 
-const KEYWORDS = new Set('import from export default async await function return const let if else new true false null as on'.split(' '))
+const KEYWORDS = new Set('import from export default interface type async await function return const let if else new true false null as on'.split(' '))
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** One line of code as HTML: strings, comments, keywords and numbers get a class. */
-function colour(line: string): string {
+export function colour(line: string): string {
   const pattern = /(\/\/.*$|#.*$)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g
   let html = ''
   let last = 0

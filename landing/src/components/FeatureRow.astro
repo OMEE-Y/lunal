@@ -1,99 +1,66 @@
 ---
-// One feature: a short explanation on the left, and a scene of the app on a
-// stage on the right, over an animated dot field and the hero's painted
-// ceiling. The scene goes in the slot.
-import DotField from './DotField.astro'
-import ceiling from '../assets/ceiling.webp'
-
+// One feature: a card with a few words beside a large stage, which shows a
+// painting with a working piece of the app on top. The scene goes in the slot.
 interface Props {
-  label: string
   title: string
   text: string
+  picture: ImageMetadata
 }
-const { label, title, text } = Astro.props
+const { title, text, picture } = Astro.props
 ---
 
-<article data-reveal-group>
-  <div class="copy" data-reveal>
-    <p class="text-[14px] font-medium text-muted">{label}</p>
-    <h3 class="mt-2 text-[clamp(1rem,2.1vw,1.75rem)] leading-[1.2] font-[540] tracking-[-0.025em] whitespace-nowrap max-mobile:text-[1.5rem]">{title}</h3>
-    <p class="mt-5 max-w-[30rem] text-[16px] leading-[1.6] text-pretty text-body">{text}</p>
+<article>
+  <div class="copy">
+    <h3>{title}</h3>
+    <p>{text}</p>
   </div>
-  <div class="stage" data-reveal style="--delay: 70ms">
-    <img class="stage-ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" />
-    <DotField class="stage-dots absolute inset-0 -z-10 h-full w-full" />
+  <div class="stage">
+    <img src={picture.src} width={picture.width} height={picture.height} alt="" loading="lazy" decoding="async" />
     <slot />
   </div>
 </article>
 
 <style>
-  article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr); align-items: start; gap: clamp(2rem, 6vw, 5rem); }
+  article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    border-radius: 1.5rem;
+    padding: 0.75rem;
+    background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  }
+  .copy { padding: 1.5rem 2rem 1.5rem 1.25rem; font-size: clamp(1.0625rem, 1.65vw, 1.3125rem); line-height: 1.4; letter-spacing: -0.015em; }
+  h3 { font-weight: 580; color: var(--ink); }
+  .copy p { margin-top: 0.125rem; color: var(--muted); text-wrap: pretty; }
 
-  /*
-   * The stage is the animated dot field at 60% strength so the scene on top
-   * stays the focus, over a faint painting on a faint pink tint, all melting
-   * into the page at the bottom. A size container, so each scene can drop
-   * detail when it gets narrow.
-   */
+  /* A size container, so each scene can drop detail when it gets narrow. */
   .stage {
     position: relative;
     isolation: isolate;
     container: stage / inline-size;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    place-items: center;
-    width: 100%;
-    height: 32rem;
-    padding: 2.5rem;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    height: 38rem;
+    padding: 3rem;
     border-radius: 0.875rem;
     overflow: hidden;
-    background: color-mix(in srgb, var(--dots) 7%, var(--paper));
+    background: #8f2c55;
   }
-  /* Over the dots, under the scene. */
-  .stage::before {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    inset: auto 0 0;
-    height: 11rem;
-    pointer-events: none;
-    background: linear-gradient(to top, var(--paper), color-mix(in srgb, var(--paper) 0%, transparent));
-  }
-  /* Each stage shows another part of the ceiling. */
-  .stage-ceiling {
-    position: absolute;
-    z-index: -20;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 50% var(--part, 0%);
-    opacity: 0.12;
-  }
-  article:nth-child(2) { --part: 69%; }
-  article:nth-child(3) { --part: 43%; }
-  article:nth-child(4) { --part: 81%; }
-  article:nth-child(5) { --part: 69%; }
-  /* Masks, not opacity: the reveal animates opacity. */
-  .stage-dots {
-    --soft: linear-gradient(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.6));
-    -webkit-mask-image: var(--soft);
-    mask-image: var(--soft);
-  }
-  :global(:root[data-theme='dark']) .stage {
-    background: #191216;
-  }
-  :global(:root[data-theme='dark']) .stage-dots {
-    --soft: linear-gradient(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.45));
-  }
-  .copy { padding-top: 2.5rem; }
-  @media (min-width: 761px) {
-    article:nth-child(even) { grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); }
+  .stage > img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  :global(:root[data-theme='dark']) .stage > img { filter: brightness(0.82); }
+
+  @media (min-width: 901px) {
+    article:nth-child(even) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
     article:nth-child(even) .stage { order: -1; }
+    article:nth-child(even) .copy { padding: 1.5rem 1.25rem 1.5rem 2rem; }
   }
-  @media (max-width: 760px) {
-    article { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-    .copy { padding-top: 0; }
-    .stage { padding: 1.5rem 1rem; }
+  @media (max-width: 900px) {
+    article { grid-template-columns: minmax(0, 1fr); }
+    .copy { padding: 0.75rem 0.75rem 1.5rem; max-width: 34rem; font-size: 1.125rem; }
+    .stage { padding: 2.5rem; }
+  }
+  @media (max-width: 600px) {
+    article { border-radius: 1.25rem; padding: 0.5rem; }
+    .stage { height: 32rem; padding: 1.5rem 0.75rem; border-radius: 0.8125rem; }
   }
 </style>
