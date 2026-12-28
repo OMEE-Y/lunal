@@ -8,9 +8,11 @@ interface Props {
   sub: string
   /** Lets the subtitle run on one line instead of wrapping at 36rem. */
   wide?: boolean
+  /** A lighter title, for the features and their lighter headings. */
+  light?: boolean
 }
 
-const { id, eyebrow, title, sub, wide = false } = Astro.props
+const { id, eyebrow, title, sub, wide = false, light = false } = Astro.props
 ---
 
 <section id={id} class="mx-auto max-w-[75rem] px-6 pt-64 max-mobile:px-4 max-mobile:pt-40">
@@ -19,7 +21,7 @@ const { id, eyebrow, title, sub, wide = false } = Astro.props
       {eyebrow}
     </p>
     <h2
-      class="mt-3.5 text-[clamp(1.75rem,3.6vw,2.375rem)] leading-[1.12] font-semibold tracking-[-0.025em] text-balance"
+      class:list={['mt-3.5 text-[clamp(1.75rem,3.6vw,2.375rem)] leading-[1.12] tracking-[-0.025em] text-balance', light ? 'font-normal' : 'font-medium']}
       data-reveal
       style="--rise: 14px; --dur: 700ms"
     >

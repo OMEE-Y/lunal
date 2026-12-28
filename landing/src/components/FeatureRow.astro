@@ -1,8 +1,9 @@
 ---
 // One feature: a short explanation on the left, and a scene of the app on a
-// stage on the right, over the same animated dot field as the hero. The scene
-// goes in the slot.
+// stage on the right, over an animated dot field and the hero's painted
+// ceiling. The scene goes in the slot.
 import DotField from './DotField.astro'
+import ceiling from '../assets/ceiling.webp'
 
 interface Props {
   label: string
@@ -15,10 +16,11 @@ const { label, title, text } = Astro.props
 <article data-reveal-group>
   <div class="copy" data-reveal>
     <p class="text-[14px] font-medium text-muted">{label}</p>
-    <h3 class="mt-2 text-[clamp(1.375rem,2.3vw,1.875rem)] leading-[1.2] font-semibold tracking-[-0.025em] text-balance">{title}</h3>
+    <h3 class="mt-2 text-[clamp(1.375rem,2.3vw,1.875rem)] leading-[1.2] font-normal tracking-[-0.025em] text-balance">{title}</h3>
     <p class="mt-5 max-w-[30rem] text-[16px] leading-[1.6] text-pretty text-body">{text}</p>
   </div>
   <div class="stage" data-reveal style="--delay: 70ms">
+    <img class="stage-ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" />
     <DotField class="stage-dots absolute inset-0 -z-10 h-full w-full" />
     <slot />
   </div>
@@ -28,9 +30,10 @@ const { label, title, text } = Astro.props
   article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr); align-items: start; gap: clamp(2rem, 6vw, 5rem); }
 
   /*
-   * The stage is the hero's dot field, the same animated canvas, at 60% strength
-   * so the scene on top stays the focus, over a faint pink tint. A size
-   * container, so each scene can drop detail when it gets narrow.
+   * The stage is the animated dot field at 60% strength so the scene on top
+   * stays the focus, over a faint painting on a faint pink tint, all melting
+   * into the page at the bottom. A size container, so each scene can drop
+   * detail when it gets narrow.
    */
   .stage {
     position: relative;
@@ -52,6 +55,7 @@ const { label, title, text } = Astro.props
   .stage::after {
     content: '';
     position: absolute;
+    z-index: -5;
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
@@ -60,6 +64,31 @@ const { label, title, text } = Astro.props
   :global(:root[data-theme='dark']) .stage::after {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 11%, var(--paper));
   }
+  /* Over the dots and the ring, under the scene. */
+  .stage::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0;
+    height: 11rem;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--paper), color-mix(in srgb, var(--paper) 0%, transparent));
+  }
+  /* Each stage shows another part of the ceiling. */
+  .stage-ceiling {
+    position: absolute;
+    z-index: -20;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% var(--part, 0%);
+    opacity: 0.12;
+  }
+  article:nth-child(2) { --part: 69%; }
+  article:nth-child(3) { --part: 43%; }
+  article:nth-child(4) { --part: 81%; }
+  article:nth-child(5) { --part: 69%; }
   /* Masks, not opacity: the reveal animates opacity. */
   .stage-dots {
     --soft: linear-gradient(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.6));
@@ -67,7 +96,7 @@ const { label, title, text } = Astro.props
     mask-image: var(--soft);
   }
   :global(:root[data-theme='dark']) .stage {
-    background: color-mix(in srgb, var(--dots) 8%, var(--paper));
+    background: #191216;
   }
   :global(:root[data-theme='dark']) .stage-dots {
     --soft: linear-gradient(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.45));

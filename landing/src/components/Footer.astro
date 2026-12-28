@@ -1,4 +1,5 @@
 ---
+import FooterArt from './FooterArt.astro'
 import Icon from './Icon.astro'
 import JiggIcon from './JiggIcon.astro'
 import { changelog, discord, facebook, github, home, instagram, linkedin, pricing, privacy, refund, students, tagline, terms, tryUrl, x } from '../data/site'
@@ -46,7 +47,7 @@ const external = (href: string) => /^https?:/.test(href)
 ---
 
 <footer class="px-6 max-mobile:px-4">
-  <div class="mx-auto mt-28 max-w-[72rem] border-t border-border pt-14 pb-10 max-mobile:mt-20 max-mobile:pt-10">
+  <div class="mx-auto mt-[11.5rem] max-w-[72rem] border-t border-border pt-14 pb-10 max-mobile:mt-24 max-mobile:pt-10">
     <div class="grid grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] gap-10 max-mobile:grid-cols-2 max-mobile:gap-y-10">
       <div class="max-mobile:col-span-2">
         <a class="inline-flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em] text-ink" href={home}>
@@ -100,6 +101,7 @@ const external = (href: string) => /^https?:/.test(href)
     </div>
   </div>
 </footer>
+<FooterArt />
 
 <script>
   // The footer's theme switch: System, Light or Dark, kept by Base.astro's theme script.

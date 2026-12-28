@@ -4,6 +4,7 @@
 import '@fontsource-variable/inter'
 import '../styles/global.css'
 import Footer from '../components/Footer.astro'
+import CloudBand from '../components/CloudBand.astro'
 import Community from '../components/sections/Community.astro'
 import Nav from '../components/Nav.astro'
 import Reveal from '../components/Reveal.astro'
@@ -137,8 +138,12 @@ const structuredData = {
     <main id="main">
       <slot />
     </main>
-    <Community />
-    <Footer />
+    <!-- The clouds hang behind the closing card and fade out behind the footer. -->
+    <div class="relative isolate mt-[7.4rem] max-mobile:mt-20">
+      <CloudBand side="top" />
+      <Community />
+      <Footer />
+    </div>
     <Reveal />
     <script>
       import '../scripts/jiggle'

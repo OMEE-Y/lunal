@@ -1,20 +1,20 @@
 ---
 import AppMock from '../AppMock.astro'
 import Button from '../Button.astro'
-import DotField from '../DotField.astro'
+import CloudBand from '../CloudBand.astro'
 import Globe from '../Globe.astro'
 import Icon from '../Icon.astro'
 import JiggIcon from '../JiggIcon.astro'
 import AgentConfetti from '../AgentConfetti.astro'
+import PlatformIcon from '../PlatformIcon.astro'
 import { changelog, discord, tryUrl } from '../../data/site'
+import { platforms } from '../../data/platforms'
 import { latest } from '../../lib/changelog'
 
 const release = latest('web')
 ---
 
-<section class="relative px-6 pt-24 max-mobile:px-4 max-mobile:pt-10" data-reveal-group="load">
-  <div class="hero-tint pointer-events-none absolute inset-x-0 -top-16 h-[calc(85%+4rem)]" aria-hidden="true"></div>
-  <DotField class="hero-dots absolute inset-x-0 -top-16 h-[calc(85%+4rem)] w-full" fade={0.45} data-reveal style="--rise: 0px; --dur: 1800ms; --delay: 300ms" />
+<section class="relative px-6 pt-24 pb-[14.125rem] max-mobile:px-4 max-mobile:pt-10 max-mobile:pb-64" data-reveal-group="load">
   <div class="relative mx-auto flex max-w-[72rem] flex-col items-center text-center">
     {
       release && (
@@ -41,83 +41,48 @@ const release = latest('web')
     >
       Run your coding <AgentConfetti /> <span class="whitespace-nowrap">in the cloud</span> on your own subscriptions
     </h1>
-    <p class="mt-4 max-w-[34rem] text-[16px] leading-[1.6] text-balance text-body max-mobile:text-[15px]" data-reveal style="--rise: 14px; --blur: 6px; --dur: 1000ms; --delay: 180ms">
+    <p class="mt-4 max-w-[34rem] text-[16px] leading-[1.6] text-balance text-[color-mix(in_srgb,var(--text)_20%,var(--muted))] max-mobile:text-[15px]" data-reveal style="--rise: 14px; --blur: 6px; --dur: 1000ms; --delay: 180ms">
       Run Claude Code, Codex, Gemini and more in their own cloud sandboxes. Start ten tasks, close your laptop, and come back to diffs.
     </p>
-    <div class="mt-10 flex flex-wrap justify-center gap-2.5 max-mobile:mt-8" data-reveal style="--rise: 12px; --blur: 4px; --dur: 900ms; --delay: 280ms">
+    <div class="mt-11 flex flex-wrap justify-center gap-2.5 max-mobile:mt-8" data-reveal style="--rise: 12px; --blur: 4px; --dur: 900ms; --delay: 280ms">
       <Button href={tryUrl} target="_self" rel={undefined} variant="primary"><Globe />Try on Web</Button>
       <Button href={discord}><Icon name="discord" />Join our Discord</Button>
     </div>
   </div>
-  <div class="relative mx-auto mt-16 max-w-[72rem] max-mobile:mt-12" data-reveal style="--rise: 56px; --scale: 0.96; --blur: 10px; --dur: 1400ms; --delay: 400ms">
+  <div class="relative mx-auto mt-[5.6rem] max-w-[72rem] max-mobile:mt-12" data-reveal style="--rise: 56px; --scale: 0.96; --blur: 10px; --dur: 1400ms; --delay: 400ms">
     <AppMock />
+    <div class="mock-fade pointer-events-none absolute -inset-x-1 -bottom-[6.6rem]" aria-hidden="true"></div>
+  </div>
+  <CloudBand side="bottom" />
+  <!-- What Lunal is still coming to, across the clouds. The first ones sit on the
+       darker clouds and are light, the rest are dark. -->
+  <div class="coming absolute inset-x-0 bottom-[2.6rem] mx-auto flex max-w-[75rem] items-center justify-between gap-x-8 text-[#2b2b2b] max-tablet:flex-col max-tablet:gap-y-5 max-mobile:bottom-8">
+    <p id="hero-platforms" class="text-[15px] font-semibold tracking-[0.054em] whitespace-nowrap uppercase">Coming to</p>
+    <ul class="flex w-[85.4%] items-center justify-between opacity-[0.71] max-tablet:w-full max-tablet:flex-wrap max-tablet:justify-center max-tablet:gap-x-7 max-tablet:gap-y-4" aria-labelledby="hero-platforms">
+      {
+        platforms.map((platform, i) => (
+          <li class:list={['inline-flex items-center gap-3 text-[18px] max-tablet:gap-2 max-tablet:text-[16px]', i < 3 && 'text-white']}>
+            <PlatformIcon platform={platform} class="size-10 max-tablet:size-6" />
+            {platform.name}
+          </li>
+        ))
+      }
+    </ul>
   </div>
 </section>
 
 <style>
-  /* A faint pink wash behind the dots, like the feature boxes have: strongest
-     at the top and gone by about three quarters of the way down the dots, so
-     it melts out together with them and nothing pink lingers around the preview. */
-  .hero-tint {
-    /* The wash is a slow, faint fade, so it has few colour steps and shows as
-       horizontal stripes (worst on the dark page, on a sharp screen). Noise laid
-       over the finished colour can't hide that, so the noise goes into the
-       wash's own opacity instead: each pixel gets a slightly different strength
-       before the colour is rounded, which breaks the stripes into fine grain. */
-    --dither: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.3 0 0 0 0.8'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    --fall: linear-gradient(to bottom, #000 15%, transparent 72%);
-    background: color-mix(in srgb, var(--dots) 8%, var(--paper));
-    -webkit-mask-image: var(--fall), var(--dither);
-    -webkit-mask-size: 100% 100%, 200px 200px;
-    -webkit-mask-composite: source-in;
-    mask-image: var(--fall), var(--dither);
-    mask-size: 100% 100%, 200px 200px;
-    mask-composite: intersect;
+  /* The preview sinks into the page towards its bottom, where the clouds rise over
+     it. The fade runs on past its edge, so no line shows through the clouds. */
+  .mock-fade {
+    top: 33%;
+    background: linear-gradient(to bottom, transparent, var(--paper));
   }
-  :global(:root[data-theme='dark']) .hero-tint {
-    background: color-mix(in srgb, var(--dots) 9%, var(--paper));
+  :global(:root[data-theme='dark']) .mock-fade {
+    background: linear-gradient(to bottom, rgb(17 17 19 / 0), rgb(17 17 19));
   }
-  /* The dots run from the top of the page, faintly behind the nav, down 85% of
-     the hero, so the bottom of the preview has none. Their lower half melts
-     into the page twice over: the field thins its dots (fade={0.45}) and the
-     mask fades their opacity to nothing, so they blend instead of stopping on a
-     hard row. They part around the headline, in the middle, so it stays easy to
-     read. The canvas starts 4rem above the hero (the nav's height), so its
-     patch sits 4rem lower. */
-  .hero-dots {
-    --fade: linear-gradient(to bottom, rgb(0 0 0 / 0.2), #000 10rem, #000 50%, transparent 100%);
-    --clear: radial-gradient(ellipse 40rem 14rem at 50% 18rem, transparent 30%, #000 100%);
-    --preview: linear-gradient(#000, #000);
-    /* One more layer that just lowers the whole field's strength, so the text
-       stays the focus. Raise the 0.6 for more dots, lower it for fewer. */
-    --soft: linear-gradient(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.6));
-    -webkit-mask-image: var(--fade), var(--clear), var(--preview), var(--soft);
-    -webkit-mask-composite: source-in, source-in, source-in;
-    mask-image: var(--fade), var(--clear), var(--preview), var(--soft);
-    mask-composite: intersect;
-  }
-  /* On phones the headline and paragraph fill the width, from 7.5rem to 21.5rem
-     down the canvas, so the clear patch is centred on that block and scales with
-     the width. The edges keep a few faint dots. */
-  @media (max-width: 760px) {
-    .hero-dots {
-      --fade: linear-gradient(to bottom, rgb(0 0 0 / 0.2), #000 9rem, #000 50%, transparent 100%);
-      --clear: radial-gradient(ellipse 80% 13.5rem at 50% 14.75rem, transparent 50%, #000 100%);
-    }
-  }
-  /* On the dark page the dots' faint halos pile up into muddy blotches, worst
-     where they crowd the preview's top edge and corners. So in dark mode they
-     run at three quarters strength, start melting away sooner, and part around
-     the preview's top edge (about 30rem down the canvas) too. Light mode keeps
-     the plain fade. Masks, not opacity: the reveal animates opacity. */
-  :global(:root[data-theme='dark']) .hero-dots {
-    --fade: linear-gradient(to bottom, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.75) 10rem, rgb(0 0 0 / 0.75) 35%, transparent 90%);
-    --preview: radial-gradient(ellipse 60% 12rem at 50% 30rem, transparent 20%, #000 100%);
-  }
-  @media (max-width: 760px) {
-    :global(:root[data-theme='dark']) .hero-dots {
-      --fade: linear-gradient(to bottom, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.75) 9rem, rgb(0 0 0 / 0.75) 35%, transparent 90%);
-      --preview: radial-gradient(ellipse 70% 10rem at 50% 28rem, transparent 20%, #000 100%);
-    }
+  /* Narrower than its column until the page is wide enough for both. */
+  @media (max-width: 1240px) {
+    .coming { padding-inline: 1.5rem; }
   }
 </style>
