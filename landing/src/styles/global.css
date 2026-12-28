@@ -93,6 +93,10 @@
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }
+  /* Tailwind leaves buttons with the arrow cursor. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
   a:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
