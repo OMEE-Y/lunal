@@ -4,7 +4,7 @@
 // pricing page.
 import Button from './Button.astro'
 import JiggIcon from './JiggIcon.astro'
-import ceiling from '../assets/ceiling-wide.webp'
+import ceiling from '../assets/ceiling-pink.webp'
 import { api, appUrl, clerkKey, clerkProxyUrl, selfHostPerks, selfHostPrice, students } from '../data/site'
 
 const { class: className } = Astro.props
@@ -175,18 +175,14 @@ const money = (cents: number) =>
   }
   .student { background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
   .student:hover { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
+  /* The ceiling painting, already colored: plum, brand pink, then peach. */
   .picture {
-    position: relative;
     overflow: hidden;
     aspect-ratio: 2.7;
     border-radius: calc(1.75rem - var(--pad));
-    isolation: isolate;
-    background: color-mix(in srgb, var(--brand) 45%, #fff);
+    background: var(--brand);
   }
-  /* The closing card's gray painting in light brand pink: its lights are the
-     tint behind it, and its darks are lifted to a deep brand pink. */
-  .picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(1.03) contrast(1.55); mix-blend-mode: multiply; }
-  .picture::after { content: ''; position: absolute; inset: 0; background: var(--brand); mix-blend-mode: screen; opacity: 0.68; }
+  .picture img { width: 100%; height: 100%; object-fit: cover; }
   [data-price] :global(.price-now) { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; color: var(--ink); }
   [data-price] :global(.price-was) { font-size: 21px; font-weight: 500; color: var(--muted); text-decoration: line-through; }
   [data-price] :global(.price-unit) { font-size: 14px; color: var(--muted); }
