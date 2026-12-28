@@ -1,61 +1,84 @@
 ---
 // Feature 4: project search behind, source control in front, as two windows.
 // A click brings either forward. Search is live over the demo files, a result
-// opens its diff, and the files picked are committed.
+// opens at its line in the diff, and the files picked are committed and join
+// the graph.
 import Window from './Window.astro'
 import Glyph from './Glyph.astro'
-import { current, files } from './project'
+import { entryIcon } from '../../lib/file-icons'
+import { current, files, hunk } from './project'
 
 const lines = files.flatMap((file) => current(file).map((line, i) => ({ path: file.path, n: i + 1, text: line.text.trim() })))
 const start = 'expired'
-const split = (text: string) => {
-  const at = text.toLowerCase().indexOf(start)
-  return [text.slice(0, at), text.slice(at, at + start.length), text.slice(at + start.length)]
-}
-const hits = lines.filter((line) => line.text.toLowerCase().includes(start))
+const message = 'Ignore expired coupons'
+const history = [
+  ['Show the coupon on the receipt', '2h'],
+  ['Round totals to the cent', '1d'],
+  ['Add the checkout page', '3d'],
+]
+const added = files.reduce((sum, file) => sum + file.added, 0)
 ---
 
 <div class="s-git" role="group" aria-label="Demo: search the project, review the diff and commit" data-git>
   <Window title="Search" class="find">
-    <label class="field"><Glyph name="search" size={14} /><input type="text" value={start} placeholder="Search the project" aria-label="Search the project" autocomplete="off" spellcheck="false" maxlength="40" data-query /></label>
-    <p class="total muted" data-total aria-live="polite">{hits.length} results</p>
-    <ul data-hits>
-      {hits.map((hit) => {
-        const [before, match, after] = split(hit.text)
-        return <li><button type="button" data-path={hit.path}><span class="ink cut">{hit.path.slice(4)}<span class="faint">:{hit.n}</span></span><span class="mono cut">{before}<mark>{match}</mark>{after}</span></button></li>
-      })}
-    </ul>
+    <div class="field">
+      <Glyph name="search" size={13} />
+      <input type="text" value={start} placeholder="Search the project" aria-label="Search the project" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" data-query />
+      <button type="button" aria-pressed="false" aria-label="Match case" title="Match case" data-case>Aa</button>
+      <button type="button" aria-pressed="false" aria-label="Match whole word" title="Match whole word" data-word><u>ab</u></button>
+    </div>
+    <p class="total muted" data-total aria-live="polite"></p>
+    <div class="hits" data-hits></div>
   </Window>
 
-  <Window title="Changes" class="scm">
+  <Window class="scm">
+    <Fragment slot="title"><Glyph name="branch" size={12} /><span class="ink">checkout-app</span><span class="faint">/</span>fix/coupon-expiry</Fragment>
     <div class="fw-body">
       <div class="list">
-        <p class="branch muted"><Glyph name="branch" size={13} /><span class="cut">fix/coupon-expiry</span></p>
+        <form>
+          <span class="message"><input type="text" value={message} placeholder="Message" aria-label="Commit message" autocomplete="off" maxlength="72" data-message /></span>
+          <button type="submit" class="commit" data-commit><Glyph name="check" size={12} /><span>Commit &amp; Push</span></button>
+        </form>
+        <div class="done" data-done hidden>
+          <p class="ink"><Glyph name="check" size={13} class="add" /><span data-pushed>Pushed 3 files</span></p>
+          <button type="button" data-again>Start over</button>
+        </div>
+        <p class="group">Changes<span class="count" data-count>{files.length}</span></p>
         <ul>
           {files.map((file, i) => (
             <li class:list={{ on: i === 0 }} data-row={file.path}>
               <input type="checkbox" checked aria-label={`Commit ${file.name}`} />
-              <button type="button" data-diff={file.path}><span class="cut">{file.name}</span></button>
-              <span class="mono add">+{file.added}</span>{file.removed > 0 && <span class="mono del">−{file.removed}</span>}
+              <button type="button" data-diff={file.path}><Fragment set:html={entryIcon(file.name)} /><span class="cut">{file.name}</span></button>
+              <span class:list={['mark', file.status === 'A' ? 'add' : 'mod']}>{file.status}</span>
             </li>
           ))}
         </ul>
-        <form>
-          <input type="text" value="Ignore expired coupons" aria-label="Commit message" autocomplete="off" maxlength="72" data-message />
-          <button type="submit" class="commit" data-commit>Commit and push</button>
-        </form>
-        <div class="done" data-done hidden>
-          <p class="ink"><Glyph name="check" size={14} class="add" /><span data-pushed>Pushed 3 files</span></p>
-          <button type="button" data-again>Start over</button>
+        <div class="graph">
+          <p class="group">Graph</p>
+          <ul data-graph>
+            {history.map(([title, when], i) => (
+              <li><i></i><span class="cut">{title}</span>{i === 0 ? <span class="ref">main</span> : <span class="faint">{when}</span>}</li>
+            ))}
+          </ul>
         </div>
       </div>
-      <div class="diffs">
-        {files.map((file, i) => (
-          <pre tabindex="0" aria-label={`Changes in ${file.name}`} data-of={file.path} hidden={i !== 0}>{file.lines.map((line) => <code class:list={{ plus: line.mark === '+', minus: line.mark === '-' }}><span class="m">{line.mark}</span><Fragment set:html={line.html || ' '} /></code>)}</pre>
-        ))}
+
+      <div class="diffs" data-diffs>
+        <p class="sum muted" data-sum>{files.length} files changed <span class="add">+{added}</span> <span class="del">−1</span></p>
+        {files.map((file) => {
+          const { lines, heading } = hunk(file)
+          return (
+            <section data-of={file.path} aria-label={`Changes in ${file.name}`}>
+              <p class="head"><Fragment set:html={entryIcon(file.name)} /><span class="cut grow"><span class="ink">{file.name}</span> <span class="faint">{file.dir}</span></span><span class="mono add">+{file.added}</span>{file.removed > 0 && <span class="mono del">−{file.removed}</span>}</p>
+              <pre class="code" tabindex="0"><code class="at">{heading}</code>{lines.map((line) => <code class:list={{ plus: line.mark === '+', minus: line.mark === '-' }} data-n={line.after}><span class="n">{line.before ?? ' '}</span><span class="n">{line.after ?? ' '}</span><span class="m">{line.mark}</span><Fragment set:html={line.html || ' '} /></code>)}</pre>
+            </section>
+          )
+        })}
+        <p class="none muted" data-none hidden>No changes left</p>
       </div>
     </div>
   </Window>
+  <template data-icons>{files.map((file) => <span data-icon={file.path} set:html={entryIcon(file.name)} />)}</template>
   <script type="application/json" data-lines set:html={JSON.stringify(lines).replace(/</g, '\\u003c')} />
 </div>
 
@@ -67,75 +90,97 @@ const hits = lines.filter((line) => line.text.toLowerCase().includes(start))
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
     const $$ = (selector: string) => [...scene.querySelectorAll<HTMLElement>(selector)]
     const lines = JSON.parse($('[data-lines]').textContent!) as { path: string; n: number; text: string }[]
+    const icons = $<HTMLTemplateElement>('template[data-icons]').content
     const query = $<HTMLInputElement>('[data-query]')
     const commit = $<HTMLButtonElement>('[data-commit]')
+    const label = commit.querySelector('span')!
     const message = $<HTMLInputElement>('[data-message]')
+    const [firstMessage, firstLabel] = [message.value, label.textContent!]
     const windows = $$('.fw')
+    const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
     // The window you use comes to the front.
     const front = (win: HTMLElement) => windows.forEach((item) => item.classList.toggle('front', item === win))
-    windows.forEach((win) => ['pointerdown', 'focusin'].forEach((type) => win.addEventListener(type, () => front(win))))
+    for (const win of windows) for (const type of ['pointerdown', 'focusin']) win.addEventListener(type, () => front(win))
 
     const search = () => {
-      const text = query.value.trim().toLowerCase()
-      const found = text ? lines.filter((line) => line.text.toLowerCase().includes(text)) : []
-      $('[data-total]').textContent = !text ? 'Type to search' : found.length === 1 ? '1 result' : `${found.length || 'No'} results`
+      const text = query.value.trim()
+      const on = (name: string) => $(`[data-${name}]`).getAttribute('aria-pressed') === 'true'
+      const word = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const pattern = new RegExp(on('word') ? `(?<!\\w)${word}(?!\\w)` : word, on('case') ? '' : 'i')
+      const found = text ? lines.flatMap((line) => ({ ...line, at: line.text.match(pattern) })).filter((line) => line.at) : []
+      const paths = [...new Set(found.map((line) => line.path))]
+      $('[data-total]').textContent = !text ? 'Type to search' : found.length ? `${plural(found.length, 'result')} in ${plural(paths.length, 'file')}` : 'No results'
       $('[data-hits]').replaceChildren(
-        ...found.map((line) => {
-          const at = line.text.toLowerCase().indexOf(text)
-          const button = el('button') as HTMLButtonElement
-          button.type = 'button'
-          button.dataset.path = line.path
-          const name = el('span', 'ink cut', line.path.slice(4))
-          name.append(el('span', 'faint', `:${line.n}`))
-          const code = el('span', 'mono cut')
-          code.append(line.text.slice(0, at), el('mark', '', line.text.slice(at, at + text.length)), line.text.slice(at + text.length))
-          button.append(name, code)
-          const item = el('li')
-          item.append(button)
-          return item
+        ...paths.map((path) => {
+          const group = el('div')
+          const own = found.filter((line) => line.path === path)
+          const head = el('p', 'path')
+          head.append(icons.querySelector(`[data-icon="${path}"]`)!.cloneNode(true), el('span', 'ink', path.slice(4)), el('span', 'faint grow', 'src'), el('span', 'count', String(own.length)))
+          group.append(head)
+          for (const line of own) {
+            const button = el('button', 'mono cut') as HTMLButtonElement
+            const at = line.at!.index!
+            const end = at + line.at![0].length
+            button.type = 'button'
+            button.dataset.path = path
+            button.dataset.n = String(line.n)
+            // Long lines lose their start, so the match stays in sight.
+            const from = at > 24 ? line.text.indexOf(' ', at - 16) + 1 : 0
+            button.append(el('span', 'faint', String(line.n)), (from ? '…' : '') + line.text.slice(from, at), el('mark', '', line.text.slice(at, end)), line.text.slice(end))
+            group.append(button)
+          }
+          return group
         }),
       )
     }
     query.addEventListener('input', search)
 
-    // Opens a diff at its first change, with two lines above it.
-    const toChange = () => {
-      const diff = $$('[data-of]').find((item) => !item.hidden)
-      const change = diff?.querySelector<HTMLElement>('.minus, .plus')
-      if (diff && change) diff.scrollTop = change.getBoundingClientRect().top - diff.getBoundingClientRect().top + diff.scrollTop - 2.5 * change.offsetHeight
+    const diffs = $('[data-diffs]')
+    const show = (path: string, n?: string) => {
+      for (const row of $$('[data-row]')) row.classList.toggle('on', row.dataset.row === path)
+      const file = $(`[data-of="${path}"]`)
+      const line = n ? file.querySelector<HTMLElement>(`[data-n="${n}"]`) : null
+      const top = (node: Element) => node.getBoundingClientRect().top - diffs.getBoundingClientRect().top + diffs.scrollTop
+      diffs.scrollTo({ top: line ? top(line) - diffs.clientHeight / 2 : top(file), behavior: moving ? 'smooth' : 'auto' })
+      for (const old of $$('.flash')) old.classList.remove('flash')
+      line?.classList.add('flash')
     }
-    toChange()
-
-    const show = (path: string) => {
-      $$('[data-of]').forEach((diff) => (diff.hidden = diff.dataset.of !== path))
-      $$('[data-row]').forEach((row) => row.classList.toggle('on', row.dataset.row === path))
-      toChange()
-    }
-    const picked = () => $$('[data-row]').filter((row) => !row.hidden && row.querySelector('input')!.checked)
+    const left = () => $$('[data-row]').filter((row) => !row.hidden)
+    const picked = () => left().filter((row) => row.querySelector('input')!.checked)
     const update = () => {
+      const count = left().length
       commit.disabled = !picked().length || !message.value.trim()
+      $('[data-count]').textContent = String(count)
+      $('[data-sum]').hidden = count < $$('[data-row]').length
+      $('[data-none]').hidden = count > 0
+      for (const file of $$('[data-of]')) file.hidden = !left().some((row) => row.dataset.row === file.dataset.of)
     }
     scene.addEventListener('click', (event) => {
-      const target = event.target as Element
-      const hit = target.closest<HTMLElement>('[data-path]')
-      if (hit) {
-        show(hit.dataset.path!)
+      const button = (event.target as Element).closest<HTMLElement>('button')
+      if (!button) return
+      const { path, n, diff } = button.dataset
+      if (path) {
         front($('.scm'))
+        if (left().some((row) => row.dataset.row === path)) show(path, n)
       }
-      const diff = target.closest<HTMLElement>('[data-diff]')
-      if (diff) show(diff.dataset.diff!)
-      if (target.closest('[data-again]')) {
-        $$('[data-row]').forEach((row) => {
+      if (diff) show(diff)
+      if ('case' in button.dataset || 'word' in button.dataset) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'))
+        search()
+      }
+      if ('again' in button.dataset) {
+        for (const row of $$('[data-row]')) {
           row.hidden = false
           row.querySelector('input')!.checked = true
-        })
+        }
         $('.list form').hidden = false
         $('[data-done]').hidden = true
-        commit.textContent = 'Commit and push'
-        message.value = 'Ignore expired coupons'
-        show($('[data-row]').dataset.row!)
+        $('[data-graph] .mine')?.remove()
+        label.textContent = firstLabel
+        message.value = firstMessage
         update()
+        show($('[data-row]').dataset.row!)
       }
     })
     scene.addEventListener('change', update)
@@ -143,18 +188,23 @@ const hits = lines.filter((line) => line.text.toLowerCase().includes(start))
     $('.list form').addEventListener('submit', async (event) => {
       event.preventDefault()
       const rows = picked()
-      if (!rows.length || commit.textContent === 'Pushing…') return
+      if (!rows.length || commit.disabled) return
       commit.disabled = true
-      commit.textContent = 'Pushing…'
+      label.textContent = 'Pushing…'
       await wait(900)
-      rows.forEach((row) => (row.hidden = true))
-      $('[data-pushed]').textContent = `Pushed ${rows.length} ${rows.length === 1 ? 'file' : 'files'}`
+      for (const row of rows) row.hidden = true
+      $('[data-pushed]').textContent = `Pushed ${plural(rows.length, 'file')}`
       $('.list form').hidden = true
       $('[data-done]').hidden = false
-      const left = $$('[data-row]').find((row) => !row.hidden)
-      show(left?.dataset.row ?? '')
+      const mine = el('li', 'mine')
+      mine.append(el('i'), el('span', 'cut', message.value.trim()), el('span', 'faint', 'now'))
+      $('[data-graph]').prepend(mine)
+      update()
+      const next = left()[0]
+      if (next) show(next.dataset.row!)
     })
 
+    search()
     if (moving) {
       const text = query.value
       query.value = ''
@@ -177,52 +227,78 @@ const hits = lines.filter((line) => line.text.toLowerCase().includes(start))
     position: relative;
     .fw { position: absolute; }
     .fw.front { z-index: 2; }
-    .find { inset: 0 38% 30% 0; }
-    .scm { inset: 27% 0 0 24%; z-index: 1; }
+    .find { inset: 0 34% 27% 0; }
+    .scm { inset: 21% 0 0 13%; z-index: 1; }
+    .mod { color: var(--w-mod); }
 
-    .field { display: flex; flex: none; align-items: center; gap: 8px; height: 34px; margin: 12px 12px 0; padding: 0 11px; border-radius: 9px; background: var(--w-wash); box-shadow: inset 0 0 0 1px var(--w-line); color: var(--muted); }
+    .field { --beside: 76px; display: flex; flex: none; align-items: center; gap: 4px; height: 29px; margin: 10px 10px 0; padding: 0 5px 0 9px; border-radius: 8px; background: var(--w-wash); box-shadow: inset 0 0 0 1px var(--w-line); color: var(--muted); overflow: hidden; }
     .field:focus-within { box-shadow: inset 0 0 0 1px var(--w-line-strong); }
-    .field input { flex: 1; min-width: 0; background: none; color: var(--ink); outline: none; }
-    .total { flex: none; padding: 8px 14px 4px; font-size: 12px; }
-    .find ul { min-height: 0; padding: 0 6px 8px; overflow-y: auto; scrollbar-width: thin; }
-    .find li button { display: grid; width: 100%; padding: 5px 8px; border-radius: 8px; text-align: left; }
-    .find li button:hover { background: var(--w-wash); }
-    mark { border-radius: 3px; background: color-mix(in srgb, var(--brand) 38%, transparent); color: var(--ink); }
+    .field input { flex: 1; min-width: 0; padding: 0 0 0 4px; background: none; color: var(--ink); outline: none; }
+    .field button { height: 19px; padding: 0 5px; border-radius: 5px; font-size: 10.5px; }
+    .field button:hover { background: var(--w-wash); color: var(--ink); }
+    .field button[aria-pressed='true'] { background: color-mix(in srgb, var(--brand) 24%, transparent); color: var(--ink); }
+    .field u { text-underline-offset: 2px; }
+    .total { flex: none; padding: 7px 12px 3px; font-size: 10.5px; }
+    .hits { min-height: 0; padding: 0 6px 8px; overflow-y: auto; scrollbar-width: none; }
+    .hits .path { display: flex; align-items: center; gap: 6px; height: 24px; margin-top: 2px; padding: 0 6px; }
+    .hits button { display: block; width: 100%; height: 22px; padding: 0 6px 0 0; border-radius: 6px; color: var(--muted); font-size: 10.75px; text-align: left; }
+    .hits button .faint { display: inline-block; width: 26px; margin-right: 9px; text-align: right; }
+    .hits button:hover { background: var(--w-wash); color: var(--ink); }
+    mark { border-radius: 3px; background: color-mix(in srgb, var(--brand) 40%, transparent); color: var(--ink); }
 
-    .list { display: flex; flex-direction: column; width: 13.5rem; flex: none; padding: 10px 8px 12px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
-    .branch { display: flex; align-items: center; gap: 6px; padding: 0 6px 8px; font-size: 12px; }
-    .list li { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 7px; border-radius: 8px; }
-    .list li:hover { background: var(--w-wash); }
-    .list li.on { background: var(--w-wash-strong); }
-    .list li button { flex: 1; min-width: 0; height: 100%; color: var(--ink); text-align: left; display: flex; align-items: center; }
-    .list input[type='checkbox'] { width: 14px; height: 14px; flex: none; accent-color: var(--brand); cursor: pointer; }
-    .list form { display: grid; gap: 7px; margin-top: auto; }
-    .list form input { min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--w); box-shadow: inset 0 0 0 1px var(--w-line-strong); color: var(--ink); font-size: 12.5px; }
-    .commit { height: 32px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600; text-align: center; transition: opacity 150ms; }
+    .list { display: flex; flex-direction: column; width: 11.5rem; flex: none; padding: 9px 7px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
+    .list form { display: grid; gap: 6px; padding: 0 2px; }
+    .message { display: block; height: 28px; border-radius: 7px; overflow: hidden; background: var(--w-card); box-shadow: inset 0 0 0 1px var(--w-line-strong); }
+    .message:focus-within { box-shadow: inset 0 0 0 1px var(--brand); }
+    .message input { width: 100%; height: 100%; padding: 0 9px; background: none; color: var(--ink); outline: none; }
+    .commit { display: flex; align-items: center; justify-content: center; gap: 5px; height: 27px; border-radius: 7px; background: var(--brand); color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18); transition: opacity 150ms; }
     .commit:not(:disabled):hover { filter: brightness(1.07); }
     .commit:disabled { opacity: 0.5; }
-    .done { margin-top: auto; padding: 0 6px; }
-    .done p { display: flex; align-items: center; gap: 7px; font-weight: 550; }
-    .done button { margin: 2px 0 0 21px; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+    .done { display: grid; align-content: center; height: 61px; padding: 0 7px; border-radius: 8px; background: color-mix(in srgb, var(--w-add) 10%, transparent); }
+    .done p { display: flex; align-items: center; gap: 6px; font-weight: 550; }
+    .done button { width: fit-content; margin-left: 19px; color: var(--muted); font-size: 10.5px; text-decoration: underline; text-underline-offset: 2px; }
     .done button:hover { color: var(--ink); }
+    .list .group { margin: 13px 0 3px; padding: 0 6px; }
+    .list li { display: flex; align-items: center; gap: 7px; height: 25px; padding: 0 7px 0 6px; border-radius: 6px; }
+    [data-row]:hover { background: var(--w-wash); }
+    [data-row].on { background: var(--w-wash-strong); }
+    [data-row] button { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 100%; color: var(--ink); text-align: left; }
+    [data-row] input { width: 12px; height: 12px; flex: none; accent-color: var(--brand); cursor: pointer; }
+    .mark { font-size: 10px; font-weight: 650; }
+    .graph { margin-top: auto; }
+    .graph li { position: relative; gap: 8px; height: 22px; color: var(--muted); font-size: 10.5px; }
+    .graph li > .cut { flex: 1; }
+    .graph i { z-index: 1; width: 7px; height: 7px; flex: none; border-radius: 50%; background: light-dark(#8250df, #b18cf0); }
+    .graph li:not(:last-child)::after { content: ''; position: absolute; top: 50%; left: 9px; width: 1px; height: 100%; background: light-dark(#8250df, #b18cf0); opacity: 0.45; }
+    .graph .mine { color: var(--ink); animation: fw-in 320ms ease; }
+    .graph .mine i { background: var(--brand); }
+    .ref { padding: 0 6px; border-radius: 7px; background: color-mix(in srgb, light-dark(#8250df, #b18cf0) 20%, transparent); color: light-dark(#6f3fd0, #c9adf7); font-size: 9.5px; font-weight: 600; line-height: 14px; }
 
-    .diffs { flex: 1; min-width: 0; }
-    .diffs pre { height: 100%; margin: 0; padding: 10px 0; overflow: auto; scrollbar-width: thin; color: var(--ink); font: 11.5px/1.75 var(--mono); font-variant-ligatures: none; }
-    .diffs code { display: block; width: max-content; min-width: 100%; padding-right: 14px; font: inherit; white-space: pre; }
-    .plus { background: color-mix(in srgb, var(--w-add) 13%, transparent); }
-    .minus { background: color-mix(in srgb, var(--w-del) 13%, transparent); }
-    .m { display: inline-block; width: 2.2em; color: var(--faint); text-align: center; user-select: none; }
-    .plus .m { color: var(--w-add); }
-    .minus .m { color: var(--w-del); }
+    .diffs { position: relative; flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; }
+    .sum { padding: 9px 12px 7px; font-size: 10.5px; }
+    .diffs .head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 12px 0 10px; background: light-dark(#f3f3f5, #1a1a1d); box-shadow: inset 0 1px 0 var(--w-line), inset 0 -1px 0 var(--w-line); }
+    .diffs .code { padding-bottom: 7px; overflow-x: auto; scrollbar-width: none; font-size: 10.5px; }
+    .diffs .n { width: 2.3em; padding-right: 0.3em; }
+    .diffs code.at { padding: 1px 0 1px 12px; background: color-mix(in srgb, var(--w-info) 9%, transparent); color: var(--muted); }
+    .flash { animation: s-git-flash 1.6s ease; }
+    .none { display: grid; place-items: center; height: 100%; }
 
-    @container stage (max-width: 34rem) {
-      .find { inset: 0 8% 46% 0; }
-      .scm { inset: 33% 0 0 6%; }
-      .scm .fw-body { flex-direction: column-reverse; }
-      .list { width: auto; box-shadow: inset 0 1px 0 var(--w-line); }
-      .list form { margin-top: 8px; }
-      .branch { display: none; }
+    @container stage (max-width: 41rem) {
+      .scm { left: 7%; }
+      .list { width: 10.75rem; }
+    }
+    @container stage (max-width: 37rem) {
+      .find { inset: 0 7% 42% 0; }
+      .scm { inset: 25% 0 0 5%; }
+      .scm .fw-body { flex-direction: column; }
+      .list { width: auto; box-shadow: inset 0 -1px 0 var(--w-line); }
+      .list form { grid-template-columns: minmax(0, 1fr) auto; }
+      .commit { height: 28px; padding: 0 10px; }
+      .done { height: 28px; grid-template-columns: 1fr auto; align-items: center; }
+      .list .group { margin-top: 8px; }
+      .graph, .sum { display: none; }
       .diffs { min-height: 0; }
     }
   }
+  @keyframes s-git-flash { 0%, 40% { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--brand) 26%, transparent); } }
 </style>

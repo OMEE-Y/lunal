@@ -25,3 +25,24 @@ export function el(tag: string, className = '', text = '') {
   if (text) node.textContent = text
   return node
 }
+
+/** Shows a part that was waiting. An agent's step spins for a moment first. */
+export function appear(part: Element) {
+  part.classList.add('shown')
+  // Then it's an ordinary part, so it doesn't enter again when its chat reopens.
+  setTimeout(() => part.classList.contains('shown') && part.classList.remove('later', 'shown'), 700)
+  if (!moving || !part.matches('.fw-steps li')) return
+  part.classList.add('busy')
+  setTimeout(() => part.classList.remove('busy'), 520)
+}
+
+/** Hides `parts`, then shows them one after another. */
+export async function reveal(parts: Element[], gap = 650, each = () => {}) {
+  if (!moving) return each()
+  for (const part of parts) part.classList.add('later')
+  for (const part of parts) {
+    await wait(gap)
+    appear(part)
+    each()
+  }
+}

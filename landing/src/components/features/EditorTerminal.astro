@@ -1,44 +1,97 @@
 ---
-// Feature 3: the editor over a terminal. The files open, and the terminal
-// takes a handful of commands.
+// Feature 3: the editor over its terminal. The explorer and tabs open files, a
+// click on a line moves the cursor there, and the first terminal takes a
+// handful of commands; the second has the dev server.
 import Window from './Window.astro'
 import Glyph from './Glyph.astro'
-import { current, files } from './project'
+import { entryIcon } from '../../lib/file-icons'
+import { allFiles, current, files } from './project'
 
-const texts = Object.fromEntries(files.map((file) => [file.path, current(file).map((line) => line.text)]))
+const texts = Object.fromEntries(allFiles.map((file) => [file.path, current(file).map((line) => line.text)]))
 const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 passed (1)', '      Tests  2 passed (2)']
+const [src, root] = [allFiles.filter((file) => file.dir), allFiles.filter((file) => !file.dir)]
+const kind = (name: string) => (name.endsWith('.json') ? 'JSON' : 'TypeScript')
+/** The line the cursor starts on: the first one that changed. */
+const startLine = (file: (typeof files)[number]) => Math.max(0, current(file).findIndex((line) => line.mark === '+' && file.status === 'M'))
 ---
 
-<Window title="checkout-app" class="s-editor" role="group" aria-label="Demo: a code editor and a terminal" data-editor>
+<Window class="s-editor" role="group" aria-label="Demo: a code editor and a terminal" data-editor>
+  <Fragment slot="title"><Glyph name="branch" size={12} /><span class="ink">checkout-app</span><span class="faint">/</span>fix/coupon-expiry</Fragment>
   <div class="fw-body">
     <div class="tree">
-      <p class="muted"><Glyph name="folder" size={14} />src</p>
-      {files.map((file, i) => (
-        <button type="button" aria-pressed={String(i === 0)} data-open={file.path}>
-          <span class="cut">{file.name}</span>
-          <span class:list={['mono', file.status === 'A' ? 'add' : 'mod']}>{file.status}</span>
+      <p class="group">Explorer</p>
+      <button type="button" class="folder" aria-expanded="true" data-folder>
+        <Glyph name="right" size={11} class="chev" /><Fragment set:html={entryIcon('src', true, true)} /><span class="cut">src</span>
+      </button>
+      {[...src, ...root].map((file, i) => (
+        <button type="button" class:list={['entry', { deep: file.dir }]} aria-pressed={String(i === 0)} data-open={file.path}>
+          <Fragment set:html={entryIcon(file.name)} />
+          <span class:list={['cut grow', { mod: file.status === 'M', add: file.status === 'A' }]}>{file.name}</span>
+          {file.status && <span class:list={['mark', file.status === 'A' ? 'add' : 'mod']}>{file.status}</span>}
         </button>
       ))}
     </div>
+
     <div class="work">
       <div class="fw-tabs" role="tablist" aria-label="Open files">
-        {files.map((file, i) => <button type="button" role="tab" aria-selected={String(i === 0)} data-open={file.path}><span class="ts">TS</span>{file.name}</button>)}
+        {allFiles.map((file, i) => (
+          <button type="button" role="tab" aria-selected={String(i === 0)} data-open={file.path} hidden={i > 2}><Fragment set:html={entryIcon(file.name)} />{file.name}</button>
+        ))}
       </div>
-      {files.map((file, i) => (
-        <pre class="code" role="tabpanel" aria-label={file.name} tabindex="0" data-file={file.path} hidden={i !== 0}>{current(file).map((line, n) => <code class:list={{ new: line.mark === '+' && file.status === 'M' }}><span class="n">{n + 1}</span><Fragment set:html={line.html || ' '} /></code>)}</pre>
-      ))}
+      {allFiles.map((file, i) => {
+        const lines = current(file)
+        const at = startLine(file)
+        return (
+          <div class="file" role="tabpanel" aria-label={file.name} data-file={file.path} data-line={at + 1} data-kind={kind(file.name)} hidden={i !== 0}>
+            <p class="crumbs muted">{file.dir && <Fragment>{file.dir}<Glyph name="right" size={10} class="faint" /></Fragment>}<Fragment set:html={entryIcon(file.name)} />{file.name}</p>
+            <div class="view">
+              <pre class="code" tabindex="0">{lines.map((line, n) => (
+                <code class:list={{ new: line.mark === '+', at: n === at }}><span class="n">{n + 1}</span><Fragment set:html={line.html || ' '} />{file.name === 'cart.ts' && n === at && <span class="blame">Claude Code</span>}</code>
+              ))}</pre>
+              <svg class="map" viewBox={`0 0 48 ${lines.length * 3.4}`} width="48" height={lines.length * 3.4} aria-hidden="true">
+                {lines.map((line, n) => {
+                  const indent = line.text.length - line.text.trimStart().length
+                  const long = Math.min(46 - indent, (line.text.length - indent) * 0.8)
+                  return long > 0 && <rect x={indent + 1} y={n * 3.4} width={long} height="1.8" rx="0.6" class={line.mark === '+' ? 'add' : 'muted'} />
+                })}
+              </svg>
+            </div>
+          </div>
+        )
+      })}
+
       <div class="term">
-        <p class="top"><Glyph name="terminal" size={14} /><span class="ink">Terminal</span></p>
-        <div class="out" data-out>
-          <p><span class="faint">$ </span>pnpm test</p>
-          {passed.map((line) => <p class:list={{ add: line.startsWith('<ok>') }}>{line.replace('<ok>', '') || ' '}</p>)}
+        <div class="fw-tabs" role="tablist" aria-label="Terminals">
+          <button type="button" role="tab" aria-selected="true" data-term="shell"><Glyph name="terminal" size={12} />shell</button>
+          <button type="button" role="tab" aria-selected="false" data-term="dev"><span class="live"></span>pnpm dev</button>
         </div>
-        <form>
-          <span class="faint">$</span>
-          <input type="text" placeholder="Try ls, git status or help" aria-label="Terminal" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" />
-        </form>
+        <div class="screen" role="tabpanel" aria-label="shell" data-screen="shell">
+          <div data-out>
+            <p><span class="path">checkout-app</span><span class="faint"> $ </span>pnpm test</p>
+            {passed.map((line) => <p class:list={{ add: line.startsWith('<ok>') }}>{line.replace('<ok>', '') || ' '}</p>)}
+          </div>
+          <form>
+            <span><span class="path">checkout-app</span><span class="faint"> $</span></span>
+            <input type="text" placeholder="try ls, git status or help" aria-label="Terminal" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" />
+          </form>
+        </div>
+        <div class="screen" role="tabpanel" aria-label="pnpm dev" data-screen="dev" hidden>
+          <p><span class="path">checkout-app</span><span class="faint"> $ </span>pnpm dev</p>
+          <p><span class="add">VITE v7.3.0</span> <span class="muted">ready in</span> 312 ms</p>
+          <p> </p>
+          <p><span class="add">➜</span>  Local:   <span class="path">http://localhost:3000/</span></p>
+          <p><span class="faint">[vite]</span> <span class="add">hmr update</span> /src/coupon.ts</p>
+          <p><span class="faint">[vite]</span> <span class="add">hmr update</span> /src/cart.ts</p>
+        </div>
       </div>
     </div>
+  </div>
+  <div class="status">
+    <span><Glyph name="branch" size={11} />fix/coupon-expiry</span>
+    <span class="add"><Glyph name="check" size={11} />2 tests passed</span>
+    <span class="end">Ln <span data-ln>{startLine(files[0]!) + 1}</span>, Col 3</span>
+    <span>Spaces: 2</span>
+    <span data-kind-label>TypeScript</span>
   </div>
   <script type="application/json" data-texts set:html={JSON.stringify({ texts, passed }).replace(/</g, '\\u003c')} />
 </Window>
@@ -49,45 +102,80 @@ const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 p
   const scene = document.querySelector<HTMLElement>('[data-editor]')
   if (scene) {
     const { texts, passed } = JSON.parse(scene.querySelector('[data-texts]')!.textContent!) as { texts: Record<string, string[]>; passed: string[] }
+    const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
     const all = (selector: string) => [...scene.querySelectorAll<HTMLElement>(selector)]
-    const out = scene.querySelector<HTMLElement>('[data-out]')!
-    const input = scene.querySelector('input')!
+    const out = $('[data-out]')
+    const shell = $('[data-screen="shell"]')
+    const input = $<HTMLInputElement>('.term input')
 
     const open = (path: string) => {
-      all('[data-file]').forEach((file) => (file.hidden = file.dataset.file !== path))
-      all('[data-open]').forEach((button) => button.setAttribute(button.role === 'tab' ? 'aria-selected' : 'aria-pressed', String(button.dataset.open === path)))
+      for (const file of all('[data-file]')) {
+        file.hidden = file.dataset.file !== path
+        if (file.hidden) continue
+        $('[data-ln]').textContent = file.dataset.line!
+        $('[data-kind-label]').textContent = file.dataset.kind!
+      }
+      for (const button of all('[data-open]')) {
+        const on = button.dataset.open === path
+        const tab = button.getAttribute('role') === 'tab'
+        button.setAttribute(tab ? 'aria-selected' : 'aria-pressed', String(on))
+        if (tab && on) button.hidden = false
+      }
     }
-    all('[data-open]').forEach((button) => button.addEventListener('click', () => open(button.dataset.open!)))
+    const terminal = (name: string) => {
+      for (const tab of all('[data-term]')) tab.setAttribute('aria-selected', String(tab.dataset.term === name))
+      for (const screen of all('[data-screen]')) screen.hidden = screen.dataset.screen !== name
+    }
+    scene.addEventListener('click', (event) => {
+      const target = event.target as Element
+      const button = target.closest<HTMLElement>('button')
+      if (button?.dataset.open) open(button.dataset.open)
+      if (button?.dataset.term) terminal(button.dataset.term)
+      if (button && 'folder' in button.dataset) {
+        const shut = button.getAttribute('aria-expanded') === 'true'
+        button.setAttribute('aria-expanded', String(!shut))
+        for (const entry of all('.entry.deep')) entry.hidden = shut
+      }
+      // The cursor goes to the clicked line.
+      const line = target.closest<HTMLElement>('.file code')
+      if (line) {
+        const file = line.closest<HTMLElement>('[data-file]')!
+        const rows = [...line.parentElement!.children]
+        for (const row of rows) row.classList.toggle('at', row === line)
+        file.dataset.line = $('[data-ln]').textContent = String(rows.indexOf(line) + 1)
+      }
+    })
 
     const print = (line: string) => {
       const ok = line.startsWith('<ok>')
       out.append(el('p', ok ? 'add' : '', line.replace('<ok>', '') || ' '))
-      out.scrollTop = out.scrollHeight
+      shell.scrollTop = shell.scrollHeight
     }
     const paths = Object.keys(texts)
     const answer = (command: string): string[] => {
       const [name, ...args] = command.split(/\s+/)
       const rest = args.join(' ')
       if (/^(pnpm|npm)( run)? (test|t)$/.test(command) || command === 'vitest') return passed
-      if (/^(pnpm|npm)( run)? dev$/.test(command)) return ['<ok>  VITE v7.3.0  ready in 312 ms', '', '  ➜  Local:   http://localhost:3000/']
-      if (/^(pnpm|npm) (i|install)$/.test(command)) return ['Lockfile is up to date, resolution step is skipped', 'Already up to date', '<ok>Done in 0.4s']
-      if (name === 'ls') return rest.replace(/^\.?\/?/, '').startsWith('src') ? paths.map((path) => path.slice(4)) : ['package.json', 'pnpm-lock.yaml', 'src', 'tsconfig.json']
+      if (/^(pnpm|npm)( run)? dev$/.test(command)) return ['Already running on http://localhost:3000/, in the next tab.']
+      if (/^(pnpm|npm)( run)? build$/.test(command)) return ['vite v7.3.0 building for production...', '✓ 14 modules transformed.', '<ok>✓ built in 486ms']
+      if (/^(pnpm|npm) (i|install)$/.test(command)) return ['Already up to date', '<ok>Done in 0.4s']
+      if (name === 'ls') return rest.replace(/^\.?\/?/, '').startsWith('src') ? paths.filter((path) => path.startsWith('src/')).map((path) => path.slice(4)) : ['package.json', 'src', 'tsconfig.json']
       if (name === 'pwd') return ['/home/sandbox/checkout-app']
       if (name === 'whoami') return ['sandbox']
       if (name === 'cat') {
         const path = paths.find((item) => item === rest || item === `src/${rest}`)
         if (path) open(path)
-        return path ? texts[path] : [`cat: ${rest || 'which file?'}${rest ? ': No such file or directory' : ''}`]
+        return path ? texts[path]! : [`cat: ${rest || 'which file?'}${rest ? ': No such file or directory' : ''}`]
       }
       if (command === 'git status' || command === 'git diff --stat') return ['On branch fix/coupon-expiry', '  modified:   src/cart.ts', '  modified:   src/coupon.ts', '  new file:   src/cart.test.ts']
-      if (name === 'help') return ['This demo knows: pnpm test, pnpm dev, pnpm install,', 'ls, cat <file>, git status, pwd, clear']
+      if (name === 'help') return ['This demo knows: pnpm test, pnpm build, pnpm install,', 'ls, cat <file>, git status, pwd, clear']
       return [`${name}: command not found. Type help to see what this demo knows.`]
     }
     let busy = false
     const run = async (command: string) => {
       busy = true
       const line = el('p')
-      line.append(el('span', 'faint', '$ '), command)
+      line.append(el('span', 'path', 'checkout-app'), el('span', 'faint', ' $ '), command)
       out.append(line)
       if (command === 'clear') out.replaceChildren()
       else
@@ -95,7 +183,7 @@ const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 p
           if (moving) await wait(command.startsWith('cat') ? 12 : 90)
           print(text)
         }
-      out.scrollTop = out.scrollHeight
+      shell.scrollTop = shell.scrollHeight
       busy = false
     }
     scene.querySelector('form')!.addEventListener('submit', (event) => {
@@ -106,7 +194,7 @@ const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 p
       run(command)
     })
     // A click anywhere in the terminal types in it, unless it's to select text.
-    scene.querySelector('.term')!.addEventListener('click', () => getSelection()?.isCollapsed && input.focus({ preventScroll: true }))
+    shell.addEventListener('click', () => getSelection()?.isCollapsed && input.focus({ preventScroll: true }))
 
     if (moving) {
       out.replaceChildren()
@@ -129,33 +217,57 @@ const passed = ['<ok> ✓ src/cart.test.ts (2 tests) 4ms', '', ' Test Files  1 p
 
 <style is:global>
   .s-editor {
-    .tree { width: 10.5rem; flex: none; padding: 10px 7px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
-    .tree p { display: flex; align-items: center; gap: 7px; padding: 3px 7px 6px; font-weight: 500; }
-    .tree button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 28px; padding: 0 8px 0 27px; border-radius: 7px; color: var(--text); text-align: left; }
+    .mod { color: var(--w-mod); }
+    .tree { width: 10rem; flex: none; padding: 10px 6px; background: var(--w-side); box-shadow: inset -1px 0 0 var(--w-line); }
+    .tree .group { padding: 0 7px 6px; }
+    .tree button { display: flex; align-items: center; gap: 6px; width: 100%; height: 23px; padding: 0 7px 0 22px; border-radius: 6px; color: var(--text); text-align: left; }
+    .tree .folder { padding-left: 6px; color: var(--ink); }
+    .tree .deep { padding-left: 31px; }
     .tree button:hover { background: var(--w-wash); }
-    .tree button[aria-pressed='true'] { background: var(--w-wash-strong); color: var(--ink); }
-    .mod { color: light-dark(#b25e00, #f2a15c); }
+    .tree button[aria-pressed='true'] { background: var(--w-wash-strong); }
+    .tree .mark { font-size: 10px; font-weight: 650; }
+    .chev { color: var(--faint); transition: transform 150ms; }
+    [aria-expanded='true'] .chev { transform: rotate(90deg); }
+
     .work { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-    .ts { color: #3f8ad8; font: 700 9.5px var(--mono); }
+    .file { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+    .crumbs { display: flex; flex: none; align-items: center; gap: 5px; height: 25px; padding: 0 14px; font-size: 10.5px; }
+    .crumbs .fi { width: 12px; height: 12px; }
+    .view { position: relative; display: flex; flex: 1; min-height: 0; }
+    .view .code { flex: 1; min-width: 0; padding: 3px 0 10px; overflow: auto; scrollbar-width: none; line-height: 1.75; }
+    .view code { cursor: text; }
+    .view code.new { box-shadow: inset 2px 0 0 var(--w-add); }
+    .view code.at { background: var(--w-wash); }
+    .view .n { width: 3.1em; margin-right: 1.5em; }
+    .view .at .n { color: var(--ink); }
+    .blame { margin-left: 1.8em; color: var(--faint); font: 10px var(--font-sans); }
+    .map { flex: none; margin: 5px 7px 0 0; opacity: 0.55; }
+    .map rect { fill: currentColor; }
 
-    .code { flex: 1; min-height: 0; margin: 0; padding: 10px 0; overflow: auto; scrollbar-width: thin; color: var(--ink); font: 12px/1.75 var(--mono); font-variant-ligatures: none; }
-    .code code { display: block; width: max-content; min-width: 100%; padding-right: 16px; font: inherit; white-space: pre; }
-    .code code.new { background: color-mix(in srgb, var(--w-add) 12%, transparent); box-shadow: inset 2px 0 0 var(--w-add); }
-    .n { display: inline-block; width: 3.4em; padding-right: 1.4em; color: var(--faint); text-align: right; user-select: none; }
-
-    .term { display: flex; flex: none; flex-direction: column; height: 40%; background: var(--w-side); box-shadow: inset 0 1px 0 var(--w-line); font: 12px/1.65 var(--mono); }
-    .top { display: flex; align-items: center; gap: 7px; padding: 8px 14px 4px; color: var(--muted); font: 500 12.5px var(--font-sans); }
-    .out { min-height: 0; padding: 0 14px; overflow-y: auto; scrollbar-width: thin; color: var(--text); }
-    .out p { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .out p.add { color: var(--w-add); }
-    .term form { display: flex; flex: none; gap: 0.6em; padding: 0 14px 10px; }
-    .term input { flex: 1; min-width: 0; background: none; color: var(--ink); caret-color: var(--brand); outline: none; }
+    .term { display: flex; flex: none; flex-direction: column; height: 36%; background: var(--w-side); box-shadow: inset 0 1px 0 var(--w-line); }
+    .term .fw-tabs { height: 32px; box-shadow: none; }
+    .term .fw-tabs button { height: 22px; font-size: 11px; }
+    .term .live { width: 5px; height: 5px; box-shadow: none; }
+    .screen { flex: 1; min-height: 0; padding: 2px 15px 10px; overflow-y: auto; scrollbar-width: none; color: var(--text); font: 10.75px/1.65 var(--mono); }
+    .screen p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .path { color: var(--w-info); }
+    .term form { --beside: 105px; display: flex; align-items: center; gap: 0.6em; height: 1.65em; overflow: hidden; }
+    .term input { flex: 1; min-width: 0; padding: 0; background: none; color: var(--ink); caret-color: var(--brand); outline: none; }
     .term input::placeholder { color: var(--faint); }
 
-    @container stage (max-width: 34rem) {
-      .tree { display: none; }
-      .fw-tabs button { padding: 0 8px; }
-      .ts { display: none; }
+    .status { display: flex; flex: none; align-items: center; gap: 13px; height: 23px; padding: 0 11px; background: var(--w-side); box-shadow: inset 0 1px 0 var(--w-line); color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .status > span { display: inline-flex; align-items: center; gap: 4px; }
+    .status .end { gap: 0; margin-left: auto; white-space: pre; }
+
+    @container stage (max-width: 41rem) {
+      .tree { width: 9.5rem; }
+      .blame { display: none; }
+    }
+    @container stage (max-width: 37rem) {
+      .tree, .map { display: none; }
+      .view .n { width: 2.4em; margin-right: 1.1em; }
+      .screen { font-size: 11px; }
+      .status > :nth-child(1), .status > :nth-child(4) { display: none; }
     }
   }
 </style>

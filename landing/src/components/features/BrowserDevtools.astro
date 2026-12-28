@@ -1,66 +1,129 @@
 ---
 // Feature 2: the app running in the sandbox's browser, with DevTools beside
-// it. The shop works (retry shipping, apply the coupon, pay), each click makes
-// its request and log line, and the Elements tab points at parts of the page.
+// it. The shop works (amounts, coupon, shipping, paying), each click makes its
+// request and log line, a request opens below the list, and Elements points at
+// parts of the page and shows their styles. The bug button hides DevTools.
 import Window from './Window.astro'
 import Glyph from './Glyph.astro'
+import Thumb from './Thumb.astro'
+import { colour } from '../../lib/colour'
 
-const requests = [
-  { name: 'checkout', status: 200, time: 42 },
-  { name: 'cart', status: 200, time: 38 },
-  { name: 'user', status: 304, time: 21 },
-  { name: 'shipping', status: 500, time: 84 },
-]
-// depth, the part of the page it points at, and the tag as text.
-const nodes: [number, string, string][] = [
-  [0, 'cart', '<main class="cart">'],
-  [1, 'title', '<h1>Your cart</h1>'],
-  [1, 'tote', '<li class="item">'],
-  [1, 'mug', '<li class="item">'],
-  [1, 'shipping', '<div class="shipping">'],
-  [1, 'coupon', '<button class="coupon">'],
-  [1, 'pay', '<button class="pay">'],
+// Every request the page can make, with what comes back.
+const catalog = {
+  checkout: { name: 'checkout', method: 'GET', path: '/checkout', status: 200, time: 42, body: '{\n  "page": "checkout",\n  "cart": "c_81f2"\n}' },
+  cart: { name: 'cart', method: 'GET', path: '/api/cart', status: 200, time: 38, body: '{\n  "items": 2,\n  "subtotal": 48.00,\n  "coupon": null\n}' },
+  user: { name: 'user', method: 'GET', path: '/api/user', status: 304, time: 21, body: '{\n  "name": "Sam",\n  "country": "US"\n}' },
+  failed: { name: 'shipping', method: 'GET', path: '/api/shipping', status: 500, time: 84, body: '{\n  "error": "Rates timed out",\n  "retry": true\n}' },
+  shipping: { name: 'shipping', method: 'GET', path: '/api/shipping', status: 200, time: 96, body: '{\n  "carrier": "Post",\n  "days": 3,\n  "price": 4.20\n}' },
+  amount: { name: 'cart', method: 'PATCH', path: '/api/cart', status: 200, time: 33, body: '{\n  "saved": true\n}' },
+  coupon: { name: 'coupon', method: 'POST', path: '/api/coupon', status: 200, time: 57, body: '{\n  "code": "SAVE10",\n  "amount": 10.00,\n  "valid": true\n}' },
+  pay: { name: 'pay', method: 'POST', path: '/api/pay', status: 201, time: 214, body: '{\n  "order": 1042,\n  "status": "paid"\n}' },
+}
+const first = ['checkout', 'cart', 'user', 'failed'] as const
+
+// Elements: how deep, the part of the page it points at, its tag and its styles.
+const nodes: [number, string, string, string, [string, string][]][] = [
+  [0, 'cart', 'main', 'cart', [['display', 'grid'], ['gap', '12px'], ['padding', '18px']]],
+  [1, 'title', 'h1', 'title', [['font-size', '15px'], ['font-weight', '600']]],
+  [1, 'tote', 'li', 'item', [['display', 'flex'], ['gap', '10px'], ['align-items', 'center']]],
+  [1, 'mug', 'li', 'item', [['display', 'flex'], ['gap', '10px'], ['align-items', 'center']]],
+  [1, 'coupon', 'form', 'coupon', [['display', 'flex'], ['border', '1px dashed'], ['border-radius', '9px']]],
+  [1, 'shipping', 'p', 'shipping', [['display', 'flex'], ['justify-content', 'space-between']]],
+  [1, 'pay', 'button', 'pay', [['height', '34px'], ['border-radius', '9px'], ['font-weight', '600']]],
 ]
 ---
 
-<Window class="s-browser" role="group" aria-label="Demo: a shop running in the sandbox, with DevTools" data-browser data-first={JSON.stringify(requests)}>
+<Window class="s-browser" role="group" aria-label="Demo: a shop running in the sandbox, with DevTools" data-browser data-catalog={JSON.stringify(catalog)} data-first={first.join(' ')}>
   <Fragment slot="bar">
-    <span class="url"><Glyph name="lock" size={12} /><span class="cut"><span class="ink">localhost:3000</span>/checkout</span></span>
-    <button type="button" class="reload" data-reload aria-label="Reload the page"><Glyph name="reload" size={14} /></button>
+    <span class="nav faint" aria-hidden="true"><Glyph name="left" size={14} /><Glyph name="right" size={14} /></span>
+    <button type="button" class="tool" data-reload aria-label="Reload the page"><Glyph name="reload" size={13} /></button>
+    <span class="url"><Glyph name="info" size={12} /><span class="cut"><span class="ink">localhost:3000</span>/checkout</span></span>
+    <button type="button" class="tool" data-toggle aria-pressed="true" aria-label="DevTools"><Glyph name="bug" size={14} /></button>
   </Fragment>
   <div class="fw-body">
-    <div class="page" data-part="cart">
-      <p class="shop">Acme <span>Store</span></p>
-      <p class="title" data-part="title">Your cart</p>
-      <div class="item" data-part="tote"><span class="thumb"></span><span class="grow cut">Canvas tote</span>$32.00</div>
-      <div class="item" data-part="mug"><span class="thumb two"></span><span class="grow cut">Stoneware mug</span>$16.00</div>
-      <div class="item" data-part="shipping"><span class="grow">Shipping</span><span data-ship><button type="button" class="retry" data-retry>Couldn’t load. <u>Retry</u></button></span></div>
-      <button type="button" class="coupon" data-part="coupon" data-coupon>Apply coupon SAVE10</button>
-      <div class="sum"><span class="grow">Total</span><strong data-total>$48.00</strong></div>
-      <button type="button" class="pay" data-part="pay" data-pay>Pay $48.00</button>
+    <div class="page">
+      <header class="shop">
+        <span class="logo" aria-hidden="true"></span><span class="ink">Acme</span>
+        <nav aria-hidden="true"><span>Shop</span><span>Journal</span></nav>
+        <span class="bag"><Glyph name="cart" size={15} /><span data-items>2</span></span>
+      </header>
+      <div class="cart" data-part="cart">
+        <p class="title" data-part="title">Your cart</p>
+        {([['tote', 'Canvas tote', 'Natural', 32], ['mug', 'Stoneware mug', 'Slate blue', 16]] as const).map(([item, name, kind, price]) => (
+          <div class="item" data-part={item} data-item={price}>
+            <Thumb item={item} />
+            <p class="grow"><span class="name cut">{name}</span><span class="kind">{kind}</span></p>
+            <span class="amount">
+              <button type="button" data-less aria-label={`One ${name} less`} disabled><Glyph name="minus" size={10} /></button>
+              <span data-amount>1</span>
+              <button type="button" data-more aria-label={`One more ${name}`}><Glyph name="plus" size={10} /></button>
+            </span>
+            <span class="price" data-cost>${price}.00</span>
+          </div>
+        ))}
+        <div class="coupon" data-part="coupon"><Glyph name="tag" size={13} /><span class="grow">SAVE10</span><button type="button" data-coupon>Apply</button></div>
+        <div class="sums">
+          <p><span>Subtotal</span><span data-subtotal>$48.00</span></p>
+          <p data-part="shipping"><span>Shipping</span><span data-ship><button type="button" class="retry" data-retry>Couldn’t load. <u>Retry</u></button></span></p>
+          <p class="off" data-off hidden><span>SAVE10</span><span>−$10.00</span></p>
+          <p class="total"><span>Total</span><span data-total>$48.00</span></p>
+        </div>
+        <button type="button" class="pay" data-part="pay" data-pay>Pay $48.00</button>
+        <p class="safe"><Glyph name="lock" size={11} />Secure checkout</p>
+      </div>
     </div>
 
-    <div class="tools">
+    <div class="tools" data-tools>
       <div class="tabs" role="tablist" aria-label="DevTools">
         <button type="button" role="tab" aria-selected="false" data-tool="elements">Elements</button>
-        <button type="button" role="tab" aria-selected="false" data-tool="console">Console<span class="count" data-errors>1</span></button>
+        <button type="button" role="tab" aria-selected="false" data-tool="console">Console<span class="errors" data-errors>1</span></button>
         <button type="button" role="tab" aria-selected="true" data-tool="network">Network</button>
       </div>
+
       <div class="pane" role="tabpanel" aria-label="Elements" data-pane="elements" hidden>
-        {nodes.map(([depth, part, tag]) => <button type="button" class="node mono" style={`--depth: ${depth}`} data-node={part}>{tag}</button>)}
-        <p class="tip faint">Point at a tag to find it on the page.</p>
-      </div>
-      <div class="pane mono" role="tabpanel" aria-label="Console" data-pane="console" hidden>
-        <p class="log">[vite] connected.</p>
-        <p class="log bad">GET /api/shipping 500 (Internal Server Error)</p>
-      </div>
-      <div class="pane" role="tabpanel" aria-label="Network" data-pane="network">
-        <p class="req top"><span class="grow">Name</span><span>Status</span><span>Time</span></p>
-        <div data-requests>
-          {requests.map((request) => <p class:list={['req', { bad: request.status >= 500 }]}><span class="grow cut">{request.name}</span><span>{request.status}</span><span>{request.time} ms</span></p>)}
+        <div class="list mono">
+          {nodes.map(([depth, part, tag, name], i) => (
+            <button type="button" class:list={['node', { on: i === 0 }]} style={`--depth: ${depth}`} data-node={part}><i>&lt;{tag}</i> <em>class</em>=<q>"{name}"</q><i>&gt;</i></button>
+          ))}
+        </div>
+        <div class="under">
+          <p class="label">Styles</p>
+          {nodes.map(([, part, , name, styles], i) => (
+            <pre class="code" data-style={part} hidden={i !== 0}><i>.{name}</i> {'{'}{styles.map(([key, value]) => <span>{'\n  '}<em>{key}</em>: {value};</span>)}{'\n}'}</pre>
+          ))}
         </div>
       </div>
-      <p class="foot" data-foot>4 requests, 1 failed</p>
+
+      <div class="pane" role="tabpanel" aria-label="Console" data-pane="console" hidden>
+        <div class="list mono" data-log>
+          <p class="log"><span class="grow">[vite] connected.</span><span class="from">client:62</span></p>
+          <p class="log bad"><span class="grow">GET /api/shipping 500 (Internal Server Error)</span><span class="from">cart.ts:21</span></p>
+        </div>
+      </div>
+
+      <div class="pane" role="tabpanel" aria-label="Network" data-pane="network">
+        <p class="req top"><span class="name">Name</span><span class="status">Status</span><span class="time">Time</span><span class="fall">Waterfall</span></p>
+        <div class="list" data-requests>
+          {first.map((key, i) => {
+            const { name, status, time } = catalog[key]
+            return (
+              <button type="button" class:list={['req', { bad: status >= 500, on: key === 'failed' }]} data-request={key}>
+                <span class="name cut">{name}</span><span class="status">{status}</span><span class="time">{time} ms</span>
+                <span class="fall"><i style={`left: ${4 + i * 15}%; width: ${Math.max(8, Math.min(40, time / 3))}%`}></i></span>
+              </button>
+            )
+          })}
+        </div>
+        <div class="under">
+          {Object.entries(catalog).map(([key, { method, path, status, body }]) => (
+            <div data-detail={key} hidden={key !== 'failed'}>
+              <p class="what mono"><span class="muted">{method}</span><span class="ink grow cut">{path}</span><span class:list={['pill', { bad: status >= 500 }]}>{status}</span></p>
+              <pre class="code">{body.split('\n').map((line) => <code><Fragment set:html={colour(line)} /></code>)}</pre>
+            </div>
+          ))}
+        </div>
+        <p class="foot" data-foot>4 requests, 1 failed</p>
+      </div>
     </div>
   </div>
 </Window>
@@ -68,14 +131,15 @@ const nodes: [number, string, string][] = [
 <script>
   import { el, moving, wait, whenSeen } from '../../scripts/features'
 
-  type Request = { name: string; status: number; time: number }
+  type Request = { name: string; method: string; path: string; status: number; time: number }
   const scene = document.querySelector<HTMLElement>('[data-browser]')
   if (scene) {
-    const first = JSON.parse(scene.dataset.first!) as Request[]
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
-    const $$ = (selector: string) => [...scene.querySelectorAll<HTMLElement>(selector)]
+    const $$ = <T extends HTMLElement = HTMLElement>(selector: string) => [...scene.querySelectorAll<T>(selector)]
+    const catalog = JSON.parse(scene.dataset.catalog!) as Record<string, Request>
+    const first = scene.dataset.first!.split(' ')
     const list = $('[data-requests]')
-    const log = $('[data-pane="console"]')
+    const log = $('[data-log]')
     const pay = $<HTMLButtonElement>('[data-pay]')
     const coupon = $<HTMLButtonElement>('[data-coupon]')
     const failed = $('[data-ship]').innerHTML
@@ -85,37 +149,67 @@ const nodes: [number, string, string][] = [
 
     const money = (value: number) => `$${value.toFixed(2)}`
     const totals = () => {
-      const total = money(48 + shipping - off)
+      let subtotal = 0
+      let items = 0
+      for (const item of $$('[data-item]')) {
+        const amount = Number(item.querySelector('[data-amount]')!.textContent)
+        item.querySelector('[data-cost]')!.textContent = money(amount * Number(item.dataset.item))
+        item.querySelector<HTMLButtonElement>('[data-less]')!.disabled = amount < 2 || pay.disabled
+        item.querySelector<HTMLButtonElement>('[data-more]')!.disabled = amount > 8 || pay.disabled
+        subtotal += amount * Number(item.dataset.item)
+        items += amount
+      }
+      const total = money(subtotal + shipping - off)
+      $('[data-items]').textContent = String(items)
+      $('[data-subtotal]').textContent = money(subtotal)
       $('[data-total]').textContent = total
+      $('[data-off]').hidden = !off
       if (!pay.disabled) pay.textContent = `Pay ${total}`
     }
     const count = () => {
       const bad = $$('[data-requests] .bad').length
       const all = list.children.length
       $('[data-foot]').textContent = `${all} ${all === 1 ? 'request' : 'requests'}${bad ? `, ${bad} failed` : ''}`
-      const errors = $$('[data-pane="console"] .bad').length
+      const errors = $$('[data-log] .bad').length
       $('[data-errors]').textContent = String(errors)
       $('[data-errors]').hidden = !errors
     }
-    const print = (text: string, bad = false) => {
-      log.append(el('p', bad ? 'log bad' : 'log', text))
+    const print = (text: string, from: string, bad = false) => {
+      const line = el('p', bad ? 'log bad' : 'log')
+      line.append(el('span', 'grow', text), el('span', 'from', from))
+      log.append(line)
       log.scrollTop = log.scrollHeight
     }
-    const request = ({ name, status, time }: Request) => {
-      const row = el('p', `req new${status >= 500 ? ' bad' : ''}`)
-      row.append(el('span', 'grow cut', name), el('span', '', String(status)), el('span', '', `${time} ms`))
+    const select = (row: HTMLElement) => {
+      for (const item of $$('[data-request]')) item.classList.toggle('on', item === row)
+      for (const detail of $$('[data-detail]')) detail.hidden = detail.dataset.detail !== row.dataset.request
+    }
+    const request = (key: string) => {
+      const { name, method, path, status, time } = catalog[key]!
+      const row = el('button', `req new${status >= 500 ? ' bad' : ''}`) as HTMLButtonElement
+      row.type = 'button'
+      row.dataset.request = key
+      const bar = el('i')
+      bar.style.left = `${4 + ((list.children.length * 15) % 60)}%`
+      bar.style.width = `${Math.max(8, Math.min(40, time / 3))}%`
+      const fall = el('span', 'fall')
+      fall.append(bar)
+      row.append(el('span', 'name cut', name), el('span', 'status', String(status)), el('span', 'time', `${time} ms`), fall)
       list.append(row)
-      list.parentElement!.scrollTop = list.parentElement!.scrollHeight
-      if (status >= 500) print(`GET /api/${name} ${status} (Internal Server Error)`, true)
+      list.scrollTop = list.scrollHeight
+      select(row)
+      if (status >= 500) print(`${method} ${path} ${status} (Internal Server Error)`, 'cart.ts:21', true)
       count()
     }
 
     const clear = () => {
       list.replaceChildren()
       log.replaceChildren()
+      for (const detail of $$('[data-detail]')) detail.hidden = true
+      for (const amount of $$('[data-amount]')) amount.textContent = '1'
       shipping = off = 0
       pay.disabled = coupon.disabled = false
-      coupon.textContent = 'Apply coupon SAVE10'
+      coupon.textContent = 'Apply'
       $('[data-ship]').replaceChildren(el('span', 'muted', 'Loading…'))
       totals()
       count()
@@ -123,57 +217,73 @@ const nodes: [number, string, string][] = [
     const load = async () => {
       const mine = ++run
       clear()
-      print('[vite] connected.')
-      for (const item of first) {
+      print('[vite] connected.', 'client:62')
+      for (const key of first) {
         await wait(moving ? 380 : 0)
         if (mine !== run) return
-        request(item)
+        request(key)
       }
       $('[data-ship]').innerHTML = failed
     }
 
-    $('[data-reload]').addEventListener('click', load)
     scene.addEventListener('click', async (event) => {
-      const target = event.target as Element
+      const button = (event.target as Element).closest<HTMLButtonElement>('button')
+      if (!button) return
+      const has = (name: string) => name in button.dataset
       const mine = run
-      if (target.closest('[data-retry]')) {
+      if (has('reload')) load()
+      else if (has('toggle')) {
+        const shown = $('[data-tools]').toggleAttribute('hidden')
+        button.setAttribute('aria-pressed', String(!shown))
+      } else if (has('request')) select(button)
+      else if (has('less') || has('more')) {
+        const amount = button.parentElement!.querySelector('[data-amount]')!
+        amount.textContent = String(Number(amount.textContent) + (has('more') ? 1 : -1))
+        totals()
+        await wait(200)
+        if (mine === run) request('amount')
+      } else if (has('retry')) {
         $('[data-ship]').replaceChildren(el('span', 'muted', 'Loading…'))
         await wait(500)
         if (mine !== run) return
-        request({ name: 'shipping', status: 200, time: 96 })
+        request('shipping')
         shipping = 4.2
         $('[data-ship]').textContent = money(shipping)
         totals()
-      } else if (target.closest('[data-coupon]')) {
+      } else if (has('coupon')) {
         coupon.disabled = true
         await wait(300)
         if (mine !== run) return
-        request({ name: 'coupon', status: 200, time: 57 })
-        print('coupon SAVE10 applied: −$10.00')
+        request('coupon')
+        print('coupon SAVE10 applied: −$10.00', 'cart.ts:34')
         off = 10
-        coupon.textContent = 'SAVE10 applied: $10.00 off'
+        coupon.textContent = 'Applied'
         totals()
-      } else if (target.closest('[data-pay]')) {
+      } else if (has('pay')) {
         pay.disabled = true
         pay.textContent = 'Paying…'
+        totals()
         await wait(700)
         if (mine !== run) return
-        request({ name: 'pay', status: 201, time: 214 })
-        print('order #1042 paid')
+        request('pay')
+        print('order #1042 paid', 'pay.ts:18')
         pay.textContent = 'Payment received ✓'
       }
     })
 
     const tools = $$('[data-tool]')
-    tools.forEach((tab) =>
+    for (const tab of tools)
       tab.addEventListener('click', () => {
-        tools.forEach((item) => item.setAttribute('aria-selected', String(item === tab)))
-        $$('[data-pane]').forEach((pane) => (pane.hidden = pane.dataset.pane !== tab.dataset.tool))
-        point()
-      }),
-    )
+        for (const item of tools) item.setAttribute('aria-selected', String(item === tab))
+        for (const pane of $$('[data-pane]')) pane.hidden = pane.dataset.pane !== tab.dataset.tool
+      })
     // Elements: the tag under the pointer (or focused) is outlined on the page.
-    const point = (part?: string) => $$('[data-part]').forEach((item) => item.classList.toggle('found', item.dataset.part === part))
+    const point = (part?: string) => {
+      for (const item of $$('[data-part]')) item.classList.toggle('found', item.dataset.part === part)
+      if (!part) return
+      for (const node of $$('[data-node]')) node.classList.toggle('on', node.dataset.node === part)
+      for (const style of $$('[data-style]')) style.hidden = style.dataset.style !== part
+    }
     for (const node of $$('[data-node]')) {
       for (const type of ['pointerenter', 'focus', 'click']) node.addEventListener(type, () => point(node.dataset.node))
       for (const type of ['pointerleave', 'blur']) node.addEventListener(type, () => point())
@@ -188,61 +298,102 @@ const nodes: [number, string, string][] = [
 
 <style is:global>
   .s-browser {
-    .url { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; max-width: 20rem; height: 26px; margin-left: auto; padding: 0 12px; border-radius: 8px; background: var(--w-wash); color: var(--muted); font-size: 12.5px; }
-    .reload { display: grid; place-items: center; width: 26px; height: 26px; margin-right: auto; border-radius: 8px; color: var(--muted); }
-    .reload:hover { background: var(--w-wash-strong); color: var(--ink); }
+    .nav { display: flex; gap: 5px; margin-left: 6px; }
+    .tool { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 7px; color: var(--muted); }
+    .tool:hover { background: var(--w-wash); color: var(--ink); }
+    .tool[aria-pressed='true'] { background: var(--w-wash-strong); color: var(--ink); }
+    .url { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 23px; padding: 0 9px; border-radius: 7px; background: var(--w-wash); box-shadow: inset 0 0 0 1px var(--w-line); color: var(--muted); }
 
-    /* A site of its own, so it keeps its own colors. */
-    .page { flex: 1; min-width: 0; padding: 20px; overflow-y: auto; scrollbar-width: thin; background: light-dark(#fbfaf7, #17171b); font-variant-numeric: tabular-nums; }
-    .shop { color: var(--ink); font-weight: 700; letter-spacing: -0.01em; }
-    .shop span { color: var(--muted); font-weight: 400; }
-    .title { width: fit-content; margin: 16px 0 6px; color: var(--ink); font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-    .item, .sum { display: flex; align-items: center; gap: 10px; min-height: 46px; color: var(--ink); box-shadow: inset 0 -1px 0 var(--w-line); }
-    .thumb { width: 28px; height: 28px; flex: none; border-radius: 7px; background: linear-gradient(135deg, #e9d8b8, #c9a978); }
-    .thumb.two { background: linear-gradient(135deg, #b9cfd9, #6e92a6); }
+    /* The shop: a site of its own, with its own colors. */
+    .page { --page: light-dark(#faf8f4, #17171b); flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: none; background: var(--page); font-variant-numeric: tabular-nums; }
+    .shop { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 20px; box-shadow: inset 0 -1px 0 var(--w-line); font-size: 12.5px; font-weight: 650; letter-spacing: -0.01em; }
+    .logo { width: 14px; height: 14px; border-radius: 50% 50% 50% 3px; background: light-dark(#23493c, #7fc4a8); }
+    .shop nav { display: flex; gap: 12px; margin-left: 10px; color: var(--muted); font-size: 11px; font-weight: 450; }
+    .bag { position: relative; margin-left: auto; color: var(--ink); }
+    .bag span { position: absolute; top: -5px; right: -7px; min-width: 13px; padding: 0 3px; border-radius: 7px; background: light-dark(#23493c, #7fc4a8); color: light-dark(#fff, #10201a); font-size: 9px; font-weight: 650; line-height: 13px; text-align: center; letter-spacing: 0; }
+    .cart { width: 100%; max-width: 24rem; margin: 0 auto; padding: 20px 20px 16px; }
+    .title { width: fit-content; margin-bottom: 8px; color: var(--ink); font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+    .item { display: flex; align-items: center; gap: 11px; height: 60px; color: var(--ink); box-shadow: inset 0 -1px 0 var(--w-line); }
+    .item p { display: grid; line-height: 1.4; }
+    .item .name { font-weight: 550; }
+    .kind { color: var(--muted); font-size: 10.5px; }
+    .amount { display: flex; align-items: center; height: 22px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--w-line-strong); }
+    .amount span { min-width: 12px; text-align: center; }
+    .amount button { display: grid; place-items: center; width: 21px; height: 22px; color: var(--ink); }
+    .amount button:disabled { color: light-dark(#c4c4c4, #4c4c52); }
+    .price { min-width: 3.4rem; text-align: right; font-weight: 500; }
+    .coupon { display: flex; align-items: center; gap: 7px; height: 35px; margin: 16px 0 12px; padding: 0 6px 0 11px; border: 1px dashed var(--w-line-strong); border-radius: 9px; color: var(--ink); font-weight: 500; letter-spacing: 0.02em; }
+    .coupon button { height: 22px; padding: 0 10px; border-radius: 6px; background: var(--w-wash-strong); color: var(--ink); font-size: 11px; font-weight: 550; letter-spacing: 0; }
+    .coupon button:not(:disabled):hover { background: light-dark(rgb(0 0 0 / 0.11), rgb(255 255 255 / 0.15)); }
+    .coupon button:disabled { background: none; color: var(--w-add); }
+    .sums p { display: flex; align-items: center; justify-content: space-between; height: 25px; color: var(--muted); }
+    .sums .off { color: var(--w-add); }
+    .sums .total { height: 37px; color: var(--ink); font-size: 13.5px; font-weight: 600; }
     .retry { color: var(--w-del); font-weight: 500; }
-    .retry u { text-underline-offset: 3px; }
-    .coupon { width: 100%; height: 34px; margin-top: 14px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--w-line-strong); color: var(--ink); font-weight: 500; text-align: center; }
-    .coupon:not(:disabled):hover { background: var(--w-wash); }
-    .coupon:disabled { color: var(--w-add); }
-    .sum { box-shadow: none; }
-    .sum strong { font-size: 16px; font-weight: 600; }
-    .pay { width: 100%; height: 38px; border-radius: 9px; background: var(--ink); color: light-dark(#fff, #151515); font-weight: 600; text-align: center; transition: opacity 150ms; }
+    .retry u { text-underline-offset: 2px; }
+    .pay { width: 100%; height: 37px; margin-top: 5px; border-radius: 9px; background: light-dark(#23493c, #ededed); color: light-dark(#fff, #151515); font-size: 12px; font-weight: 600; text-align: center; transition: opacity 150ms; }
     .pay:hover { opacity: 0.88; }
-    .found { background-color: color-mix(in srgb, var(--w-info) 22%, light-dark(#fbfaf7, #17171b)) !important; outline: 1px solid var(--w-info) !important; }
-    .pay.found, .coupon.found { color: var(--ink); }
+    .safe { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 9px; color: var(--faint); font-size: 10.5px; }
+    .found { outline: 1px solid var(--w-info) !important; background-color: color-mix(in srgb, var(--w-info) 20%, var(--page)) !important; }
+    .pay.found { color: var(--ink); }
 
-    .tools { display: flex; flex-direction: column; width: 46%; flex: none; min-width: 0; box-shadow: inset 1px 0 0 var(--w-line); font-size: 12px; }
-    .tabs { display: flex; flex: none; padding: 0 6px; background: var(--w-side); box-shadow: inset 0 -1px 0 var(--w-line); margin-left: 1px; }
-    .tabs button { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; color: var(--muted); }
+    .tools { display: flex; flex-direction: column; width: 46%; flex: none; min-width: 0; box-shadow: -1px 0 0 var(--w-line); font-size: 11px; }
+    .tabs { display: flex; flex: none; padding: 0 4px; background: var(--w-side); box-shadow: inset 0 -1px 0 var(--w-line); }
+    .tabs button { display: flex; align-items: center; gap: 5px; height: 29px; padding: 0 9px; color: var(--muted); }
     .tabs button:hover { color: var(--ink); }
     .tabs button[aria-selected='true'] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--w-info); }
-    .count { display: grid; place-items: center; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: color-mix(in srgb, var(--w-del) 20%, transparent); color: var(--w-del); font-size: 10.5px; font-weight: 600; }
-    .pane { flex: 1; min-height: 0; margin-left: 1px; overflow: auto; scrollbar-width: thin; }
-    .req { display: flex; align-items: center; gap: 8px; height: 27px; padding: 0 12px; color: var(--ink); font-variant-numeric: tabular-nums; }
-    .req > :nth-child(2) { width: 3.4em; flex: none; }
-    .req > :nth-child(3) { width: 4.2em; flex: none; text-align: right; }
-    .req.top { position: sticky; top: 0; background: var(--w); color: var(--muted); box-shadow: inset 0 -1px 0 var(--w-line); }
-    div > .req:nth-child(even) { background: var(--w-wash); }
-    div > .req.bad, .log.bad { background: color-mix(in srgb, var(--w-del) 11%, transparent); color: var(--w-del); }
-    .req.new, .log { animation: s-browser-in 260ms ease; }
-    .log { padding: 6px 12px; color: var(--ink); box-shadow: inset 0 -1px 0 var(--w-line); overflow-wrap: anywhere; }
-    .node { display: block; width: 100%; padding: 4px 12px 4px calc(12px + var(--depth) * 14px); color: light-dark(#a0246a, #7fb2ff); font-size: 11.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .node:hover, .node:focus-visible { background: color-mix(in srgb, var(--w-info) 16%, transparent); }
-    .tip { padding: 10px 12px; }
-    .foot { flex: none; margin-left: 1px; padding: 6px 12px; color: var(--muted); box-shadow: inset 0 1px 0 var(--w-line); }
+    .errors { min-width: 14px; padding: 0 4px; border-radius: 7px; background: color-mix(in srgb, var(--w-del) 20%, transparent); color: var(--w-del); font-size: 9.5px; font-weight: 600; line-height: 14px; text-align: center; }
+    .pane { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+    .list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
+    .req { display: flex; align-items: center; gap: 6px; width: 100%; height: 24px; flex: none; padding: 0 11px; color: var(--ink); text-align: left; font-variant-numeric: tabular-nums; }
+    .req.top { background: var(--w-wash); color: var(--muted); box-shadow: inset 0 -1px 0 var(--w-line); }
+    .req .name { flex: 1.1; }
+    .req .status { width: 2.9rem; flex: none; }
+    .req .time { width: 2.9rem; flex: none; }
+    .req .fall { position: relative; flex: 1; align-self: stretch; }
+    .req.top .fall { display: grid; align-items: center; }
+    .fall i { position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: 2px; background: var(--w-info); opacity: 0.75; }
+    .bad .fall i { background: var(--w-del); }
+    button.req:nth-child(even) { background: var(--w-wash); }
+    button.req:hover { background: var(--w-wash-strong); }
+    button.req.bad { color: var(--w-del); }
+    button.req.on { background: color-mix(in srgb, var(--w-info) 17%, transparent); }
+    button.req.bad.on { background: color-mix(in srgb, var(--w-del) 15%, transparent); }
+    .req.new, .log { animation: fw-in 260ms ease; }
+    .under { height: 43%; flex: none; padding: 10px 11px; overflow: auto; scrollbar-width: none; background: var(--w-side); box-shadow: inset 0 1px 0 var(--w-line); }
+    .under .code { font-size: 10.5px; }
+    .what { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+    .pill { padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--w-add) 16%, transparent); color: var(--w-add); font-weight: 600; line-height: 16px; }
+    .pill.bad { background: color-mix(in srgb, var(--w-del) 16%, transparent); color: var(--w-del); }
+    .foot { flex: none; padding: 4px 11px; background: var(--w-side); color: var(--muted); font-size: 10.5px; box-shadow: inset 0 1px 0 var(--w-line); }
+    .log { display: flex; gap: 10px; padding: 5px 11px; color: var(--ink); box-shadow: inset 0 -1px 0 var(--w-line); overflow-wrap: anywhere; }
+    .log.bad { background: color-mix(in srgb, var(--w-del) 11%, transparent); color: var(--w-del); }
+    .from { flex: none; color: var(--faint); text-decoration: underline; text-underline-offset: 2px; }
+    [data-pane='elements'] .list { padding: 6px 0; }
+    .node { display: block; width: 100%; height: 21px; padding: 0 11px 0 calc(11px + var(--depth) * 13px); color: var(--muted); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .node:hover, .node.on { background: color-mix(in srgb, var(--w-info) 15%, transparent); }
+    .tools :is(i, em, q) { font-style: normal; }
+    .tools q::before, .tools q::after { content: none; }
+    .tools i { color: light-dark(#a0246a, #7fb2ff); }
+    .tools em { color: light-dark(#9a5b00, #9fd3e8); }
+    .tools q { color: light-dark(#2456d6, #f2a884); }
+    .label { margin-bottom: 5px; color: var(--muted); font-weight: 550; }
 
-    @container stage (max-width: 34rem) {
+    @container stage (max-width: 37rem) {
       .fw-body { flex-direction: column; }
-      .page { flex: 1.35; padding: 12px 14px; }
-      .shop { display: none; }
-      .title { margin: 0; font-size: 15px; }
-      .item, .sum { min-height: 34px; }
-      .coupon { height: 30px; margin-top: 8px; }
-      .pay { height: 32px; }
-      .thumb { width: 20px; height: 20px; }
-      .tools { flex: 1; width: 100%; min-height: 0; box-shadow: inset 0 1px 0 var(--w-line); }
+      .page { flex: 1.55; }
+      .shop, .safe { display: none; }
+      .cart { max-width: none; padding: 9px 13px; }
+      .title { margin-bottom: 0; font-size: 13.5px; }
+      .item { height: 42px; }
+      .fw-thumb { width: 28px; height: 28px; }
+      .coupon { height: 29px; margin: 8px 0 5px; }
+      .sums p { height: 19px; }
+      .sums .total { height: 25px; }
+      .pay { height: 30px; margin-top: 2px; }
+      .tools { flex: 1; width: 100%; min-height: 0; box-shadow: 0 -1px 0 var(--w-line); }
+      [data-pane='network'] .under { display: none; }
+      .nav { display: none; }
     }
   }
-  @keyframes s-browser-in { from { opacity: 0; } }
 </style>

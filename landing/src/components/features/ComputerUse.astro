@@ -1,50 +1,67 @@
 ---
 // Feature 5: the sandbox's desktop, live. Claude Code's cursor tests the
-// checkout while its steps are listed beside it. Using the page yourself stops
-// the show, and Replay runs it again.
+// checkout while its steps are listed beside it and the dev server logs behind.
+// Using the page yourself takes control; giving it back runs the test again.
 import Window from './Window.astro'
 import Glyph from './Glyph.astro'
+import Step from './Step.astro'
+import Thumb from './Thumb.astro'
 import AgentMark from '../AgentMark.astro'
 import { agents } from '../../lib/marks'
 import wallpaper from '../../assets/ceiling-pink.webp'
 
 const claude = agents.find((agent) => agent.name === 'Claude Code')!
-const steps = [
-  ['Opened', 'localhost:3000'],
-  ['Clicked', 'the coupon field'],
-  ['Typed', 'SAVE10'],
-  ['Clicked', 'Apply'],
-  ['Clicked', 'Pay'],
-]
 ---
 
-<Window title="Desktop" class="s-desk" role="group" aria-label="Demo: Claude Code using the sandbox's desktop" data-desk>
+<Window class="s-desk" role="group" aria-label="Demo: Claude Code using the sandbox's desktop" data-desk>
+  <Fragment slot="bar">
+    <p class="fw-title"><Glyph name="desktop" size={13} /><span class="ink">Desktop</span></p>
+    <span class="onair"><span class="live"></span>Live</span>
+  </Fragment>
   <div class="fw-body">
     <div class="side">
-      <p class="who ink"><AgentMark mark={claude} size={15} />Claude Code</p>
-      <p class="you">Test the coupon at checkout like a customer would.</p>
-      <ol>
-        {steps.map(([verb, what]) => <li data-step><Glyph name="check" size={13} class="faint" /><span class="cut"><span class="muted">{verb}</span> <span class="ink">{what}</span></span></li>)}
-      </ol>
-      <p class="answer" data-answer>It works: SAVE10 takes $10 off, and the payment goes through.</p>
-      <button type="button" class="again" data-replay><Glyph name="reload" size={13} />Replay</button>
+      <p class="who ink"><AgentMark mark={claude} size={14} />Claude Code<span class="grow"></span><span class="spin" data-busy hidden></span></p>
+      <p class="fw-you">Test the coupon at checkout like a customer would.</p>
+      <ul class="fw-card fw-steps">
+        <Step icon="globe" verb="Open" what="localhost" data-step />
+        <Step icon="click" verb="Click" what="Coupon" data-step />
+        <Step icon="keyboard" verb="Type" what="SAVE10" data-step />
+        <Step icon="click" verb="Click" what="Apply" data-step />
+        <Step icon="click" verb="Click" what="Pay" data-step />
+      </ul>
+      <p class="answer" data-answer>It works: <strong>SAVE10</strong> takes $10 off, and the payment goes through.</p>
+      <button type="button" class="again" data-replay><Glyph name="reload" size={12} />Replay</button>
     </div>
+
     <div class="screen" data-screen>
       <img src={wallpaper.src} width={wallpaper.width} height={wallpaper.height} alt="" loading="lazy" decoding="async" />
-      <div class="site" data-site>
-        <div class="site-bar" aria-hidden="true"><i></i><i></i><i></i><span class="cut">localhost:3000/checkout</span></div>
+      <p class="panel" aria-hidden="true"><Glyph name="grid" size={11} />Applications<span class="grow"></span>14:02</p>
+
+      <div class="app log" aria-hidden="true">
+        <p class="app-bar"><i></i><i></i><i></i><span>Terminal</span></p>
+        <pre class="code" data-log><span class="add">VITE v7.3.0</span>  ready in 312 ms
+<span class="add">➜</span>  http://localhost:3000/
+</pre>
+      </div>
+
+      <div class="app site" data-site>
+        <p class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span class="address"><Glyph name="info" size={10} />localhost:3000/checkout</span></p>
         <form>
           <p class="ink title">Checkout</p>
-          <p class="line"><span>Canvas tote</span><span>$32.00</span></p>
-          <p class="line"><span>Stoneware mug</span><span>$16.00</span></p>
-          <div class="code"><input type="text" value="SAVE10" placeholder="Coupon" aria-label="Coupon (try SAVE10)" autocomplete="off" spellcheck="false" maxlength="12" data-code /><button type="submit" data-apply>Apply</button></div>
+          <p class="line"><Thumb item="tote" /><span class="grow ink">Canvas tote</span>$32.00</p>
+          <p class="line"><Thumb item="mug" /><span class="grow ink">Stoneware mug</span>$16.00</p>
+          <div class="coupon"><span class="box"><input type="text" value="SAVE10" placeholder="Coupon" aria-label="Coupon (try SAVE10)" autocomplete="off" spellcheck="false" maxlength="12" data-code /></span><button type="submit" data-apply>Apply</button></div>
           <p class="note add" data-note>SAVE10: $10.00 off</p>
-          <p class="line total ink"><span>Total</span><span data-total>$38.00</span></p>
+          <p class="total ink"><span class="grow">Total</span><span data-total>$38.00</span></p>
           <button type="button" class="pay" data-pay>Payment received ✓</button>
         </form>
       </div>
+
+      <p class="dock" aria-hidden="true"><span class="on"><Glyph name="globe" size={14} /></span><span class="on"><Glyph name="terminal" size={14} /></span><span><Glyph name="folder" size={14} /></span><span><Glyph name="code" size={14} /></span></p>
+      <p class="control" data-control hidden>You’re in control<button type="button" data-replay>Give it back</button></p>
+
       <span class="cursor" data-cursor aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.8L9.8 19z" fill="#D97757" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" /></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.8L9.8 19z" fill="#D97757" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" /></svg>
         <span>Claude Code</span>
       </span>
     </div>
@@ -52,59 +69,68 @@ const steps = [
 </Window>
 
 <script>
-  import { moving, wait, whenSeen } from '../../scripts/features'
+  import { appear, el, moving, wait, whenSeen } from '../../scripts/features'
 
   const scene = document.querySelector<HTMLElement>('[data-desk]')
   if (scene) {
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
     const steps = [...scene.querySelectorAll<HTMLElement>('[data-step]')]
-    const [screen, site, cursor, note, answer] = ['screen', 'site', 'cursor', 'note', 'answer'].map((name) => $(`[data-${name}]`))
+    const [screen, site, cursor, note, answer, busy, control, log] = ['screen', 'site', 'cursor', 'note', 'answer', 'busy', 'control', 'log'].map((name) => $(`[data-${name}]`)) as HTMLElement[]
     const code = $<HTMLInputElement>('[data-code]')
     const pay = $<HTMLButtonElement>('[data-pay]')
     const apply = $('[data-apply]')
+    const quiet = log!.innerHTML
     let run = 0 // A new run, or the visitor, makes the one before it stop.
-    let total = 38
 
+    // The dev server's log, behind the page.
+    const print = (request: string, status: number) => {
+      log!.append(`${request} `, el('span', status < 400 ? 'add' : 'del', String(status)), '\n')
+    }
     const setTotal = (value: number) => {
-      total = value
       $('[data-total]').textContent = `$${value}.00`
       if (!pay.disabled) pay.textContent = `Pay $${value}.00`
     }
-    const reset = () => {
-      code.value = note.textContent = ''
-      pay.disabled = false
-      setTotal(48)
-      for (const part of [...steps, answer]) {
-        part.classList.add('later')
-        part.classList.remove('shown')
-      }
-      site.classList.add('closed')
-      cursor.classList.remove('gone')
-      place(0.82, 0.86)
-    }
     // Where the cursor's tip is, as a fraction of the screen.
     const place = (x: number, y: number) => {
-      cursor.style.transform = `translate(${x * screen.clientWidth}px, ${y * screen.clientHeight}px)`
+      cursor!.style.transform = `translate(${x * screen!.clientWidth}px, ${y * screen!.clientHeight}px)`
+    }
+    const reset = () => {
+      code.value = note!.textContent = ''
+      pay.disabled = false
+      setTotal(48)
+      log!.innerHTML = quiet
+      for (const part of [...steps, answer!]) {
+        part.classList.add('later')
+        part.classList.remove('shown', 'busy')
+      }
+      site!.classList.add('closed')
+      cursor!.classList.remove('gone')
+      control!.hidden = true
+      busy!.hidden = false
+      place(0.84, 0.8)
     }
     const moveTo = async (target: HTMLElement) => {
-      const from = screen.getBoundingClientRect()
+      const from = screen!.getBoundingClientRect()
       const to = target.getBoundingClientRect()
-      place((to.left - from.left + to.width * 0.55) / from.width, (to.top - from.top + to.height * 0.5) / from.height)
+      place((to.left - from.left + to.width * 0.6) / from.width, (to.top - from.top + to.height * 0.55) / from.height)
       await wait(750)
-      cursor.classList.add('press')
-      setTimeout(() => cursor.classList.remove('press'), 160)
+      cursor!.classList.add('press')
+      setTimeout(() => cursor!.classList.remove('press'), 160)
       await wait(180)
     }
     const useCoupon = () => {
       const good = code.value.trim().toUpperCase() === 'SAVE10'
-      note.textContent = good ? 'SAVE10: $10.00 off' : 'That coupon isn’t valid. Try SAVE10.'
-      note.classList.toggle('add', good)
-      note.classList.toggle('del', !good)
+      note!.textContent = good ? 'SAVE10: $10.00 off' : 'That coupon isn’t valid. Try SAVE10.'
+      note!.classList.toggle('add', good)
+      note!.classList.toggle('del', !good)
+      print('POST /api/coupon', good ? 200 : 404)
       if (!pay.disabled) setTotal(good ? 38 : 48)
     }
     const doPay = () => {
+      if (pay.disabled) return
       pay.disabled = true
       pay.textContent = 'Payment received ✓'
+      print('POST /api/pay', 201)
     }
 
     const play = async () => {
@@ -112,7 +138,10 @@ const steps = [
       const stopped = () => mine !== run
       reset()
       const actions = [
-        async () => site.classList.remove('closed'),
+        async () => {
+          site!.classList.remove('closed')
+          print('GET /checkout', 200)
+        },
         () => moveTo(code),
         async () => {
           for (const letter of 'SAVE10') {
@@ -135,84 +164,116 @@ const steps = [
         if (stopped()) return
         await action()
         if (stopped()) return
-        steps[i].classList.add('shown')
+        appear(steps[i]!)
         await wait(550)
       }
-      if (!stopped()) answer.classList.add('shown')
+      if (stopped()) return
+      busy!.hidden = true
+      appear(answer!)
     }
     // The visitor takes the mouse: Claude Code's cursor steps aside.
     const takeOver = () => {
       run++
-      site.classList.remove('closed')
-      cursor.classList.add('gone')
+      site!.classList.remove('closed')
+      cursor!.classList.add('gone')
+      busy!.hidden = true
+      control!.hidden = false
     }
-    site.addEventListener('pointerdown', takeOver)
-    site.addEventListener('keydown', takeOver)
-    site.querySelector('form')!.addEventListener('submit', (event) => {
+    site!.addEventListener('pointerdown', takeOver)
+    site!.addEventListener('keydown', takeOver)
+    site!.querySelector('form')!.addEventListener('submit', (event) => {
       event.preventDefault()
       useCoupon()
     })
     pay.addEventListener('click', doPay)
-    $('[data-replay]').addEventListener('click', play)
+    for (const button of scene.querySelectorAll('[data-replay]')) button.addEventListener('click', play)
 
-    pay.disabled = true
     if (moving) {
       reset()
       whenSeen(scene, play)
+    } else {
+      pay.disabled = true
+      print('GET /checkout', 200)
+      print('POST /api/coupon', 200)
+      print('POST /api/pay', 201)
     }
   }
 </script>
 
 <style is:global>
   .s-desk {
-    .side { display: flex; flex-direction: column; width: 13.5rem; flex: none; padding: 14px; overflow-y: auto; scrollbar-width: none; box-shadow: inset -1px 0 0 var(--w-line); }
-    .who { display: flex; align-items: center; gap: 7px; font-weight: 550; }
-    .you { margin-top: 12px; padding: 8px 12px; border-radius: 12px 12px 5px 12px; background: color-mix(in srgb, var(--brand) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent); color: var(--ink); }
-    ol { display: grid; gap: 7px; margin-top: 16px; }
-    li { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .answer { margin-top: 14px; line-height: 1.55; }
-    .again { display: flex; align-items: center; gap: 6px; width: fit-content; height: 28px; margin-top: auto; padding: 0 10px 0 8px; border-radius: 8px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+    .onair { position: relative; display: flex; align-items: center; gap: 7px; margin-left: auto; color: var(--w-add); font-size: 11px; font-weight: 550; }
+    .side { position: relative; display: flex; flex-direction: column; width: 11.75rem; flex: none; padding: 12px 11px 9px; overflow-y: auto; scrollbar-width: none; box-shadow: inset -1px 0 0 var(--w-line); }
+    .who { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 550; }
+    .fw-you { flex: none; max-width: 100%; margin: 11px 0 11px; }
+    .fw-steps { flex: none; }
+    .answer { margin-top: 11px; line-height: 1.6; text-wrap: pretty; }
+    .answer strong { color: var(--ink); font-weight: 600; }
+    .again { display: flex; align-items: center; gap: 6px; width: fit-content; height: 25px; flex: none; margin: auto 0 0 -5px; padding: 0 9px 0 7px; border-radius: 7px; color: var(--muted); font-weight: 500; }
     .again:hover { background: var(--w-wash-strong); color: var(--ink); }
 
-    .screen { position: relative; flex: 1; min-width: 0; display: grid; place-items: center; padding: 20px; overflow: hidden; }
+    .screen { position: relative; flex: 1; min-width: 0; overflow: hidden; }
     .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .site { position: relative; width: 100%; max-width: 21rem; border-radius: 10px; overflow: hidden; background: light-dark(#fff, #18181b); box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.18)), 0 20px 44px -14px rgb(0 0 0 / 0.55); transition: opacity 250ms ease, transform 350ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .panel { position: relative; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; background: rgb(20 10 16 / 0.62); color: rgb(255 255 255 / 0.88); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .app { position: absolute; border-radius: 9px; overflow: hidden; background: light-dark(#fff, #17171a); box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.2)), 0 22px 46px -14px rgb(30 5 18 / 0.65); }
+    .app-bar { display: flex; align-items: center; gap: 5px; height: 27px; padding: 0 10px; background: light-dark(#f1f1f3, #202024); box-shadow: inset 0 -1px 0 var(--w-line); color: var(--muted); font-size: 10.5px; }
+    .app-bar i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--w-line-strong); }
+    .app-bar span { margin-left: 7px; }
+    .address { display: flex; flex: 1; align-items: center; gap: 5px; height: 18px; padding: 0 8px; border-radius: 6px; background: var(--w-wash-strong); }
+    .log { top: 68px; left: 20px; width: 62%; height: 38%; background: #131316; color: #d6d6da; }
+    .log .code { padding: 8px 11px; color: #d6d6da; font-size: 10px; white-space: pre-wrap; }
+    .log .add { color: #72d39c; }
+    .log .del { color: #ff8f8f; }
+    .site { right: 24px; bottom: 58px; width: 18.25rem; max-width: calc(100% - 24px); transition: opacity 250ms ease, transform 350ms cubic-bezier(0.22, 1, 0.36, 1); }
     .site.closed { opacity: 0; transform: scale(0.94) translateY(10px); pointer-events: none; }
-    .site-bar { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; background: var(--w-wash); box-shadow: inset 0 -1px 0 var(--w-line); color: var(--muted); font-size: 11.5px; }
-    .site-bar i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--w-line-strong); }
-    .site-bar span { margin-left: 8px; }
-    .site form { padding: 14px 16px 16px; font-variant-numeric: tabular-nums; }
-    .title { margin-bottom: 6px; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
-    .line { display: flex; justify-content: space-between; padding: 5px 0; }
-    .code { display: flex; gap: 7px; margin-top: 8px; }
-    .code input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; background: transparent; box-shadow: inset 0 0 0 1px var(--w-line-strong); color: var(--ink); }
-    .code input::placeholder { color: var(--faint); }
-    .code button { height: 32px; padding: 0 13px; border-radius: 8px; background: var(--w-wash-strong); color: var(--ink); font-weight: 550; }
-    .note { min-height: 26px; padding-top: 5px; font-size: 12px; }
-    .total { font-weight: 600; }
-    .pay { width: 100%; height: 36px; margin-top: 6px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600; text-align: center; }
-    .pay:disabled { background: color-mix(in srgb, var(--w-add) 20%, transparent); color: var(--w-add); }
+    .site form { padding: 13px 15px 15px; font-variant-numeric: tabular-nums; }
+    .title { margin-bottom: 5px; font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }
+    .line { display: flex; align-items: center; gap: 9px; height: 38px; }
+    .line .fw-thumb { width: 27px; height: 27px; border-radius: 7px; }
+    .coupon { display: flex; gap: 6px; margin-top: 8px; }
+    .coupon .box { flex: 1; min-width: 0; height: 28px; border-radius: 7px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--w-line-strong); }
+    .coupon .box:focus-within { box-shadow: inset 0 0 0 1.5px var(--brand); }
+    .coupon input { width: 100%; height: 100%; padding: 0 9px; background: none; color: var(--ink); outline: none; }
+    .coupon input::placeholder { color: var(--faint); }
+    .coupon button { height: 28px; padding: 0 12px; border-radius: 7px; background: var(--w-wash-strong); color: var(--ink); font-weight: 550; }
+    .note { min-height: 22px; padding-top: 4px; font-size: 10.5px; }
+    .total { display: flex; height: 28px; align-items: center; font-size: 12.5px; font-weight: 600; }
+    .pay { width: 100%; height: 32px; margin-top: 2px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600; text-align: center; }
+    .pay:disabled { background: color-mix(in srgb, var(--w-add) 18%, transparent); color: var(--w-add); }
 
-    .cursor { position: absolute; top: -3px; left: -4px; z-index: 2; pointer-events: none; opacity: 1; transition: transform 700ms cubic-bezier(0.45, 0, 0.2, 1), opacity 200ms ease; }
+    .dock { position: absolute; bottom: 10px; left: 50%; display: flex; gap: 5px; padding: 5px; border-radius: 12px; background: rgb(20 10 16 / 0.5); backdrop-filter: blur(10px); transform: translateX(-50%); }
+    .dock span { position: relative; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 8px; background: rgb(255 255 255 / 0.14); color: #fff; }
+    .dock .on::after { content: ''; position: absolute; bottom: -4px; width: 3px; height: 3px; border-radius: 50%; background: rgb(255 255 255 / 0.85); }
+    .control { position: absolute; top: 30px; left: 50%; z-index: 3; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 4px 0 12px; border-radius: 14px; background: rgb(20 10 16 / 0.86); color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap; transform: translateX(-50%); animation: s-desk-in 260ms ease; }
+    .control button { height: 20px; padding: 0 9px; border-radius: 10px; background: rgb(255 255 255 / 0.18); color: #fff; font-size: 10.5px; font-weight: 550; }
+    .control button:hover { background: rgb(255 255 255 / 0.28); }
+
+    .cursor { position: absolute; top: -2px; left: -4px; z-index: 2; pointer-events: none; opacity: 1; transition: transform 700ms cubic-bezier(0.45, 0, 0.2, 1), opacity 200ms ease; }
     .cursor.gone { opacity: 0; }
     .cursor svg { display: block; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.35)); transition: scale 120ms ease; transform-origin: 5px 3px; }
     .cursor.press svg { scale: 0.78; }
-    .cursor span { position: absolute; top: 17px; left: 15px; padding: 1px 8px; border-radius: 7px; background: #c4623f; color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .cursor span { position: absolute; top: 15px; left: 13px; padding: 1px 7px; border-radius: 6px; background: #c4623f; color: #fff; font-size: 10px; font-weight: 600; white-space: nowrap; }
 
-    @container stage (max-width: 34rem) {
+    @container stage (max-width: 37rem) {
       .fw-body { flex-direction: column-reverse; }
-      .side { position: relative; width: auto; height: 46%; padding: 10px 12px; box-shadow: inset 0 1px 0 var(--w-line); }
-      .you { display: none; }
-      .side ol { margin-top: 6px; gap: 1px; }
-      .answer { margin-top: 6px; }
-      .again { position: absolute; top: 6px; right: 6px; }
-      .screen { padding: 12px; }
-      .site form { padding: 6px 14px 10px; }
-      .code { margin-top: 5px; }
+      .side { width: auto; height: 45.5%; padding: 9px 10px; box-shadow: inset 0 1px 0 var(--w-line); }
+      .side .fw-you { display: none; }
+      .fw-steps { margin-top: 8px; }
+      .fw-steps li { height: 22px; }
+      .answer { margin-top: 7px; line-height: 1.45; }
+      .again { position: absolute; top: 5px; right: 8px; margin: 0; }
+      .log, .dock { display: none; }
+      .site { right: 12px; bottom: 12px; left: 12px; width: auto; max-width: 21rem; margin: 0 auto; }
+      .site form { padding: 7px 12px 11px; }
       .title { display: none; }
-      .line { padding: 1px 0; }
-      .pay { height: 32px; margin-top: 4px; }
+      .line { height: 30px; }
+      .line .fw-thumb { width: 22px; height: 22px; }
+      .coupon { margin-top: 5px; }
+      .note { min-height: 19px; padding-top: 2px; }
+      .total { height: 22px; }
+      .control { top: 26px; }
     }
   }
-  .s-desk [data-cursor]:not([style]) { transform: translate(12rem, 19rem); }
+  .s-desk [data-cursor]:not([style]) { opacity: 0; }
+  @keyframes s-desk-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 </style>
