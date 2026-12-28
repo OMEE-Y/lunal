@@ -1,10 +1,13 @@
 /*
- * LUNAL at the end of every page, in dots that move out of the cursor's way and
- * spring back; a click or tap sends a wave through them. Left alone, they only
+ * LUNAL at the end of every page, as a flip-dot board: the dots the cursor passes
+ * over turn to their other side and, a moment later, back. A click or tap turns
+ * the whole word over, outwards from where it lands. Left alone, the dots only
  * swell and shrink slowly. With reduced motion the still SVG letters stay.
  */
-const MARGIN = 48 // Room around the letters for the dots pushed out of them.
-const BUCKETS = 5 // Steps of color, from the dots' own to the lit one.
+const MARGIN = 8 // Room around the letters for the biggest dots (also in the CSS).
+const TURN = 340 // Milliseconds for a dot to turn over.
+const SPREAD = 1.1 // How fast a click travels, in pixels a millisecond.
+const NEVER = Infinity
 
 function start(art: HTMLElement) {
   const canvas = art.querySelector<HTMLCanvasElement>('[data-lunal-canvas]')
@@ -15,37 +18,33 @@ function start(art: HTMLElement) {
 
   const path = new Path2D(shape)
   const box = letters.viewBox.baseVal
+  const none = new Float32Array(0)
   let count = 0
   let pitch = 6
-  let reach = 80
-  let homeX = new Float32Array(0)
-  let homeY = homeX
-  let x = homeX // Offsets from home, and their speeds.
-  let y = homeX
-  let vx = homeX
-  let vy = homeX
-  let heat = homeX
-  let share = homeX // How much of a dot's place is inside the letter.
-  let colors: string[] = []
+  let reach = 60
+  let x = none
+  let y = none
+  let share = none // How much of a dot's place is inside the letter.
+  let luck = none // 0 to 1, so neighbours don't turn in step.
+  let turn = none // 0 shows the front, 1 the back.
+  let over = new Float64Array(0) // When a dot is due to turn over, and back.
+  let back = over
+  let front = ''
+  let rear = ''
   let width = 0
   let height = 0
   let pointer: { x: number; y: number } | null = null
-  let waves: { x: number; y: number; r: number }[] = []
   let frame = 0
   let last = 0
   let clock = 0
   let onScreen = false
   let arrived = false
+  let turning = true
 
   const paint = () => {
     const style = getComputedStyle(canvas)
-    const parts = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
-    const from = parts(style.color)
-    const to = parts(style.outlineColor)
-    colors = Array.from({ length: BUCKETS }, (_, i) => {
-      const t = i / (BUCKETS - 1)
-      return `rgb(${from.map((c, k) => Math.round(c + ((to[k] ?? c) - c) * t)).join(' ')})`
-    })
+    front = style.color
+    rear = style.outlineColor
   }
 
   // One dot for each step of the grid inside a letter. On a letter's edge it's
@@ -59,7 +58,7 @@ function start(art: HTMLElement) {
     canvas.width = Math.round((width + MARGIN * 2) * scale)
     canvas.height = Math.round((height + MARGIN * 2) * scale)
     pitch = Math.max(3.4, width / 175)
-    reach = Math.min(92, Math.max(44, width * 0.1))
+    reach = Math.min(76, Math.max(30, width * 0.055))
     const unit = box.width / width
     const xs: number[] = []
     const ys: number[] = []
@@ -84,91 +83,86 @@ function start(art: HTMLElement) {
       }
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
     count = xs.length
-    homeX = Float32Array.from(xs)
-    homeY = Float32Array.from(ys)
+    x = Float32Array.from(xs)
+    y = Float32Array.from(ys)
     share = Float32Array.from(shares)
-    ;[x, y, vx, vy, heat] = Array.from({ length: 5 }, () => new Float32Array(count)) as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array]
-    if (!arrived) scatter()
+    luck = Float32Array.from(xs, () => Math.random())
+    turn = new Float32Array(count)
+    over = new Float64Array(count).fill(NEVER)
+    back = new Float64Array(count).fill(NEVER)
+    // Until it's first seen, the word shows its back, ready to turn over.
+    if (!arrived) turn.fill(1)
     draw()
   }
 
-  // Before they're first seen, the dots wait below their places.
-  const scatter = () => {
-    for (let i = 0; i < count; i++) {
-      x[i] = (Math.random() - 0.5) * 60
-      y[i] = 30 + Math.random() * 90
-    }
+  const greet = () => {
+    arrived = true
+    for (let i = 0; i < count; i++) back[i] = clock + 150 + x[i]! * 0.9 + luck[i]! * 220
   }
 
-  const step = (dt: number) => {
-    const ease = Math.pow(0.84, dt)
-    for (const wave of waves) wave.r += 11 * dt
-    waves = waves.filter((wave) => wave.r < width * 1.2)
-    let busy = waves.length > 0
+  // The dots along the cursor's way since it was last heard from, so a quick
+  // move leaves no gaps. Uneven at the edges.
+  const brush = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const dx = to.x - from.x
+    const dy = to.y - from.y
+    const length = dx * dx + dy * dy
     for (let i = 0; i < count; i++) {
-      const px = homeX[i]! + x[i]!
-      const py = homeY[i]! + y[i]!
-      let warm = 0
-      if (pointer) {
-        const dx = px - pointer.x
-        const dy = py - pointer.y
-        const d = Math.hypot(dx, dy)
-        if (d < reach) {
-          const push = (1 - d / reach) ** 2 * 5.2 * dt
-          vx[i]! += (dx / (d || 1)) * push
-          vy[i]! += (dy / (d || 1)) * push
-          warm = 1 - d / reach
-        }
-      }
-      for (const wave of waves) {
-        const dx = homeX[i]! - wave.x
-        const dy = homeY[i]! - wave.y
-        const d = Math.hypot(dx, dy)
-        const near = 1 - Math.abs(d - wave.r) / 34
-        if (near > 0) {
-          const push = near * 2.6 * dt * (1 - wave.r / (width * 1.2))
-          vx[i]! += (dx / (d || 1)) * push
-          vy[i]! += (dy / (d || 1)) * push
-          warm = Math.max(warm, near)
-        }
-      }
-      vx[i] = (vx[i]! - x[i]! * 0.055 * dt) * ease
-      vy[i] = (vy[i]! - y[i]! * 0.055 * dt) * ease
-      x[i]! += vx[i]! * dt
-      y[i]! += vy[i]! * dt
-      heat[i] = Math.max(warm, heat[i]! * Math.pow(0.93, dt))
-      if (!busy && (Math.abs(x[i]!) + Math.abs(y[i]!) > 0.05 || heat[i]! > 0.05)) busy = true
+      const along = length ? Math.min(1, Math.max(0, ((x[i]! - from.x) * dx + (y[i]! - from.y) * dy) / length)) : 0
+      const away = Math.hypot(x[i]! - from.x - dx * along, y[i]! - from.y - dy * along)
+      if (away > reach * (0.62 + luck[i]! * 0.38)) continue
+      over[i] = Math.min(over[i]!, clock)
+      back[i] = clock + 650 + luck[i]! * 700
+    }
+    turning = true
+  }
+
+  const flood = (from: { x: number; y: number }) => {
+    for (let i = 0; i < count; i++) {
+      over[i] = clock + Math.hypot(x[i]! - from.x, y[i]! - from.y) / SPREAD + luck[i]! * 90
+      back[i] = over[i]! + 900 + luck[i]! * 120
+    }
+    turning = true
+  }
+
+  const step = (spent: number) => {
+    let busy = false
+    for (let i = 0; i < count; i++) {
+      if (clock >= back[i]!) {
+        turn[i] = Math.max(0, turn[i]! - spent / TURN)
+        if (!turn[i]) over[i] = back[i] = NEVER
+      } else if (clock >= over[i]!) turn[i] = Math.min(1, turn[i]! + spent / TURN)
+      if (back[i] !== NEVER) busy = true
     }
     return busy
   }
 
   const draw = () => {
     ctx.clearRect(0, 0, width + MARGIN * 2, height + MARGIN * 2)
-    const groups: number[][] = colors.map(() => [])
-    for (let i = 0; i < count; i++) groups[Math.min(BUCKETS - 1, Math.round(heat[i]! * (BUCKETS - 1)))]!.push(i)
-    groups.forEach((group, bucket) => {
-      ctx.fillStyle = colors[bucket]!
-      for (const i of group) {
-        const hx = homeX[i]!
-        const hy = homeY[i]!
+    for (const rearSide of [false, true]) {
+      ctx.fillStyle = rearSide ? rear : front
+      for (let i = 0; i < count; i++) {
+        const t = turn[i]!
+        if (t > 0.5 !== rearSide) continue
         // Two slow swells crossing the word.
-        const swell = Math.sin(hx * 0.011 + hy * 0.018 - clock * 0.0011) + Math.sin(hx * -0.017 + hy * 0.009 + clock * 0.0008)
-        const side = pitch * share[i]! * (0.7 + swell * 0.085 + heat[i]! * 0.1)
-        ctx.fillRect(hx + x[i]! - side / 2, hy + y[i]! - side / 2, side, side)
+        const swell = Math.sin(x[i]! * 0.011 + y[i]! * 0.018 - clock * 0.0011) + Math.sin(x[i]! * -0.017 + y[i]! * 0.009 + clock * 0.0008)
+        const side = pitch * share[i]! * (0.7 + swell * 0.085)
+        // Edge on halfway through, and a little nearer the eye.
+        const tall = side * (1 + Math.sin(Math.PI * t) * 0.35)
+        const wide = Math.max(0.5, side * Math.abs(Math.cos(Math.PI * t)))
+        ctx.fillRect(x[i]! - wide / 2, y[i]! - tall / 2, wide, tall)
       }
-    })
+    }
   }
 
-  let moving = true
   const tick = (now: number) => {
     frame = requestAnimationFrame(tick)
     const gap = now - last
     // At rest only the swell is left, and that needs few frames.
-    if (!moving && !pointer && gap < 40) return
+    if (!turning && gap < 40) return
     last = now
     const spent = Math.min(gap, 50)
     clock += spent
-    moving = step(spent / 16.7)
+    turning = step(spent)
     draw()
   }
   const run = () => {
@@ -187,19 +181,16 @@ function start(art: HTMLElement) {
     return { x: event.clientX - from.left, y: event.clientY - from.top }
   }
   art.addEventListener('pointermove', (event) => {
-    pointer = at(event)
+    const to = at(event)
+    brush(pointer ?? to, to)
+    pointer = to
   })
   const leave = () => {
     pointer = null
-    moving = true
   }
   art.addEventListener('pointerleave', leave)
   art.addEventListener('pointercancel', leave)
-  art.addEventListener('pointerup', (event) => event.pointerType !== 'mouse' && leave())
-  art.addEventListener('pointerdown', (event) => {
-    waves = [...waves.slice(-2), { ...at(event), r: 0 }]
-    moving = true
-  })
+  art.addEventListener('click', (event) => flood(at(event as PointerEvent)))
   window.addEventListener('themechange', () => {
     paint()
     draw()
@@ -212,10 +203,11 @@ function start(art: HTMLElement) {
   new IntersectionObserver(
     ([entry]) => {
       onScreen = !!entry?.isIntersecting
-      if (onScreen) arrived = moving = true
+      if (onScreen && !arrived) greet()
+      if (onScreen) turning = true
       run()
     },
-    { threshold: 0.12 },
+    { threshold: 0.35 },
   ).observe(canvas)
   document.addEventListener('visibilitychange', run)
 }

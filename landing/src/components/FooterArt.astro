@@ -2,8 +2,8 @@
 // The end of every page: LUNAL in dots, standing behind a table of people
 // talking. The painting is there twice: whole, under the letters, and again over
 // them without its right end, so the last L stands in front of the man on the
-// right and everyone else sits in front of the word. The dots move with the
-// cursor (scripts/lunal-dots.ts); the SVG's own are what stands there without
+// right and everyone else sits in front of the word. The dots turn over
+// under the cursor (scripts/lunal-dots.ts); the SVG's own are what stands there without
 // JavaScript or with reduced motion.
 import table from '../assets/table.webp'
 
@@ -50,15 +50,15 @@ const letters = 'M113.062 0V347.778H181.812V434.79H0V0H113.062ZM465.539 0V290.57
   svg { display: block; width: 100%; height: auto; }
   canvas {
     position: absolute;
-    top: -48px;
-    left: -48px;
-    width: calc(100% + 96px);
-    height: calc(100% + 96px);
+    top: -8px;
+    left: -8px;
+    width: calc(100% + 16px);
+    height: calc(100% + 16px);
     max-width: none;
     display: none;
     pointer-events: none;
-    /* Read by the script: the color of the dots next to the cursor. */
-    outline: 0 solid light-dark(#8f1f4a, #ffc2d6);
+    /* Read by the script: the color of the dots' other side. */
+    outline: 0 solid light-dark(#3d1024, #ffe3ec);
   }
   .art[data-live] canvas { display: block; }
   .art[data-live] .still { display: none; }
