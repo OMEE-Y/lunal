@@ -6,12 +6,15 @@ import Globe from './Globe.astro'
 import StarButton from './StarButton.astro'
 import JiggIcon from './JiggIcon.astro'
 import type { JiggName } from '../lib/jigg'
-import { changelog, home, nav, pricing, tryUrl } from '../data/site'
+import { changelog, home, nav, pricing, students, tryUrl } from '../data/site'
 
 const mobileIcons: Record<string, JiggName> = {
+  [`${home}#agents`]: 'bot',
   [`${home}#features`]: 'grid',
   [pricing]: 'tag',
+  [students]: 'hatGraduation',
   [changelog]: 'history',
+  [`${home}#faq`]: 'info',
 }
 ---
 
@@ -21,10 +24,10 @@ const mobileIcons: Record<string, JiggName> = {
       <img class="rounded-[0.45rem]" src="/logo-128.png" alt="" width="28" height="28" />
       <span>Lunal</span>
     </a>
-    <nav class="flex gap-1 max-mobile:hidden" aria-label="Sections">
+    <nav class="flex gap-1 max-tablet:gap-0 max-mobile:hidden" aria-label="Sections">
       {
         nav.map((link) => (
-          <a class="rounded-full px-3 py-1.5 text-[14px] font-medium text-muted transition-colors duration-150 hover:bg-ink/5 hover:text-ink" href={link.href}>
+          <a class:list={["rounded-full px-3 py-1.5 text-[14px] max-tablet:px-2 font-medium text-muted transition-colors duration-150 hover:bg-ink/5 hover:text-ink", link.label === 'FAQ' && "max-tablet:hidden"]} href={link.href}>
             {link.label}
           </a>
         ))
