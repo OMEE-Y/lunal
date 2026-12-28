@@ -4,9 +4,11 @@ All notable changes to Lunal are documented here. Versions follow [Semantic Vers
 
 Each product has its own version and tag: `web-vX.Y.Z` (web app + core) and `cli-vX.Y.Z` (npm `lunal-cli`).
 
-The landing page's changelog (`/changelog`) is built from this file: each release is a `## web 0.1.0 - YYYY-MM-DD` (or `cli`) heading, an optional paragraph, then `- ` bullets.
+The landing page's changelog (`/changelog`) is built from this file: each release is a `## web 0.1.0 - YYYY-MM-DD` (or `cli`) heading, an optional `### Short title` (shown on the home page's changelog cards), an optional paragraph, then `- ` bullets.
 
 ## web 0.1.0-beta.35 - 2026-12-25
+
+### A smoother Desktop view
 
 - The Desktop view is smoother and uses less data: up to 60 frames a second, sent as video where the sandbox and your browser can.
 - The Desktop view and terminals connect straight to the sandbox on more providers, instead of going through Lunal's server.
@@ -24,6 +26,8 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## web 0.1.0-beta.34 - 2026-12-25
 
+### Windows and Mac desktops
+
 - The sidebar can filter threads by environment: pick one or more from the filter button beside Threads. Grouped by environment, it's easier to read, with the environment you used last on top.
 - In a preview, a redirect like `?saved=1` keeps you on the current page instead of sending you back to the site’s root.
 - On sandboxes without curl, a snapshot file that’s too large to transfer now gives a size error instead of dropping the sandbox connection.
@@ -40,11 +44,15 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## web 0.1.0-beta.33 - 2026-12-24
 
+### A page for students
+
 - Students have their own page at lunal.cloud/students. Its button takes you through sign-in and on to verifying.
 - The student form sits beside the Self-host plan in Settings → Plan, with a link to it in the sidebar.
 - Santa's gift is now 75% off Furlo.
 
 ## web 0.1.0-beta.32 - 2026-12-24
+
+### Sign in with Apple, and free for students
 
 - Sign in with Apple, next to Google and GitHub.
 - Students get the Self-host plan free for a year. Verify your school email, or upload a student ID or enrollment letter, in Settings → Plan.
