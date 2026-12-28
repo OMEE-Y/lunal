@@ -1,5 +1,6 @@
 ---
 import AppMock from '../AppMock.astro'
+import BrandRow from '../BrandRow.astro'
 import Button from '../Button.astro'
 import CloudBand from '../CloudBand.astro'
 import Globe from '../Globe.astro'
@@ -12,7 +13,7 @@ import { latest } from '../../lib/changelog'
 const release = latest('web')
 ---
 
-<section class="relative px-6 pt-24 pb-[14.125rem] max-mobile:px-4 max-mobile:pt-10 max-mobile:pb-64" data-reveal-group="load">
+<section class="relative px-6 pt-24 pb-14 max-mobile:px-4 max-mobile:pt-10 max-mobile:pb-10" data-reveal-group="load">
   <div class="relative mx-auto flex max-w-[72rem] flex-col items-center text-center">
     {
       release && (
@@ -54,6 +55,7 @@ const release = latest('web')
     <div class="mock-fade pointer-events-none absolute -inset-x-1 -bottom-[6.6rem]" aria-hidden="true"></div>
   </div>
   <CloudBand side="bottom" />
+  <BrandRow class="relative mx-auto mt-14 max-w-[72rem] max-mobile:mt-12" data-reveal style="--rise: 16px; --dur: 1000ms; --delay: 700ms" />
 </section>
 
 <style>
