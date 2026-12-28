@@ -58,7 +58,7 @@ function start(art: HTMLElement) {
     const scale = Math.min(window.devicePixelRatio || 1, 2)
     canvas.width = Math.round((width + MARGIN * 2) * scale)
     canvas.height = Math.round((height + MARGIN * 2) * scale)
-    pitch = Math.max(3.4, width / 145)
+    pitch = Math.max(3.4, width / 175)
     reach = Math.min(92, Math.max(44, width * 0.1))
     const unit = box.width / width
     const xs: number[] = []
