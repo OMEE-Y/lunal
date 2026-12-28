@@ -1,55 +1,105 @@
 ---
-// The Self-host plan card (its price read live from the API, as the app's
-// plan dialog shows it). Used on the home page's pricing section and on the
-// pricing page.
+// The plans, side by side: a free account, the Self-host plan (its price read
+// live from the API, as the app's plan dialog shows it) and the same plan free
+// for students. Each card has a picture on top, then its name, a line about it,
+// the price, the button and what it gives. Used on the home page's pricing
+// section and on the pricing page.
 import Button from './Button.astro'
-import DotField from './DotField.astro'
 import JiggIcon from './JiggIcon.astro'
-import { api, appUrl, clerkKey, clerkProxyUrl, selfHostPerks, selfHostPrice, students } from '../data/site'
+import ceiling from '../assets/ceiling.webp'
+import clouds from '../assets/clouds.webp'
+import table from '../assets/table.webp'
+import { api, appUrl, clerkKey, clerkProxyUrl, selfHostPerks, selfHostPrice, students, tryUrl } from '../data/site'
 
 const { class: className } = Astro.props
 const off = selfHostPrice.original > selfHostPrice.amount ? Math.round((1 - selfHostPrice.amount / selfHostPrice.original) * 100) : 0
 const money = (cents: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: selfHostPrice.currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100)
+
+// has: false is something the plan doesn't give, shown with a dash.
+type Perk = { text: string; has?: boolean }
+const plans: { id: 'free' | 'selfhost' | 'students'; name: string; about: string; picture: ImageMetadata; perks: Perk[] }[] = [
+  {
+    id: 'free',
+    name: 'Free',
+    about: 'Set everything up before you pay.',
+    picture: clouds,
+    perks: [
+      { text: 'Connect GitHub' },
+      { text: 'Connect any coding agent' },
+      { text: 'Connect any sandbox provider' },
+      { text: 'Set up your environments' },
+      { text: 'No starting tasks', has: false },
+    ],
+  },
+  {
+    id: 'selfhost',
+    name: 'Self-host',
+    about: 'Get it at the launch price, before it goes up.',
+    picture: ceiling,
+    perks: selfHostPerks.map((text) => ({ text })),
+  },
+  {
+    id: 'students',
+    name: 'Students',
+    about: 'The Self-host plan, free while you study.',
+    picture: table,
+    perks: [
+      { text: 'Everything you need to run tasks' },
+      { text: 'Verify with a school email or student ID' },
+      { text: 'Renew it every year you study' },
+    ],
+  },
+]
 ---
 
-<div class:list={["grid grid-cols-[minmax(0,21.25rem)] justify-center ", className]} data-reveal style="--rise: 24px; --blur: 6px; --dur: 1000ms; --delay: 200ms">
-  <!-- The Self-host plan, as the app's plan dialog shows it. Its price is read live from the API. -->
-  <article class="plan plan-featured relative isolate flex flex-col overflow-hidden rounded-xl p-6 max-mobile:p-5">
-    <DotField class="plan-dots absolute inset-0 -z-10 h-full w-full" />
-    <div class="flex items-center justify-between gap-2">
-      <h3 class="text-[17px] font-semibold tracking-[-0.01em]">Self-host</h3>
-      <span class="rounded-full bg-brand/15 px-2.5 py-0.5 text-[12px] font-medium text-brand">One-time</span>
-    </div>
-    <div class="mt-3 flex min-h-10 flex-wrap items-baseline gap-x-2" data-price>
-      {off > 0 && <span class="price-was">{money(selfHostPrice.original)}</span>}<span class="price-now">{money(selfHostPrice.amount)}</span><span class="price-unit">once</span>{off > 0 && <span class="price-off">{off}% off</span>}
-    </div>
-    <p class="mt-2 text-[14px] leading-6 text-muted">
-      Get it at the <span class="font-medium text-brand">launch price</span>, before it goes up. Pay once, yours for good.
-    </p>
-    <ul class="mt-6 mb-8 grid gap-y-3">
-      {
-        selfHostPerks.map((perk) => (
-          <li class="flex items-start gap-2.5 text-[14px] leading-5 text-body">
-            <JiggIcon name="checkmark" class="mt-px size-4 shrink-0 text-brand" />
-            {perk}
-          </li>
-        ))
-      }
-    </ul>
-    <div class="mt-auto">
-      <Button variant="primary" class="w-full" data-buy aria-live="polite"><span class="buy-spinner" aria-hidden="true"></span><JiggIcon name="cart" class="buy-cart" />Buy lifetime</Button>
-      <p class="mt-2.5 text-center text-[13px] text-[#c4320a]" data-buy-error role="alert" hidden></p>
-    </div>
-  </article>
-  <!-- Students have the same plan free, a year at a time. -->
-  <a href={students} class="group mt-3 flex items-center justify-between gap-4 rounded-xl px-6 py-4 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-150 hover:shadow-[inset_0_0_0_1px_var(--border-strong)] max-mobile:px-5">
-    <span>
-      <span class="block text-[15px] font-semibold tracking-[-0.01em] text-ink">Student?</span>
-      <span class="mt-0.5 block text-[14px] leading-5 text-muted">Get it free for a year.</span>
-    </span>
-    <JiggIcon name="arrowRight" class="size-4 shrink-0 text-muted transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-ink" />
-  </a>
+<div class:list={['plans', className]} data-reveal style="--rise: 24px; --blur: 6px; --dur: 1000ms; --delay: 200ms">
+  {
+    plans.map((plan) => (
+      <article class="plan">
+        <div class:list={['picture', plan.id]} aria-hidden="true">
+          <img src={plan.picture.src} width={plan.picture.width} height={plan.picture.height} alt="" loading="lazy" decoding="async" />
+        </div>
+        <div class="body mt-7">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="text-[24px] leading-8 font-[580] tracking-[-0.025em]">{plan.name}</h3>
+            {plan.id === 'selfhost' && <span class="price-off" data-price-off hidden={off === 0}>{off}% off</span>}
+          </div>
+          <p class="mt-1 text-[15px] leading-6 text-pretty text-muted">{plan.about}</p>
+        </div>
+        {plan.id === 'selfhost' ? (
+          <div class="body price" data-price>
+            <span class="price-now">{money(selfHostPrice.amount)}</span>
+            {off > 0 && <span class="price-was">{money(selfHostPrice.original)}</span>}
+            <span class="price-unit">once</span>
+          </div>
+        ) : (
+          <div class="body price">
+            <span class="price-now">$0</span>
+            <span class="price-unit">{plan.id === 'students' ? 'for a year' : 'to set up'}</span>
+          </div>
+        )}
+        <div class="body">
+          {plan.id === 'free' && <Button href={tryUrl} target="_self" rel={undefined} class="h-12 w-full">Get started</Button>}
+          {plan.id === 'selfhost' && (
+            <Fragment>
+              <Button variant="primary" class="h-12 w-full" data-buy aria-live="polite"><span class="buy-spinner" aria-hidden="true" /><JiggIcon name="cart" class="buy-cart" />Buy lifetime</Button>
+              <p class="mt-2.5 text-center text-[13px] text-[#c4320a]" data-buy-error role="alert" hidden />
+            </Fragment>
+          )}
+          {plan.id === 'students' && <Button href={students} class="h-12 w-full">Get it free</Button>}
+        </div>
+        <ul class="body mt-7 mb-8 grid content-start gap-y-3">
+          {plan.perks.map(({ text, has = true }) => (
+            <li class:list={['flex items-start gap-3 text-[14.5px] leading-[1.375rem]', has ? 'text-body' : 'text-muted']}>
+              <JiggIcon name={has ? 'checkmark' : 'subtract'} class:list={['mt-[3px] size-4 shrink-0', has && 'text-ink']} />
+              {text}
+            </li>
+          ))}
+        </ul>
+      </article>
+    ))
+  }
 </div>
 
 <script define:vars={{ api, appUrl, clerkKey, clerkProxyUrl }}>
@@ -59,18 +109,27 @@ const money = (cents: number) =>
   const money = (cents, currency) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100)
   const show = (html) => boxes.forEach((box) => (box.innerHTML = html))
+  const showOff = (off) =>
+    document.querySelectorAll('[data-price-off]').forEach((badge) => {
+      badge.hidden = !off
+      if (off) badge.textContent = `${off}% off`
+    })
   fetch(`${api}/billing/price`)
     .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
     .then(({ data }) => {
-      if (!data.enabled) return show('<span class="price-now">Free</span>')
+      if (!data.enabled) {
+        showOff(0)
+        return show('<span class="price-now">Free</span>')
+      }
       if (!data.price) throw new Error('no price')
       const { amount, currency } = data.price
       const was = data.originalPrice > amount ? data.originalPrice : 0
       const off = was ? Math.round((1 - amount / was) * 100) : 0
+      showOff(off)
       show(
-        (was ? `<span class="price-was">${money(was, currency)}</span>` : '') +
-          `<span class="price-now">${money(amount, currency)}</span><span class="price-unit">once</span>` +
-          (off ? `<span class="price-off">${off}% off</span>` : ''),
+        `<span class="price-now">${money(amount, currency)}</span>` +
+          (was ? `<span class="price-was">${money(was, currency)}</span>` : '') +
+          '<span class="price-unit">once</span>',
       )
     })
     .catch(() => {}) // Keeps the price the page was built with.
@@ -144,6 +203,52 @@ const money = (cents: number) =>
 </script>
 
 <style>
+  .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1rem; }
+  /* Rows are shared across the cards, so names, prices and buttons line up. */
+  .plan {
+    --pad: 0.625rem;
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    border-radius: 1.75rem;
+    padding: var(--pad);
+    background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  }
+  .body { padding-inline: 1.375rem; }
+  /* The gray buttons stand off the card: white in light mode, lighter in dark. */
+  .plan :global(a) { background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
+  .plan :global(a:hover) { background: color-mix(in srgb, var(--ink) 3%, #fff); }
+  :global(:root[data-theme='dark']) .plan :global(a) { background: color-mix(in srgb, var(--ink) 14%, var(--paper)); box-shadow: none; }
+  :global(:root[data-theme='dark']) .plan :global(a:hover) { background: color-mix(in srgb, var(--ink) 19%, var(--paper)); }
+
+  .picture {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    aspect-ratio: 2.7;
+    border-radius: calc(1.75rem - var(--pad));
+    background: linear-gradient(to bottom, #e8638f, #ffb3bf);
+  }
+  .picture img { position: absolute; max-width: none; height: auto; }
+  .free img { left: -16%; bottom: -14%; width: 132%; opacity: 0.62; }
+  /* The gray ceiling printed in raspberry. */
+  .selfhost { background: #ff7fa6; }
+  .selfhost img { left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 82%; filter: brightness(1.35) contrast(1.15); mix-blend-mode: multiply; }
+  .students img { left: -6%; top: 2%; width: 112%; }
+
+  .price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; padding-block: 1.25rem 1.375rem; }
+  .price-now, [data-price] :global(.price-now) { font-size: 44px; line-height: 1.1; font-weight: 580; letter-spacing: -0.04em; color: var(--ink); }
+  [data-price] :global(.price-was) { font-size: 18px; font-weight: 500; color: var(--muted); text-decoration: line-through; }
+  .price-unit, [data-price] :global(.price-unit) { font-size: 14.5px; color: var(--muted); }
+  .price-off { border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #1e8a4f; background: #dff3e8; }
+  .price-off[hidden] { display: none; }
+  :global(:root[data-theme='dark']) .price-off { color: #7dcf9f; background: color-mix(in srgb, #5fc88a 14%, transparent); }
+
+  @media (max-width: 1080px) {
+    .plans { grid-template-columns: minmax(0, 28rem); gap: 1rem; }
+    .plan { grid-row: auto; grid-template-rows: none; }
+  }
+
   /* Shown while the button works: a ring spinner beside the label. */
   .buy-spinner {
     display: none;
@@ -160,26 +265,4 @@ const money = (cents: number) =>
   :global([data-busy]) { cursor: progress; opacity: 0.9; }
   @keyframes buy-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .buy-spinner { animation-duration: 1.6s; } }
-  .plan-featured {
-    background: var(--paper);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent);
-  }
-  /* Dots so faint they only texture the card. A mask, as the stages have. */
-  .plan :global(.plan-dots) {
-    -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.1));
-    mask-image: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.1));
-  }
-  [data-price] :global(.price-now) { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; color: var(--ink); }
-  [data-price] :global(.price-was) { font-size: 21px; font-weight: 500; color: var(--muted); text-decoration: line-through; }
-  [data-price] :global(.price-unit) { font-size: 14px; color: var(--muted); }
-  [data-price] :global(.price-off) {
-    align-self: center;
-    border-radius: 999px;
-    padding: 2px 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #1e8a4f;
-    background: #e6f6ed;
-  }
-  :global(:root[data-theme='dark']) [data-price] :global(.price-off) { color: #7dcf9f; background: color-mix(in srgb, #5fc88a 14%, transparent); }
 </style>
