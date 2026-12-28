@@ -8,9 +8,14 @@ import Step from './Step.astro'
 import Thumb from './Thumb.astro'
 import AgentMark from '../AgentMark.astro'
 import { agents } from '../../lib/marks'
-import wallpaper from '../../assets/ceiling-pink.webp'
+import dark from '../../assets/desk-dark.webp'
+import light from '../../assets/desk-light.webp'
 
 const claude = agents.find((agent) => agent.name === 'Claude Code')!
+const wallpapers = [
+  { ...dark, theme: 'dark' },
+  { ...light, theme: 'light' },
+]
 ---
 
 <Window class="s-desk" role="group" aria-label="Demo: Claude Code using the sandbox's desktop" data-desk>
@@ -30,12 +35,19 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
         <Step icon="click" verb="Click" what="Pay" data-step />
       </ul>
       <p class="answer" data-answer>It works: <strong>SAVE10</strong> takes $10 off, and the payment goes through.</p>
+      <figure class="fw-card proof" data-proof>
+        <div class="shot" aria-hidden="true">
+          {wallpapers.map((paper) => <img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" />)}
+          <span class="mini"><i></i><i></i><i></i><b><Glyph name="check" size={9} />Paid $38.00</b></span>
+        </div>
+        <figcaption><Glyph name="desktop" size={11} />Screenshot<span class="grow"></span><span class="faint">14:02</span></figcaption>
+      </figure>
       <button type="button" class="again" data-replay><Glyph name="reload" size={12} />Replay</button>
     </div>
 
     <div class="screen" data-screen>
-      <img src={wallpaper.src} width={wallpaper.width} height={wallpaper.height} alt="" loading="lazy" decoding="async" />
-      <p class="panel" aria-hidden="true"><Glyph name="grid" size={11} />Applications<span class="grow"></span>14:02</p>
+      {wallpapers.map((paper) => <img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" />)}
+      <p class="panel" aria-hidden="true"><Glyph name="grid" size={11} /><strong>Browser</strong><span class="menus"><span>File</span><span>Edit</span><span>View</span><span>Window</span></span><span class="grow"></span><Glyph name="search" size={11} /><span>Tue 14:02</span></p>
 
       <div class="app log" aria-hidden="true">
         <p class="app-bar"><i></i><i></i><i></i><span>Terminal</span></p>
@@ -57,7 +69,7 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
         </form>
       </div>
 
-      <p class="dock" aria-hidden="true"><span class="on"><Glyph name="globe" size={14} /></span><span class="on"><Glyph name="terminal" size={14} /></span><span><Glyph name="folder" size={14} /></span><span><Glyph name="code" size={14} /></span></p>
+      <p class="dock" aria-hidden="true"><span class="on web"><Glyph name="globe" size={17} /></span><span class="on shell"><Glyph name="terminal" size={17} /></span><span class="files"><Glyph name="folder" size={17} /></span><span class="editor"><Glyph name="code" size={17} /></span></p>
       <p class="control" data-control hidden>You’re in control<button type="button" data-replay>Give it back</button></p>
 
       <span class="cursor" data-cursor aria-hidden="true">
@@ -75,7 +87,7 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
   if (scene) {
     const $ = <T extends HTMLElement = HTMLElement>(selector: string) => scene.querySelector<T>(selector)!
     const steps = [...scene.querySelectorAll<HTMLElement>('[data-step]')]
-    const [screen, site, cursor, note, answer, busy, control, log] = ['screen', 'site', 'cursor', 'note', 'answer', 'busy', 'control', 'log'].map((name) => $(`[data-${name}]`)) as HTMLElement[]
+    const [screen, site, cursor, note, answer, proof, busy, control, log] = ['screen', 'site', 'cursor', 'note', 'answer', 'proof', 'busy', 'control', 'log'].map((name) => $(`[data-${name}]`)) as HTMLElement[]
     const code = $<HTMLInputElement>('[data-code]')
     const pay = $<HTMLButtonElement>('[data-pay]')
     const apply = $('[data-apply]')
@@ -85,6 +97,7 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
     // The dev server's log, behind the page.
     const print = (request: string, status: number) => {
       log!.append(`${request} `, el('span', status < 400 ? 'add' : 'del', String(status)), '\n')
+      log!.scrollTop = log!.scrollHeight
     }
     const setTotal = (value: number) => {
       $('[data-total]').textContent = `$${value}.00`
@@ -99,7 +112,7 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
       pay.disabled = false
       setTotal(48)
       log!.innerHTML = quiet
-      for (const part of [...steps, answer!]) {
+      for (const part of [...steps, answer!, proof!]) {
         part.classList.add('later')
         part.classList.remove('shown', 'busy')
       }
@@ -170,6 +183,12 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
       if (stopped()) return
       busy!.hidden = true
       appear(answer!)
+      // Off the button, to the wallpaper beside the page when there's room for its name.
+      const room = site!.offsetLeft
+      if (room > 110) place((room - 104) / screen!.clientWidth, 0.72)
+      else cursor!.classList.add('gone')
+      await wait(500)
+      if (!stopped()) appear(proof!)
     }
     // The visitor takes the mouse: Claude Code's cursor steps aside.
     const takeOver = () => {
@@ -213,18 +232,31 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
     .again:hover { background: var(--w-wash-strong); color: var(--ink); }
 
     .screen { position: relative; flex: 1; min-width: 0; overflow: hidden; }
-    .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .panel { position: relative; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; background: rgb(20 10 16 / 0.62); color: rgb(255 255 255 / 0.88); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
-    .app { position: absolute; border-radius: 9px; overflow: hidden; background: light-dark(#fff, #17171a); box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.2)), 0 22px 46px -14px rgb(30 5 18 / 0.65); }
+    .paper { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .proof { flex: none; margin-top: 11px; }
+    .shot { position: relative; height: 66px; overflow: hidden; }
+    .mini { position: absolute; top: 14px; right: 18%; left: 18%; bottom: -8px; display: flex; gap: 2.5px; padding: 5px 6px; border-radius: 5px; background: light-dark(#fff, #1b1b1f); box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.2)), 0 8px 16px -6px rgb(6 8 40 / 0.6); }
+    .mini i { width: 3.5px; height: 3.5px; border-radius: 50%; background: #ff5f57; }
+    .mini i + i { background: #febc2e; }
+    .mini i + i + i { background: #28c840; }
+    .mini b { position: absolute; inset: 17px 6px auto; display: flex; align-items: center; justify-content: center; gap: 3px; height: 18px; border-radius: 4px; background: color-mix(in srgb, var(--w-add) 18%, transparent); color: var(--w-add); font-size: 9px; font-weight: 600; }
+    .proof figcaption { display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 9px; box-shadow: inset 0 1px 0 var(--w-line); color: var(--muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .panel { position: relative; display: flex; align-items: center; gap: 7px; height: 23px; padding: 0 11px; background: light-dark(rgb(255 255 255 / 0.5), rgb(8 10 34 / 0.45)); backdrop-filter: blur(14px) saturate(1.5); color: light-dark(#1b1e33, rgb(255 255 255 / 0.92)); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .panel strong { font-weight: 650; }
+    .menus { display: flex; gap: 11px; margin-left: 4px; opacity: 0.82; }
+    .app { position: absolute; border-radius: 10px; overflow: hidden; background: light-dark(#fff, #17171a); box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.25), rgb(255 255 255 / 0.2)), 0 26px 50px -14px rgb(6 8 40 / 0.6), 0 6px 14px -6px rgb(6 8 40 / 0.35); }
     .app-bar { display: flex; align-items: center; gap: 5px; height: 27px; padding: 0 10px; background: light-dark(#f1f1f3, #202024); box-shadow: inset 0 -1px 0 var(--w-line); color: var(--muted); font-size: 10.5px; }
-    .app-bar i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--w-line-strong); }
+    .app-bar i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.14); }
+    .app-bar i + i { background: #febc2e; }
+    .app-bar i + i + i { background: #28c840; }
     .app-bar span { margin-left: 7px; }
     .address { display: flex; flex: 1; align-items: center; gap: 5px; height: 18px; padding: 0 8px; border-radius: 6px; background: var(--w-wash-strong); }
-    .log { top: 68px; left: 20px; width: 62%; height: 38%; background: #131316; color: #d6d6da; }
-    .log .code { padding: 8px 11px; color: #d6d6da; font-size: 10px; white-space: pre-wrap; }
+    .log { top: 46px; left: 20px; width: 64%; height: 36%; display: flex; flex-direction: column; background: #131316; color: #d6d6da; }
+    .log .app-bar { flex: none; background: #232327; box-shadow: none; color: #a0a0a8; }
+    .log .code { flex: 1; min-height: 0; overflow: hidden; padding: 8px 11px; color: #d6d6da; font-size: 10px; white-space: pre-wrap; }
     .log .add { color: #72d39c; }
     .log .del { color: #ff8f8f; }
-    .site { right: 24px; bottom: 58px; width: 18.25rem; max-width: calc(100% - 24px); transition: opacity 250ms ease, transform 350ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .site { right: 22px; bottom: 64px; width: 18.25rem; max-width: calc(100% - 24px); transition: opacity 250ms ease, transform 350ms cubic-bezier(0.22, 1, 0.36, 1); }
     .site.closed { opacity: 0; transform: scale(0.94) translateY(10px); pointer-events: none; }
     .site form { padding: 13px 15px 15px; font-variant-numeric: tabular-nums; }
     .title { margin-bottom: 5px; font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }
@@ -241,10 +273,14 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
     .pay { width: 100%; height: 32px; margin-top: 2px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600; text-align: center; }
     .pay:disabled { background: color-mix(in srgb, var(--w-add) 18%, transparent); color: var(--w-add); }
 
-    .dock { position: absolute; bottom: 10px; left: 50%; display: flex; gap: 5px; padding: 5px; border-radius: 12px; background: rgb(20 10 16 / 0.5); backdrop-filter: blur(10px); transform: translateX(-50%); }
-    .dock span { position: relative; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 8px; background: rgb(255 255 255 / 0.14); color: #fff; }
-    .dock .on::after { content: ''; position: absolute; bottom: -4px; width: 3px; height: 3px; border-radius: 50%; background: rgb(255 255 255 / 0.85); }
-    .control { position: absolute; top: 30px; left: 50%; z-index: 3; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 4px 0 12px; border-radius: 14px; background: rgb(20 10 16 / 0.86); color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap; transform: translateX(-50%); animation: s-desk-in 260ms ease; }
+    .dock { position: absolute; bottom: 9px; left: 50%; display: flex; gap: 7px; padding: 6px 7px 8px; border-radius: 15px; background: light-dark(rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.16)); box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), 0 10px 24px -10px rgb(6 8 40 / 0.5); backdrop-filter: blur(16px) saturate(1.5); transform: translateX(-50%); }
+    .dock span { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.45), 0 2px 5px -1px rgb(6 8 40 / 0.4); color: #fff; }
+    .dock .web { background: linear-gradient(#4db5ff, #1467e8); }
+    .dock .shell { background: linear-gradient(#4a4a52, #17171b); }
+    .dock .files { background: linear-gradient(#ffd05c, #f39a1f); }
+    .dock .editor { background: linear-gradient(#a487ff, #6338e0); }
+    .dock .on::after { content: ''; position: absolute; bottom: -5.5px; width: 3px; height: 3px; border-radius: 50%; background: light-dark(rgb(20 24 60 / 0.7), rgb(255 255 255 / 0.85)); }
+    .control { position: absolute; top: 30px; left: 50%; z-index: 3; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 4px 0 12px; border-radius: 14px; background: rgb(14 15 30 / 0.88); color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap; transform: translateX(-50%); animation: s-desk-in 260ms ease; }
     .control button { height: 20px; padding: 0 9px; border-radius: 10px; background: rgb(255 255 255 / 0.18); color: #fff; font-size: 10.5px; font-weight: 550; }
     .control button:hover { background: rgb(255 255 255 / 0.28); }
 
@@ -262,7 +298,7 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
       .fw-steps li { height: 22px; }
       .answer { margin-top: 7px; line-height: 1.45; }
       .again { position: absolute; top: 5px; right: 8px; margin: 0; }
-      .log, .dock { display: none; }
+      .log, .dock, .proof, .menus { display: none; }
       .site { right: 12px; bottom: 12px; left: 12px; width: auto; max-width: 21rem; margin: 0 auto; }
       .site form { padding: 7px 12px 11px; }
       .title { display: none; }
@@ -274,6 +310,8 @@ const claude = agents.find((agent) => agent.name === 'Claude Code')!
       .control { top: 26px; }
     }
   }
+  .s-desk .paper.light, :root[data-theme='light'] .s-desk .paper.dark { display: none; }
+  :root[data-theme='light'] .s-desk .paper.light { display: block; }
   .s-desk [data-cursor]:not([style]) { opacity: 0; }
   @keyframes s-desk-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 </style>
