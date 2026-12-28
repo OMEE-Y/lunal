@@ -47,22 +47,20 @@ walk(tree)
 const environments = [
   { name: 'checkout-app', repo: 'acme/checkout-app', branch: 'main', extras: 'Scripts · 3 variables' },
   { name: 'storefront', repo: 'acme/storefront', branch: 'main', extras: '1 variable' },
-  { name: 'email-service', repo: 'acme/email-service', branch: 'develop', extras: 'Scripts' },
+  { name: 'data-pipeline', repo: 'acme/data-pipeline', branch: 'develop', extras: 'Scripts' },
 ]
-// The sidebar's threads under the environment they run in, the one used last first.
-const groups = [...new Set(threads.map((thread) => thread.env))].map((name) => ({ name, threads: threads.filter((thread) => thread.env === name) }))
 const agentRows = [
   { name: 'Claude Code', description: 'Anthropic’s coding agent. Use an Anthropic API key or a Claude subscription token.', keys: [{ label: 'Claude Max', hint: 'a91f' }] },
   { name: 'Codex', description: 'OpenAI’s coding agent. Use your ChatGPT plan or an OpenAI API key.', keys: [{ label: 'ChatGPT Pro', hint: '7c2e' }] },
-  { name: 'Gemini', description: 'Google’s coding agent. Use your Google account or a Gemini API key.', keys: [] },
-  { name: 'OpenCode', description: 'The open-source coding agent, on OpenCode Go or Zen, your ChatGPT or Copilot plan, or the model provider you pick.', keys: [] },
+  { name: 'Gemini', description: 'Google’s coding agent. Use your Google account or a Gemini API key.', keys: [{ label: 'Google account', hint: '51fe' }] },
+  { name: 'OpenCode', description: 'The open-source coding agent, on OpenCode Go or Zen, your ChatGPT or Copilot plan, or the model provider you pick.', keys: [{ label: 'OpenCode Go', hint: 'c3d0' }] },
   { name: 'Cursor', description: 'Cursor’s agent from the terminal, on your Cursor plan. Use a Cursor API key.', keys: [] },
   { name: 'Copilot', description: 'GitHub’s coding agent, on your Copilot plan. Sign in with GitHub, or use a fine-grained token with the Copilot Requests permission.', keys: [] },
 ]
 const sandboxRows = [
   { name: 'Daytona', description: 'Stateful dev sandboxes with snapshots, auto-stop and resume, and preview links.', keys: [{ label: 'Personal', hint: '3d8b', running: 3 }] },
-  { name: 'Modal', description: 'gVisor-isolated containers from any OCI image, with GPUs and long timeouts.', keys: [] },
-  { name: 'Vercel', description: 'Firecracker microVMs on Vercel, with Node and Python runtimes and persistent sandboxes.', keys: [] },
+  { name: 'Modal', description: 'gVisor-isolated containers from any OCI image, with GPUs and long timeouts.', keys: [{ label: 'Work', hint: 'b07c' }] },
+  { name: 'Vercel', description: 'Firecracker microVMs on Vercel, with Node and Python runtimes and persistent sandboxes.', keys: [{ label: 'Personal', hint: 'e54a' }] },
   { name: 'Blaxel', description: 'microVMs that go to standby when idle, keeping their memory, and resume in milliseconds.', keys: [] },
   { name: 'Sprites', description: 'Fly.io’s persistent Linux machines for agents: a 100 GB disk, asleep and free when idle.', keys: [] },
   { name: 'Upstash', description: 'Durable containers billed by active CPU time that pause when idle and resume weeks later.', keys: [] },
@@ -99,8 +97,29 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
   <template data-icon="close"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('dismiss')} /></template>
   <template data-icon="check"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" set:html={jigg('checkmark')} /></template>
   {agentNames.map((name) => <template data-agent={name}><AgentMark mark={mark(name)} size={14} /></template>)}
+  <template data-thread-row>
+    <li>
+      <button type="button" class="row thread">
+        <span class="lineup"><span class="title" /><span class="when">now</span></span>
+        <span class="lineup runs"><JiggIcon name="layer" class="ico" /><span class="place">checkout-app</span><ProviderMark name="Daytona" size={14} uid="th-new" /><span class="used"><span /></span></span>
+      </button>
+    </li>
+  </template>
   <script type="application/json" data-search set:html={json(searchIndex)} />
   <script type="application/json" data-terminal set:html={json(terminalScript)} />
+
+  <!-- Thread search, over the whole app -->
+  <div class="palette" data-palette hidden>
+    <div class="palette-box" role="dialog" aria-label="Search threads">
+      <div class="palette-field">
+        <JiggIcon name="search" class="ico" />
+        <span class="scope">Threads</span>
+        <input type="text" data-find placeholder="Search threads…" aria-label="Search threads" autocomplete="off" spellcheck="false" />
+      </div>
+      <ul class="threads" data-found></ul>
+      <p class="none" data-none hidden>No results</p>
+    </div>
+  </div>
 
   <!-- The app's own sidebar -->
   <aside class="sidebar">
@@ -120,52 +139,30 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     </nav>
     <div class="threads-head">
       <h3>Threads</h3>
-      <div class="menu-wrap">
-        <button type="button" class="mini" data-menu="filter" aria-haspopup="menu" aria-expanded="false" aria-label="Filter by environment">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M7 12h10M10 18h4" /></svg>
-        </button>
-        <div class="menu" data-menu-list="filter" role="menu" hidden>
-          <p class="menu-label">Show threads from</p>
-          {
-            groups.map((group) => (
-              <button type="button" role="menuitemcheckbox" aria-checked="false" class="menu-item" data-pick-env={group.name}>
-                <JiggIcon name="layer" class="ico" />
-                {group.name}
-              </button>
-            ))
-          }
-          <button type="button" role="menuitem" class="menu-item clear" data-clear-filter hidden><JiggIcon name="dismiss" class="ico" />Clear filter</button>
-        </div>
-      </div>
+      <button type="button" class="mini" data-search-threads aria-label="Search threads"><JiggIcon name="search" class="ico" /></button>
       <button type="button" class="mini" data-nav="new" aria-label="New task"><JiggIcon name="add" class="ico" /></button>
     </div>
     <div class="groups">
-      <div class="filtered" data-filtered hidden>
-        <JiggIcon name="layer" class="ico" />
-        <span class="title" data-filter-names></span>
-        <button type="button" class="mini" data-clear-filter aria-label="Clear filter"><JiggIcon name="dismiss" class="ico" /></button>
-      </div>
-      <ul class="envs" data-envs>
+      <ul class="threads" data-threads>
         {
-          groups.map((group) => (
-            <li class="env" data-env={group.name}>
-              <button type="button" class="row env-head" data-toggle-env aria-expanded="true">
-                <JiggIcon name="layer" class="ico" />
-                <span class="name">{group.name}</span>
-                <JiggIcon name="chevronRight" class="ico chev" />
-              </button>
-              <ul class="threads">
-                {group.threads.map((thread) => (
-                  <li>
-                    <button type="button" class:list={['row', 'thread', { on: thread === threads[0] }]} data-thread={thread.id}>
-                      <span class="title">{thread.title}</span>
-                      <span class="when">{thread.when}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))
+          threads.map((thread, index) => {
+            const used = [...new Set(thread.chats.map((chat) => chat.agent))]
+            return (
+              <li>
+                <button type="button" class:list={['row', 'thread', { on: index === 0 }]} data-thread={thread.id}>
+                  <span class="lineup"><span class="title">{thread.title}</span><span class="when">{thread.when}</span></span>
+                  <span class="lineup runs">
+                    {thread.env ? <JiggIcon name="layer" class="ico" /> : <Fragment set:html={githubMark} />}
+                    <span class="place">{thread.env ?? thread.repo}</span>
+                    <ProviderMark name={thread.sandbox} size={14} uid={`th-${thread.id}`} />
+                    <span class:list={['used', { several: used.length > 1 }]}>
+                      {used.map((name) => <span><AgentMark mark={mark(name)} size={used.length > 1 ? 12 : 14} /></span>)}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )
+          })
         }
       </ul>
     </div>
@@ -567,8 +564,6 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       agent: 'Claude Code',
       effort: 'High',
       access: 'Full access',
-      /** The environments the sidebar is narrowed to; none shows them all. */
-      filter: [] as string[],
     }
     for (const tab of $$('[data-tab]')) if (!state.chatOf[tab.dataset.of!]) state.chatOf[tab.dataset.of!] = tab.dataset.tab!
 
@@ -676,14 +671,11 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     function newThread(text: string) {
       const id = `t${Date.now()}`
       const title = text.length > 42 ? `${text.slice(0, 40).trimEnd()}…` : text
-      const li = document.createElement('li')
-      li.innerHTML = `<button type="button" class="row thread" data-thread="${id}"><span class="title"></span><span class="when">now</span></button>`
+      const li = clone('[data-thread-row]')
+      li.querySelector<HTMLElement>('.thread')!.dataset.thread = id
       li.querySelector('.title')!.textContent = title
-      // Where new tasks start in this preview; the environment used last comes first.
-      const env = $('[data-env="checkout-app"]')
-      env.querySelector('.threads')!.prepend(li)
-      $('[data-envs]').prepend(env)
-      if (state.filter.length && !state.filter.includes('checkout-app')) setFilter([...state.filter, 'checkout-app'])
+      li.querySelector('.used > span')!.append(agentMark(state.agent))
+      $('[data-threads]').prepend(li)
       const chat = addChat(id, title, text)
       state.chatOf[id] = chat
       showThread(id)
@@ -735,18 +727,49 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       for (const list of $$('[data-menu-list]')) list.hidden = true
       for (const button of $$('[data-menu]')) button.setAttribute('aria-expanded', 'false')
     }
-    function setFilter(names: string[]) {
-      state.filter = names
-      for (const env of $$('[data-env]')) env.hidden = names.length > 0 && !names.includes(env.dataset.env!)
-      for (const item of $$('[data-pick-env]')) {
-        item.classList.toggle('on', names.includes(item.dataset.pickEnv!))
-        item.setAttribute('aria-checked', String(names.includes(item.dataset.pickEnv!)))
+    // Thread search: the sidebar's rows, narrowed as you type
+    const palette = $('[data-palette]')
+    const find = $<HTMLInputElement>('[data-find]')
+    const found = () => $$('[data-found] li:not([hidden]) .thread')
+    function narrow() {
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean)
+      for (const li of $$('[data-found] li')) {
+        const text = `${li.querySelector('.title')!.textContent} ${li.querySelector('.place')!.textContent}`.toLowerCase()
+        li.hidden = !words.every((word) => text.includes(word))
+        li.querySelector('.thread')!.classList.remove('on')
       }
-      $('[data-filtered]').hidden = names.length === 0
-      $('[data-filter-names]').textContent = names.join(', ')
-      $('.menu [data-clear-filter]').hidden = names.length === 0
-      $('[data-menu="filter"]').classList.toggle('on', names.length > 0)
+      found()[0]?.classList.add('on')
+      $('[data-none]').hidden = found().length > 0
     }
+    function openSearch() {
+      $('[data-found]').replaceChildren(...$$('[data-threads] li').map((li) => li.cloneNode(true)))
+      find.value = ''
+      narrow()
+      palette.hidden = false
+      find.focus({ preventScroll: true })
+    }
+    function closeSearch() {
+      if (palette.hidden) return
+      palette.hidden = true
+      $('[data-found]').replaceChildren()
+      $('[data-search-threads]').focus({ preventScroll: true })
+    }
+    find.addEventListener('input', narrow)
+    find.addEventListener('keydown', (event) => {
+      const rows = found()
+      const at = rows.findIndex((row) => row.classList.contains('on'))
+      if (event.key === 'Enter') rows[at]?.click()
+      else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows.length) {
+        const next = rows[(at + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]!
+        rows[at]?.classList.remove('on')
+        next.classList.add('on')
+        const list = $('[data-found]')
+        const row = next.parentElement!
+        if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop - 6
+        else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight + 6
+      } else return
+      event.preventDefault()
+    })
 
     function syncMenus() {
       for (const item of $$('[data-pick-agent]')) item.classList.toggle('on', item.dataset.pickAgent === state.agent)
@@ -904,17 +927,15 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
       if (!hit('.menu-wrap')) closeMenus()
 
       const thread = hit('[data-thread]')
-      if (thread) return showThread(thread.dataset.thread!)
-      const envRow = hit('[data-toggle-env]')
-      if (envRow) {
-        const shut = envRow.parentElement!.classList.toggle('shut')
-        return envRow.setAttribute('aria-expanded', String(!shut))
+      if (thread) {
+        const id = thread.dataset.thread!
+        closeSearch()
+        return showThread(id)
       }
-      const pickEnv = hit('[data-pick-env]')?.dataset.pickEnv
-      if (pickEnv) return setFilter(state.filter.includes(pickEnv) ? state.filter.filter((name) => name !== pickEnv) : [...state.filter, pickEnv])
-      if (hit('[data-clear-filter]')) {
-        setFilter([])
-        return closeMenus()
+      if (hit('[data-search-threads]')) return openSearch()
+      if (hit('[data-palette]')) {
+        if (!hit('.palette-box')) closeSearch()
+        return
       }
       const navRow = hit('[data-nav]')
       if (navRow) {
@@ -1011,7 +1032,9 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     })
 
     app.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeMenus()
+      if (event.key !== 'Escape') return
+      closeMenus()
+      closeSearch()
     })
 
     // Open on the end of the answer, like a chat you come back to.
@@ -1236,10 +1259,8 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     background: var(--a-wash-strong);
     color: var(--a-fg);
   }
-  /* Threads, under the environment they run in */
+  /* Threads: the title and age, then where it runs, its sandbox and its agents */
   [data-preview] .threads-head {
-    position: relative;
-    z-index: 6;
     display: flex;
     flex: none;
     align-items: center;
@@ -1274,22 +1295,6 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     background: var(--a-wash);
     color: var(--a-fg);
   }
-  [data-preview] .mini.on,
-  [data-preview] .mini[aria-expanded='true'] {
-    background: var(--a-wash-strong);
-    color: var(--a-fg);
-  }
-  [data-preview] .threads-head .menu {
-    top: calc(100% + 6px);
-    bottom: auto;
-    width: 15rem;
-  }
-  [data-preview] .threads-head .menu-item .ico {
-    color: var(--a-subtle);
-  }
-  [data-preview] .threads-head .clear {
-    margin-top: 4px;
-  }
   [data-preview] .groups {
     flex: 1;
     min-height: 0;
@@ -1298,59 +1303,134 @@ const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
   }
-  [data-preview] .filtered {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 32px;
-    margin-bottom: 6px;
-    padding: 0 4px 0 0.625rem;
-    border-radius: 6px;
-    background: var(--a-wash);
-    color: var(--a-muted);
-    font-size: 12.5px;
-    font-weight: 500;
-  }
-  [data-preview] .filtered > .ico {
-    color: var(--a-subtle);
-  }
-  [data-preview] .env:not(:first-child) {
-    margin-top: 10px;
-  }
-  [data-preview] .env-head {
-    gap: 0.5rem;
-    color: var(--a-fg);
-  }
-  [data-preview] .env-head .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  [data-preview] .env-head .chev {
-    width: 12px;
-    height: 12px;
-    margin-left: -4px;
-    transform: rotate(90deg);
-    transition: transform 200ms var(--ease);
-  }
-  [data-preview] .env.shut .chev {
-    transform: none;
-  }
-  /* Shut, it still shows the thread you're on. */
-  [data-preview] .env.shut .threads > li:not(:has(.on)) {
-    display: none;
-  }
   [data-preview] .threads {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin-top: 2px;
   }
-  /* Titles start where the environment's name does. */
   [data-preview] .thread {
-    gap: 0.5rem;
-    padding-left: 34px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    height: 52px;
+    padding: 6px 0.625rem;
     font-weight: 400;
+  }
+  [data-preview] .thread.on {
+    background: var(--a-wash-strong);
+    color: var(--a-fg);
+  }
+  [data-preview] .thread .lineup {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 18px;
+    line-height: 18px;
+    text-align: left;
+  }
+  [data-preview] .thread .runs {
+    gap: 10px;
+    height: 16px;
+    color: var(--a-subtle);
+    font-size: 12.5px;
+    line-height: 16px;
+  }
+  [data-preview] .runs > svg:first-child {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-right: -4px;
+    color: var(--a-subtle);
+  }
+  [data-preview] .place {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  [data-preview] .used,
+  [data-preview] .used > span {
+    display: flex;
+    flex: none;
+  }
+  /* Several agents: overlapping round tiles, the first on top. */
+  [data-preview] .used.several > span {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--a-surface);
+    box-shadow: 0 0 0 1.5px var(--a-window);
+  }
+  [data-preview] .used.several > span:first-child {
+    z-index: 1;
+  }
+  [data-preview] .used.several > span + span {
+    margin-left: -6px;
+  }
+  [data-preview] .palette {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    padding: 6.5rem 1rem 0;
+    background: rgb(0 0 0 / 0.3);
+  }
+  [data-preview] .palette-box {
+    max-width: 34rem;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--a-surface);
+    box-shadow: var(--a-pop);
+  }
+  [data-preview] .palette-field {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    height: 48px;
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--a-border);
+  }
+  [data-preview] .palette-field .ico {
+    color: var(--a-subtle);
+  }
+  [data-preview] .palette-field input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--a-fg);
+    font-size: 15px;
+  }
+  [data-preview] .palette-field input::placeholder {
+    color: var(--a-subtle);
+  }
+  [data-preview] .scope {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--a-wash-strong);
+    color: var(--a-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  [data-preview] .palette .threads {
+    position: relative;
+    max-height: 21rem;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  [data-preview] .palette .thread {
+    flex: none;
+    border-radius: 8px;
+  }
+  [data-preview] .none {
+    padding: 0.5rem 1rem 1.25rem;
+    color: var(--a-subtle);
+    font-size: 13px;
+    text-align: center;
   }
   [data-preview] .title {
     flex: 1;

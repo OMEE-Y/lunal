@@ -22,8 +22,11 @@ export interface Chat {
 export interface Thread {
   id: string
   title: string
-  /** The environment it runs in: the sidebar lists it there. */
-  env: string
+  /** The environment it runs in, or its repo when it has none. */
+  env?: string
+  repo?: string
+  /** Its sandbox provider, as in lib/providers.ts. */
+  sandbox: string
   /** How long ago it ran. */
   when: string
   chats: Chat[]
@@ -36,6 +39,7 @@ export const threads: Thread[] = [
     id: 'flaky',
     title: 'Fix flaky checkout test',
     env: 'checkout-app',
+    sandbox: 'Daytona',
     when: '12m',
     chats: [
       {
@@ -77,6 +81,7 @@ export const threads: Thread[] = [
     id: 'paginate',
     title: 'Paginate the orders API',
     env: 'checkout-app',
+    sandbox: 'Modal',
     when: '34m',
     chats: [
       {
@@ -100,6 +105,7 @@ export const threads: Thread[] = [
     id: 'ratelimit',
     title: 'Rate limit the login route',
     env: 'checkout-app',
+    sandbox: 'Daytona',
     when: '1h',
     chats: [
       {
@@ -118,6 +124,7 @@ export const threads: Thread[] = [
     id: 'darkmode',
     title: 'Dark mode for settings',
     env: 'storefront',
+    sandbox: 'Vercel',
     when: '2h',
     chats: [
       {
@@ -136,6 +143,7 @@ export const threads: Thread[] = [
     id: 'nplus1',
     title: 'Fix N+1 query in orders',
     env: 'checkout-app',
+    sandbox: 'Daytona',
     when: '5h',
     chats: [
       {
@@ -154,6 +162,7 @@ export const threads: Thread[] = [
     id: 'vite',
     title: 'Upgrade to Vite 7',
     env: 'storefront',
+    sandbox: 'Modal',
     when: '1d',
     chats: [
       {
@@ -172,6 +181,7 @@ export const threads: Thread[] = [
     id: 'webhooks',
     title: 'Retry failed webhooks',
     env: 'checkout-app',
+    sandbox: 'Daytona',
     when: '2d',
     chats: [
       {
@@ -188,7 +198,8 @@ export const threads: Thread[] = [
   {
     id: 'emails',
     title: 'Translate signup emails',
-    env: 'email-service',
+    repo: 'acme/emails',
+    sandbox: 'Vercel',
     when: '3d',
     chats: [
       {
@@ -206,6 +217,7 @@ export const threads: Thread[] = [
     id: 'images',
     title: 'Cache product images',
     env: 'storefront',
+    sandbox: 'Modal',
     when: '4d',
     chats: [
       {
