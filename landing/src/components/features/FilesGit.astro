@@ -251,7 +251,7 @@ const added = files.reduce((sum, file) => sum + file.added, 0)
     .message { display: block; height: 28px; border-radius: 7px; overflow: hidden; background: var(--w-card); box-shadow: inset 0 0 0 1px var(--w-line-strong); }
     .message:focus-within { box-shadow: inset 0 0 0 1px var(--brand); }
     .message input { width: 100%; height: 100%; padding: 0 9px; background: none; color: var(--ink); outline: none; }
-    .commit { display: flex; align-items: center; justify-content: center; gap: 5px; height: 27px; border-radius: 7px; background: var(--brand); color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18); transition: opacity 150ms; }
+    .commit { display: flex; align-items: center; justify-content: center; gap: 4px; width: fit-content; height: 22px; padding: 0 9px 0 7px; border-radius: 6px; background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18); transition: opacity 150ms; }
     .commit:not(:disabled):hover { filter: brightness(1.07); }
     .commit:disabled { opacity: 0.5; }
     .done { display: grid; align-content: center; height: 61px; padding: 0 7px; border-radius: 8px; background: color-mix(in srgb, var(--w-add) 10%, transparent); }
@@ -293,7 +293,7 @@ const added = files.reduce((sum, file) => sum + file.added, 0)
       .scm .fw-body { flex-direction: column; }
       .list { width: auto; box-shadow: inset 0 -1px 0 var(--w-line); }
       .list form { grid-template-columns: minmax(0, 1fr) auto; }
-      .commit { height: 28px; padding: 0 10px; }
+      .commit { align-self: center; height: 24px; }
       .done { height: 28px; grid-template-columns: 1fr auto; align-items: center; }
       .list .group { margin-top: 8px; }
       .graph, .sum { display: none; }
