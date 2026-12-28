@@ -1,5 +1,5 @@
 ---
-// The end of every page: LUNAL in dots, and in front of its feet a table of
+// The end of every page: LUNAL in dots, and in front of it a table of
 // people talking. The dots move with the cursor (scripts/lunal-dots.ts); the
 // SVG is what stands there without JavaScript or with reduced motion.
 import table from '../assets/table.webp'
@@ -10,7 +10,7 @@ const letters = 'M113.062 0V347.778H181.812V434.79H0V0H113.062ZM465.539 0V290.57
 <div class="art" data-lunal aria-hidden="true">
   <div class="word">
     <svg viewBox="0 0 1265.7 443.93" data-lunal-letters>
-      <defs><pattern id="lunal-dots" width="6.6" height="6.6" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="4.6" height="4.6" fill="currentColor" /></pattern></defs>
+      <defs><pattern id="lunal-dots" width="8.73" height="8.73" patternUnits="userSpaceOnUse"><rect x="1.3" y="1.3" width="6.1" height="6.1" fill="currentColor" /></pattern></defs>
       <path d={letters} fill="url(#lunal-dots)" />
     </svg>
     <canvas data-lunal-canvas></canvas>
@@ -23,17 +23,16 @@ const letters = 'M113.062 0V347.778H181.812V434.79H0V0H113.062ZM465.539 0V290.57
 </script>
 
 <style>
+  /* The painting is as wide as the page and cut off below the table's books. The
+     word stands between the two standing men, just behind the others' heads. */
   .art {
     position: relative;
-    max-width: 75rem;
-    margin: 0 auto;
-    padding: 1.5rem 1.5rem 0;
-    /* The dots may leave their letters, but not widen the page. */
+    padding-top: 1.75%;
     overflow-x: clip;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .word { position: relative; color: var(--brand); }
+  .word { position: absolute; top: 0; left: 25%; width: 54%; color: var(--brand); }
   svg { display: block; width: 100%; height: auto; }
   canvas {
     position: absolute;
@@ -41,6 +40,7 @@ const letters = 'M113.062 0V347.778H181.812V434.79H0V0H113.062ZM465.539 0V290.57
     left: -48px;
     width: calc(100% + 96px);
     height: calc(100% + 96px);
+    max-width: none;
     display: none;
     pointer-events: none;
     /* Read by the script: the color of the dots next to the cursor. */
@@ -52,15 +52,18 @@ const letters = 'M113.062 0V347.778H181.812V434.79H0V0H113.062ZM465.539 0V290.57
   img {
     position: relative;
     display: block;
-    width: 62%;
+    width: 100%;
+    max-width: none;
     height: auto;
-    margin: -13.5% auto 0;
+    aspect-ratio: 1600 / 650;
+    object-fit: cover;
+    object-position: top;
     pointer-events: none;
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
-    mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
   }
+  /* On phones it runs past both sides, so the word stays big enough. */
   @media (max-width: 760px) {
-    .art { padding: 0.5rem 1rem 0; }
-    img { width: 96%; margin-top: -16%; }
+    .art { padding-top: 2.6%; }
+    .word { left: 10.75%; width: 81%; }
+    img { width: 150%; margin-left: -25%; }
   }
 </style>

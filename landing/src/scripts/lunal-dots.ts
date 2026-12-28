@@ -4,7 +4,6 @@
  * swell and shrink slowly. With reduced motion the still SVG letters stay.
  */
 const MARGIN = 48 // Room around the letters for the dots pushed out of them.
-const REACH = 92
 const BUCKETS = 5 // Steps of color, from the dots' own to the lit one.
 
 function start(art: HTMLElement) {
@@ -18,6 +17,7 @@ function start(art: HTMLElement) {
   const box = letters.viewBox.baseVal
   let count = 0
   let pitch = 6
+  let reach = 80
   let homeX = new Float32Array(0)
   let homeY = homeX
   let x = homeX // Offsets from home, and their speeds.
@@ -58,7 +58,8 @@ function start(art: HTMLElement) {
     const scale = Math.min(window.devicePixelRatio || 1, 2)
     canvas.width = Math.round((width + MARGIN * 2) * scale)
     canvas.height = Math.round((height + MARGIN * 2) * scale)
-    pitch = Math.max(3.6, width / 192)
+    pitch = Math.max(3.4, width / 145)
+    reach = Math.min(92, Math.max(44, width * 0.1))
     const unit = box.width / width
     const xs: number[] = []
     const ys: number[] = []
@@ -112,11 +113,11 @@ function start(art: HTMLElement) {
         const dx = px - pointer.x
         const dy = py - pointer.y
         const d = Math.hypot(dx, dy)
-        if (d < REACH) {
-          const push = (1 - d / REACH) ** 2 * 5.2 * dt
+        if (d < reach) {
+          const push = (1 - d / reach) ** 2 * 5.2 * dt
           vx[i]! += (dx / (d || 1)) * push
           vy[i]! += (dy / (d || 1)) * push
-          warm = 1 - d / REACH
+          warm = 1 - d / reach
         }
       }
       for (const wave of waves) {
