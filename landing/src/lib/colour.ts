@@ -1,5 +1,7 @@
 // A little syntax coloring for the demo code on the page.
-const KEYWORDS = new Set('import from export default interface type async await function return const let if else new true false null as on'.split(' '))
+const KEYWORDS = new Set(
+  'import from export default interface type async await function return const let if else new true false null as on'.split(' '),
+)
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 

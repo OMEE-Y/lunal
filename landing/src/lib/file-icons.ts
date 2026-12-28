@@ -4,10 +4,12 @@ import iconMap from '../../../web/public/file-icons/map.json'
 const iconSvgs = import.meta.glob<string>('../../../web/public/file-icons/*.svg', { query: '?raw', import: 'default', eager: true })
 type IconKeys = 'fileNames' | 'fileExtensions' | 'folderNames' | 'folderNamesExpanded'
 const findIcon = (key: IconKeys, name: string, light: boolean) =>
-  (light && (iconMap.light as Record<string, Record<string, string>>)[key]?.[name]) || (iconMap as unknown as Record<string, Record<string, string>>)[key][name]
+  (light && (iconMap.light as Record<string, Record<string, string>>)[key]?.[name]) ||
+  (iconMap as unknown as Record<string, Record<string, string>>)[key][name]
 function iconFor(name: string, folder: boolean, open: boolean, light: boolean) {
   const lower = name.toLowerCase()
-  if (folder) return findIcon(open ? 'folderNamesExpanded' : 'folderNames', lower, light) || (open ? iconMap.folderExpanded : iconMap.folder)
+  if (folder)
+    return findIcon(open ? 'folderNamesExpanded' : 'folderNames', lower, light) || (open ? iconMap.folderExpanded : iconMap.folder)
   const byName = findIcon('fileNames', lower, light)
   if (byName) return byName
   const parts = lower.split('.')

@@ -65,7 +65,16 @@ export const releases: Release[] = raw
       }
     }
     flush()
-    return [{ product: match[1] as Product, version: match[2], date: match[3], title: title || firstItem || summary[0]?.replace(/<[^>]+>/g, '') || match[2], summary, items }]
+    return [
+      {
+        product: match[1] as Product,
+        version: match[2],
+        date: match[3],
+        title: title || firstItem || summary[0]?.replace(/<[^>]+>/g, '') || match[2],
+        summary,
+        items,
+      },
+    ]
   })
 
 export const latest = (product: Product) => releases.find((release) => release.product === product)
