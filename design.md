@@ -253,7 +253,7 @@ What the app actually does. Where these differ from the general notes below, **t
 **The landing page (`landing/`)**
 - Follows the Figma file "Lunal website". The dark page is `#151515`; panels on it (feature stages, the closing card) are `#191216`. Light mode has the same pictures on its own page color.
 - **Pictures:** a painted ceiling in gray at 11–12% behind the nav, hero, agents, feature stages and closing card; raspberry sky and clouds (`CloudBand.astro`) rising over the app preview and hanging behind the closing card and footer; LUNAL in printed dots behind a painted table at the very end (`FooterArt.astro`).
-- **The Self-host card** is one borderless 340px card, centered: 28px corners, 5% ink fill, the closing card's painting printed in pink (multiplied on `#ff7fa6`) in a picture inset 10px at its top, then name, a line, the price (34px), a normal 40px button and the list (14px). The student row sits under it, outlined.
+- **The Self-host card** is one borderless 340px card, centered: 28px corners, 5% ink fill, the closing card's painting in light brand pink (darks lifted to the brand color) in a picture inset 10px at its top, then name, a line, the price (34px), a normal 40px button and the list (14px). The student row sits under it, outlined.
 - "Coming to" is a small muted row, centered under the hero's buttons and in the closing card.
 - Section titles are weight 580 and feature titles 540; the hero and closing card are 600. Section and feature titles stay on one line (long section titles may wrap on phones), so keep feature titles under about 27 characters. The animated dots are only on feature stages. Stages have no border and melt into the page at the bottom.
 
