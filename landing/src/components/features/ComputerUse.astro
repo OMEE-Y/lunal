@@ -2,6 +2,7 @@
 // Feature 5: the sandbox's desktop, live. Claude Code's cursor tests the
 // checkout while its steps are listed beside it and the dev server logs behind.
 // Using the page yourself takes control; giving it back runs the test again.
+import Sources from '../Sources.astro'
 import Window from './Window.astro'
 import Glyph from './Glyph.astro'
 import Step from './Step.astro'
@@ -37,7 +38,7 @@ const wallpapers = [
       <p class="answer" data-answer>It works: <strong>SAVE10</strong> takes $10 off, and the payment goes through.</p>
       <figure class="fw-card proof" data-proof>
         <div class="shot" aria-hidden="true">
-          {wallpapers.map((paper) => <img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" />)}
+          {wallpapers.map((paper) => <picture class="contents"><Sources name={`desk-${paper.theme}` as const} /><img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" /></picture>)}
           <span class="mini"><i></i><i></i><i></i><b><Glyph name="check" size={9} />Paid $38.00</b></span>
         </div>
         <figcaption><Glyph name="desktop" size={11} />Screenshot<span class="grow"></span><span class="faint">14:02</span></figcaption>
@@ -46,7 +47,7 @@ const wallpapers = [
     </div>
 
     <div class="screen" data-screen>
-      {wallpapers.map((paper) => <img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" />)}
+      {wallpapers.map((paper) => <picture class="contents"><Sources name={`desk-${paper.theme}` as const} /><img class={`paper ${paper.theme}`} src={paper.src} width={paper.width} height={paper.height} alt="" loading="lazy" decoding="async" /></picture>)}
       <p class="panel" aria-hidden="true"><Glyph name="grid" size={11} /><strong>Browser</strong><span class="menus"><span>File</span><span>Edit</span><span>View</span><span>Window</span></span><span class="grow"></span><Glyph name="search" size={11} /><span>Tue 14:02</span></p>
 
       <div class="app log" aria-hidden="true">

@@ -2,6 +2,7 @@
 // The page shell: <head>, fonts, global styles, nav and footer. Pages render
 // their sections into the slot.
 import '@fontsource-variable/inter'
+import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
 import '../styles/global.css'
 import Footer from '../components/Footer.astro'
 import CloudBand from '../components/CloudBand.astro'
@@ -92,6 +93,7 @@ const structuredData = {
     <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:image:alt" content={ogAlt} />
     <title>{title}</title>
+    <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
     {Astro.url.pathname === '/' && <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />}
     <!-- Lets Reveal hide [data-reveal] elements until they enter. Without JS nothing is hidden. -->
     <script is:inline>document.documentElement.classList.add('motion')</script>

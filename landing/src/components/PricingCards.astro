@@ -2,6 +2,7 @@
 // The Self-host plan card (its price read live from the API, as the app's
 // plan dialog shows it). Used on the home page's pricing section and on the
 // pricing page.
+import Sources from './Sources.astro'
 import Button from './Button.astro'
 import JiggIcon from './JiggIcon.astro'
 import ceiling from '../assets/ceiling-pink.webp'
@@ -17,7 +18,7 @@ const money = (cents: number) =>
   <!-- The Self-host plan, as the app's plan dialog shows it. Its price is read live from the API. -->
   <article class="plan">
     <div class="picture" aria-hidden="true">
-      <img src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" />
+      <picture class="contents"><Sources name="ceiling-pink" /><img src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" loading="lazy" decoding="async" /></picture>
     </div>
     <div class="px-3.5 pt-6 pb-4">
       <div class="flex items-center justify-between gap-2">

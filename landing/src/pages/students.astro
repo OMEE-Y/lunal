@@ -1,6 +1,7 @@
 ---
 // Lunal for students: the Self-host plan free for a year. The app checks who's
 // a student (Settings → Plan), so the button goes there, through sign-in.
+import Sources from '../components/Sources.astro'
 import Base from '../layouts/Base.astro'
 import Button from '../components/Button.astro'
 import JiggIcon from '../components/JiggIcon.astro'
@@ -54,7 +55,7 @@ const faq = [
 <Base title="Lunal for students: free for a year · Lunal" description="Students get Lunal's Self-host plan free for a year. Verify with your school email or a student ID, and renew while you're still studying.">
   <!-- The home page's painted ceiling, behind the nav and the hero. -->
   <div class="relative isolate">
-  <img class="ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" aria-hidden="true" fetchpriority="low" />
+  <picture class="contents"><Sources name="ceiling" /><img class="ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" aria-hidden="true" fetchpriority="low" /></picture>
   <section class="relative px-6 pt-24 pb-8 max-mobile:px-4 max-mobile:pt-14" data-reveal-group="load">
     <div class="mx-auto flex max-w-[72rem] flex-col items-center text-center">
       <h1 class="text-[clamp(1.5rem,7.4vw,2.75rem)] whitespace-nowrap leading-[1.1] font-semibold tracking-[-0.03em] text-balance" data-reveal style="--rise: 16px; --blur: 6px; --dur: 900ms">
@@ -87,7 +88,7 @@ const faq = [
 
       <div class="card mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] p-2.5 max-tablet:grid-cols-1">
         <div class="picture" aria-hidden="true">
-          <img src={ceilingPink.src} width={ceilingPink.width} height={ceilingPink.height} alt="" loading="lazy" decoding="async" />
+          <picture class="contents"><Sources name="ceiling-pink" /><img src={ceilingPink.src} width={ceilingPink.width} height={ceilingPink.height} alt="" loading="lazy" decoding="async" /></picture>
         </div>
         <div class="px-8 py-7 max-tablet:px-3.5 max-tablet:pt-6 max-tablet:pb-4">
           <h2 class="text-[17px] leading-6 font-semibold tracking-[-0.01em]">What you get</h2>

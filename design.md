@@ -267,6 +267,7 @@ What the app actually does. Where these differ from the general notes below, **t
 - While you're on another tab, the page's tab title reads "Lunal is waiting"; its own title is back when you return (the web app does the same, `web/src/main.tsx`).
 - **The students page** (`/students`) opens like the home page: centered title ("Lunal is free for students", one line), line and button (react-icons' FiArrowRight, moving 4px on hover) over the gray ceiling. Below, 960px wide, three step cards (white in light, 9% ink in dark, no border, 28px corners, a 24px pink icon in a 44px tinted tile, the number in gray at the right), then one wide card with the pink ceiling picture inset at its left and what you get in two columns. One column at 900px and below.
 - **The landing navbar** links to Agents, Features, Pricing, Students, Changelog and FAQ (`nav` in `data/site.ts`; no FAQ from 761 to 900px, for room); on phones they're in the menu, each with an icon.
+- **Picture files** on the landing page are AVIF with a smaller copy for phones and WebP as the fallback (`Sources.astro` inside a `<picture class="contents">`; `scripts/images.py` makes them). Pictures below the first screen load lazily.
 - "Coming to" is a small muted row, centered under the hero's buttons and in the closing card.
 - Section and feature titles are weight 580; the hero and closing card are 600. Section and feature titles stay on one line (long section titles may wrap on phones), so keep feature titles under about 27 characters.
 

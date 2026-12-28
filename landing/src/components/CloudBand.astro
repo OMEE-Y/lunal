@@ -3,6 +3,7 @@
 // section's bottom edge over the app preview; at the end of the page it hangs
 // upside down from the top, behind the closing card and the footer. Purely
 // decorative. The caller's box must be positioned.
+import Sources from './Sources.astro'
 import clouds from '../assets/clouds.webp'
 
 interface Props {
@@ -14,7 +15,7 @@ const { side } = Astro.props
 <div class:list={['band', side]} aria-hidden="true">
   <div class="sky"></div>
   {side === 'top' && <div class="sky short"></div>}
-  <img class="clouds" src={clouds.src} width={clouds.width} height={clouds.height} alt="" loading={side === 'top' ? 'lazy' : undefined} decoding="async" />
+  <picture class="contents"><Sources name="clouds" /><img class="clouds" src={clouds.src} width={clouds.width} height={clouds.height} alt="" loading={side === 'top' ? 'lazy' : undefined} fetchpriority="low" decoding="async" /></picture>
 </div>
 
 <style>
