@@ -322,7 +322,7 @@ Corners are kept a little tight. These are the ones the app uses (`web/src/index
 | `radius-xl` | 12px | Cards |
 | `radius-2xl` / `3xl` | 16px / 18px | Trays around cards, dialogs, popovers, the task box |
 | sidebar row | 6px | Sidebar nav, task and account rows, the sidebar's search field. Tighter than buttons on purpose: rows read as a list, not as buttons |
-| pill | 999px | Badges, switches, progress bars |
+| pill | 999px | Badges, switches, progress bars, and every button on the landing page (`landing/`), whose hero is centered |
 
 Corners of 4px and under (tiny marks, progress ends) and fully round ones keep their size.
 
