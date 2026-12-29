@@ -1,53 +1,72 @@
-import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Animated, { FadeIn } from 'react-native-reanimated'
 import { GitHubIcon, GoogleIcon, PlaceIcon } from '@/components/BrandIcons'
 import Button from '@/components/Button'
 import { Row, Section, Tile } from '@/components/Card'
 import Icon from '@/components/Icon'
-import IconButton from '@/components/IconButton'
 import Loader from '@/components/Loader'
 import { LogoTile } from '@/components/Logo'
+import { EnvironmentMark, GithubLink, Marks, Notice, Sticker } from '@/components/onboarding/Art'
+import Frame, { SETUP_PAGES, type SetupPage, Titles } from '@/components/onboarding/Frame'
+import { PlanBuy, PlanMore, PlanPerks, PlanPrice, usePlan } from '@/components/Plan'
 import { Text } from '@/components/Text'
 import { useEnvironments } from '@/hooks/useEnvironments'
 import { useGithubStatus } from '@/hooks/useGithub'
 import { useGithubConnect } from '@/hooks/useGithubConnect'
 import { type MeUser, useGetMe, useSaveOnboarding } from '@/hooks/useMe'
-import { dismissOnboarding, ONBOARDING_STEPS as STEPS, type OnboardingStep, useOnboardingSteps } from '@/hooks/useOnboarding'
+import { dismissOnboarding, useOnboardingSteps } from '@/hooks/useOnboarding'
 import { type CredentialKind, useAgentCatalog, useCredentials, useProviderCatalog } from '@/hooks/useProviders'
+import { usePurchases } from '@/hooks/usePurchases'
 import { apiErrorMessage } from '@/lib/api'
 import { haptics, notify } from '@/lib/feedback'
+import { GOALS, goalById, savedGoals } from '@/lib/goals'
+import { canAskForPush, registerForPush } from '@/lib/push'
 import { useColors } from '@/lib/theme'
 
 const REPO = 'lunal-cloud/lunal'
 
-const COPY: Record<OnboardingStep, { title: string; line: string }> = {
+const COPY: Record<Exclude<SetupPage, 'plan'>, { title: string; line: string }> = {
   heard: { title: 'Where did you hear about Lunal?', line: 'It helps us know what’s working.' },
   github: { title: 'Connect GitHub', line: 'Agents clone your repos and open pull requests. You choose which repos.' },
   agent: { title: 'Add a coding agent', line: 'Your own subscription or API key: Claude Code, Codex and more.' },
   sandbox: { title: 'Choose a sandbox provider', line: 'The machines your agents run in. They bill to your own account.' },
   environment: { title: 'Add an environment', line: 'The repos a task starts from, with their setup script and variables.' },
-  star: { title: 'One last thing', line: 'If Lunal looks useful, a star on GitHub helps more people find it.' },
+  notify: { title: 'Know when it’s done', line: 'Lunal tells you when an agent finishes, and in which thread.' },
+  star: { title: 'Give Lunal a star', line: 'If it looks useful, a star on GitHub helps more people find it.' },
 }
 
-/** A new account's first steps, one at a time. It opens on the first that isn't done, and can be closed. */
+/** What a task can't start without. Each can wait, and New task opens the first that's still missing. */
+const NEEDED: SetupPage[] = ['github', 'agent', 'sandbox', 'environment']
+
+/** After signing in: a new account's first steps, then the plan. It opens on the first step that isn't done. */
 export default function Onboarding() {
   const { data: me } = useGetMe()
   return me ? <Steps me={me} /> : <Loader />
 }
 
 function Steps({ me }: { me: MeUser }) {
-  const c = useColors()
-  const insets = useSafeAreaInsets()
   const steps = useOnboardingSteps(me)
   const save = useSaveOnboarding()
-  const [step, setStep] = useState<OnboardingStep | null>(null)
+  const { canBuy } = usePurchases()
+  const [step, setStep] = useState<SetupPage | null>(null)
+  // Been through it before, and only here for what's missing since.
+  const [again] = useState(!!me.onboardedAt)
+  const [canAsk, setCanAsk] = useState(false)
+  const [asking, setAsking] = useState(false)
+  useEffect(() => {
+    void canAskForPush().then(setCanAsk)
+  }, [])
+
   const current = step ?? (steps.loading ? null : steps.next)
-  const index = current ? STEPS.indexOf(current) : 0
+  const pages = SETUP_PAGES.filter((id) => {
+    if (id === current) return true
+    if (again) return NEEDED.includes(id)
+    return id === 'notify' ? canAsk : id === 'plan' ? canBuy : true
+  })
+  const index = current ? pages.indexOf(current) : 0
   const saved = me.heardFrom ?? ''
   const [heard, setHeard] = useState(!saved || PLACES.some((place) => place.name === saved) ? saved : 'Other')
 
@@ -55,75 +74,126 @@ function Steps({ me }: { me: MeUser }) {
     dismissOnboarding(me.id)
     router.back()
   }
+  const go = () => {
+    const next = pages[index + 1]
+    if (next) setStep(next)
+    else router.back()
+  }
   const next = async () => {
-    if (!current) return
     try {
       if (current === 'heard' && heard !== me.heardFrom) await save.mutateAsync({ heardFrom: heard })
-      if (current === 'star') {
-        await save.mutateAsync({ complete: true })
-        haptics.success()
-        return router.back()
+      if (current === 'notify') {
+        setAsking(true)
+        await registerForPush(true)
+        setAsking(false)
       }
-      setStep(STEPS[index + 1]!)
+      if (current === 'star') {
+        // The server only calls it finished with these connected; what was left for later stays for later.
+        if (steps.done.github && steps.done.agent && steps.done.sandbox) await save.mutateAsync({ complete: true })
+        else dismissOnboarding(me.id)
+        haptics.success()
+      }
+      go()
     } catch (error) {
       haptics.error()
       notify("Couldn't save that", apiErrorMessage(error))
     }
   }
-  const ready = current === 'heard' ? !!heard : current ? steps.done[current] || current === 'star' : false
 
-  return (
-    <View style={[styles.screen, { backgroundColor: c.background, paddingBottom: Math.max(insets.bottom, 16) }]}>
-      <View style={styles.top}>
-        <View accessible accessibilityLabel={`Step ${index + 1} of ${STEPS.length}`} style={styles.dots}>
-          {STEPS.map((id, i) => (
-            <Animated.View
-              key={id}
-              layout={LinearTransition.duration(220)}
-              style={[
-                styles.dot,
-                { width: i === index ? 18 : 6, backgroundColor: i === index ? c.foreground : i < index ? c.fgSubtle : c.washStrong },
-              ]}
-            />
-          ))}
-        </View>
-        <IconButton label="Close" ios="xmark" md="close" size={17} onPress={close} />
-      </View>
-      {!current ? (
+  const back = index > 0 ? () => setStep(pages[index - 1]!) : undefined
+  if (!current) {
+    return (
+      <Frame page="heard" onClose={close} actions={null}>
         <Loader />
-      ) : (
-        <Animated.View key={current} entering={FadeIn.duration(200)} style={styles.fill}>
-          <ScrollView contentContainerStyle={styles.body}>
-            <View style={styles.titles}>
-              <Text accessibilityRole="header" style={[styles.title, { color: c.foreground }]}>
-                {COPY[current].title}
-              </Text>
-              <Text style={[styles.line, { color: c.fgMuted }]}>{COPY[current].line}</Text>
-            </View>
-            {current === 'heard' && <Heard value={heard} onChange={setHeard} />}
-            {current === 'github' && <Github />}
-            {current === 'agent' && <Connect kind="AGENT" />}
-            {current === 'sandbox' && <Connect kind="SANDBOX" />}
-            {current === 'environment' && <Environments />}
-            {current === 'star' && <Star />}
-          </ScrollView>
-        </Animated.View>
-      )}
-      <View style={styles.actions}>
-        {index > 0 && (
-          <View style={styles.back}>
-            <Button label="Back" variant="secondary" onPress={() => setStep(STEPS[index - 1]!)} />
-          </View>
-        )}
-        <View style={styles.fill}>
+      </Frame>
+    )
+  }
+  if (current === 'plan') return <PlanStep onBack={back} onDone={() => router.back()} />
+
+  const needed = NEEDED.includes(current)
+  const ready = current === 'heard' ? !!heard : current === 'notify' || current === 'star' || steps.done[current]
+  return (
+    <Frame
+      page={current}
+      onBack={back}
+      onClose={close}
+      actions={
+        <>
           <Button
-            label={current === 'star' ? 'Start using Lunal' : 'Continue'}
+            label={
+              current === 'notify' ? 'Turn on notifications' : index < pages.length - 1 ? 'Continue' : again ? 'Done' : 'Start using Lunal'
+            }
             disabled={!ready}
-            loading={save.isPending}
+            loading={save.isPending || asking}
             onPress={() => void next()}
           />
-        </View>
-      </View>
+          {needed && !ready && <Button label="Do this later" variant="ghost" onPress={go} />}
+          {current === 'notify' && <Button label="Not now" variant="ghost" disabled={asking} onPress={go} />}
+        </>
+      }
+    >
+      <Animated.View key={current} entering={FadeIn.duration(200)} style={styles.fill}>
+        <ScrollView contentContainerStyle={styles.body}>
+          <View style={styles.head}>
+            {current === 'github' && <GithubLink done={steps.done.github} />}
+            {current === 'agent' && <Marks ids={['codex', 'claude-code', 'opencode']} />}
+            {current === 'sandbox' && <Marks ids={['vercel', 'modal', 'sprites']} />}
+            {current === 'environment' && <EnvironmentMark />}
+            <Titles {...COPY[current]} />
+          </View>
+          {current === 'heard' && <Heard value={heard} onChange={setHeard} />}
+          {current === 'github' && <Github />}
+          {current === 'agent' && <Connect kind="AGENT" />}
+          {current === 'sandbox' && <Connect kind="SANDBOX" />}
+          {current === 'environment' && <Environments />}
+          {current === 'notify' && <Notices />}
+          {current === 'star' && <Star />}
+        </ScrollView>
+      </Animated.View>
+    </Frame>
+  )
+}
+
+/** Last: the plan, led by what they said they want done. */
+function PlanStep({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
+  const plan = usePlan(onDone)
+  return (
+    <Frame
+      page="plan"
+      onBack={onBack}
+      actions={
+        <>
+          <PlanBuy {...plan} />
+          <Button label="Not now" variant="ghost" disabled={!!plan.busy} onPress={onDone} />
+        </>
+      }
+    >
+      <Animated.View entering={FadeIn.duration(200)} style={styles.fill}>
+        <ScrollView contentContainerStyle={styles.body}>
+          <View style={styles.head}>
+            <Sticker width={76} />
+            <Titles title={goalById(savedGoals()[0])?.plan ?? 'Run your agents from anywhere'} />
+          </View>
+          <PlanPrice price={plan.price} centered />
+          <View style={styles.perks}>
+            <PlanPerks />
+          </View>
+          <View style={styles.others}>
+            <PlanMore {...plan} compact />
+          </View>
+        </ScrollView>
+      </Animated.View>
+    </Frame>
+  )
+}
+
+/** What a notification looks like, with the task they'd hand off. */
+function Notices() {
+  const goal = goalById(savedGoals()[0]) ?? GOALS[0]
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.places}>
+      <Notice title="Claude Code finished" line={goal.thread} when="now" />
+      <Notice title="Codex finished" line={(GOALS.find((item) => item.id !== goal.id) ?? goal).thread} when="4m ago" />
     </View>
   )
 }
@@ -149,6 +219,7 @@ function Heard({ value, onChange }: { value: string; onChange: (value: string) =
           <Pressable
             key={name}
             accessibilityRole="radio"
+            accessibilityLabel={name}
             accessibilityState={{ checked: on }}
             onPress={() => {
               if (!on) haptics.select()
@@ -243,23 +314,37 @@ function Connect({ kind }: { kind: CredentialKind }) {
   const credentials = useCredentials()
   const catalog = (kind === 'AGENT' ? agents.data : providers.data) ?? []
   const connected = new Set(credentials.data?.flatMap((key) => (key.kind === kind && key.status === 'VALID' ? [key.provider] : [])))
+  const [all, setAll] = useState(false)
   const rank = (id: string) => (connected.has(id) ? -1 : FEATURED[kind].includes(id) ? FEATURED[kind].indexOf(id) : 99)
+  const sorted = [...catalog].sort((a, b) => rank(a.id) - rank(b.id))
+  const first = sorted.filter((item) => rank(item.id) < 99)
+  const shown = all || !first.length ? sorted : first
   return (
     <Section>
-      {[...catalog]
-        .sort((a, b) => rank(a.id) - rank(b.id))
-        .map((item, i) => (
-          <Row
-            key={item.id}
-            first={i === 0}
-            title={item.name}
-            line={item.description}
-            tile={<LogoTile id={item.id} name={item.name} />}
-            right={connected.has(item.id) ? <Icon ios="checkmark.circle.fill" md="check_circle" size={18} color={c.success} /> : undefined}
-            chevron={!connected.has(item.id)}
-            onPress={() => router.push({ pathname: '/connect', params: { kind, provider: item.id } })}
-          />
-        ))}
+      {shown.map((item, i) => (
+        <Row
+          key={item.id}
+          first={i === 0}
+          title={item.name}
+          line={item.description}
+          tile={<LogoTile id={item.id} name={item.name} />}
+          right={connected.has(item.id) ? <Icon ios="checkmark.circle.fill" md="check_circle" size={18} color={c.success} /> : undefined}
+          chevron={!connected.has(item.id)}
+          onPress={() => router.push({ pathname: '/connect', params: { kind, provider: item.id } })}
+        />
+      ))}
+      {shown.length < sorted.length && (
+        <Row
+          title={`Show all ${sorted.length}`}
+          tile={
+            <View style={styles.more}>
+              <Icon ios="ellipsis" md="more_horiz" size={17} color={c.fgMuted} />
+            </View>
+          }
+          chevron={false}
+          onPress={() => setAll(true)}
+        />
+      )}
     </Section>
   )
 }
@@ -302,7 +387,7 @@ function Star() {
   const [starred, setStarred] = useState(false)
   return (
     <View style={styles.star}>
-      <Image source={require('@/assets/images/logo.webp')} style={styles.logo} />
+      <Sticker width={104} />
       <Text style={[styles.repo, { color: c.foreground }]}>{REPO}</Text>
       <Text style={[styles.line, { color: c.fgMuted }]}>Run your coding agents in the cloud.</Text>
       <View style={styles.starButton}>
@@ -321,17 +406,14 @@ function Star() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingTop: 14 },
   fill: { flex: 1 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 20, paddingRight: 12, height: 44 },
-  dots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot: { height: 6, borderRadius: 3 },
-  body: { padding: 20, gap: 22 },
-  titles: { gap: 6 },
-  title: { fontSize: 24, fontWeight: '600', letterSpacing: -0.5 },
+  body: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 16, paddingBottom: 20, gap: 24 },
+  head: { alignItems: 'center', gap: 14 },
+  // As wide as the logos' tiles above it.
+  more: { width: 36, alignItems: 'center' },
+  others: { gap: 8 },
+  perks: { alignSelf: 'center' },
   line: { fontSize: 15, lineHeight: 21 },
-  actions: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 10 },
-  back: { width: 96 },
   places: { gap: 8 },
   place: {
     height: 48,
@@ -345,7 +427,6 @@ const styles = StyleSheet.create({
   placeName: { flex: 1, fontSize: 15 },
   notice: { fontSize: 14, lineHeight: 20, borderRadius: 10, overflow: 'hidden', padding: 12 },
   star: { alignItems: 'center', gap: 4, paddingTop: 24 },
-  logo: { width: 80, height: 80, borderRadius: 18, marginBottom: 12 },
-  repo: { fontSize: 16, fontWeight: '500' },
+  repo: { fontSize: 16, fontWeight: '500', marginTop: 12 },
   starButton: { marginTop: 18, minWidth: 220 },
 })

@@ -11,6 +11,17 @@ export const PUSH = Platform.OS !== 'web' && Constants.executionEnvironment !== 
 /** The server knows this phone, for whoever is signed in. */
 let registered = false
 
+/** Nobody has said yes or no to notifications on this phone yet, so asking still can. */
+export const canAskForPush = async () => {
+  if (!PUSH) return false
+  try {
+    const push = await import('expo-notifications')
+    return (await push.getPermissionsAsync()).status === push.PermissionStatus.UNDETERMINED
+  } catch {
+    return false
+  }
+}
+
 /**
  * Has the server tell this phone when an agent finishes, if notifications are
  * allowed. `ask` shows the system's question, which it does only once ever.

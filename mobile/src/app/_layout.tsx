@@ -159,7 +159,7 @@ function Screens() {
         <Stack.Screen name="text" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="plan" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="feedback" options={{ ...sheet, title: '' }} />
-        <Stack.Screen name="onboarding" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="onboarding" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="image" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="usage" options={bottomSheet} />
         <Stack.Screen name="picker" options={bottomSheet} />
