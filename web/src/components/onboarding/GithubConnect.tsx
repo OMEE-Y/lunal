@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { FaGithub } from 'react-icons/fa'
 import { Notice } from '@/components/ui/Card'
-import Spinner from '@/components/ui/Spinner'
+import Choice from '@/components/onboarding/Choice'
+import { IconButton } from '@/components/ui/Button'
+import Menu, { MenuItem } from '@/components/ui/Menu'
 import { buttonClass } from '@/components/ui/classes'
 import { cx } from '@/components/ui/cx'
 import LunalLogo from '@/components/shared/LunalLogo'
-import { IconCheck, IconError, IconFolder, IconLock } from '@/icons'
+import { IconCheck, IconError, IconFolder, IconLock, IconMore, IconUnlink } from '@/icons'
+import { useAskDisconnectGithub } from '@/hooks/useAskDisconnectGithub'
 import type { GithubStatus } from '@/hooks/useGithub'
 import { githubConnected } from '@/lib/onboarding'
 import { setGithubReturnTo } from '@/lib/githubReturn'
@@ -69,71 +72,12 @@ export default function GithubConnect({
   )
 }
 
-/**
- * One of the two ways to start. All of it is the button; the one drawn in it
- * says what it does. On a phone the tiles stack, each with its mark beside its text.
- */
-function Choice({
-  href,
-  onClick,
-  mark,
-  title,
-  line,
-  action,
-  chosen = false,
-  busy = false,
-}: {
-  /** Leaves for GitHub; without it, it's a button. */
-  href?: string
-  onClick: () => void
-  mark: React.ReactNode
-  title: string
-  line: string
-  action: string
-  /** Picked before: a check in its corner. */
-  chosen?: boolean
-  busy?: boolean
-}) {
-  const className =
-    'relative flex flex-col rounded-xl bg-surface p-4 text-left shadow-hairline transition-colors duration-150 hover:bg-surface-hover'
-  const inside = (
-    <>
-      <span className="flex flex-1 gap-3 sm:flex-col">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-wash [&>svg]:size-5" aria-hidden>
-          {mark}
-        </span>
-        <span className="min-w-0">
-          <span className="block text-[13.5px] leading-5 font-medium">{title}</span>
-          <span className="block text-[12.5px] leading-[18px] text-fg-muted">{line}</span>
-        </span>
-      </span>
-      <span className={buttonClass({ size: 'sm', className: 'mt-3.5 w-full' })} aria-busy={busy || undefined}>
-        {busy && <Spinner />}
-        {action}
-      </span>
-      {chosen && (
-        <span className="absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-success-soft text-success" title="Picked">
-          <IconCheck className="size-3" />
-        </span>
-      )}
-    </>
-  )
-  return href ? (
-    <a href={href} onClick={onClick} className={className}>
-      {inside}
-    </a>
-  ) : (
-    <button type="button" onClick={onClick} disabled={busy} className={className}>
-      {inside}
-    </button>
-  )
-}
-
 type ConnectedStatus = Extract<GithubStatus, { connected: true }>
 
-/** Whose account it is and where its repos are from, with a way to change them. */
+/** Whose account it is and where its repos are from, with ways to change them and to disconnect. */
 function Connected({ status, onLeave }: { status: ConnectedStatus; onLeave: () => void }) {
   const { account, installations } = status
+  const disconnect = useAskDisconnectGithub()
   // One account: straight to its repo settings on GitHub. More: GitHub's account picker.
   const changeUrl = installations.length === 1 ? installations[0]!.settingsUrl : status.installUrl
   // Just their own account's: its name is right above.
@@ -160,6 +104,18 @@ function Connected({ status, onLeave }: { status: ConnectedStatus; onLeave: () =
         <a href={changeUrl} onClick={onLeave} className={buttonClass({ size: 'sm', className: 'shrink-0' })}>
           Change repos
         </a>
+        <Menu
+          className="-mr-2 -ml-1.5 shrink-0"
+          trigger={(props) => (
+            <IconButton {...props} label="GitHub options" loading={disconnect.pending}>
+              <IconMore />
+            </IconButton>
+          )}
+        >
+          <MenuItem icon={<IconUnlink />} danger onSelect={() => void disconnect.ask()}>
+            Disconnect
+          </MenuItem>
+        </Menu>
       </div>
       <p className="flex items-center gap-2 px-1 text-[12.5px] text-fg-subtle">
         <IconLock className="size-3.5 shrink-0" />
