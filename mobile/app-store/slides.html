@@ -33,7 +33,7 @@ const crop=(img,y0,h,w,top)=>`<div class="card" style="left:${(1320-w)/2}px;top:
 const tile=(id,x,y,s,r=0)=>`<div class="tile" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;transform:rotate(${r}deg)">${mark(id,s*.56)}</div>`
 let M
 const slides=[
- {h:'',p:'',b:()=>`<div class="abs" style="left:0;right:0;top:170px;text-align:center;font-weight:700;font-size:70px;letter-spacing:-.03em;color:#ff9ab8">Lunal</div><h1 style="top:300px;font-size:164px;line-height:1.02">Run your<br>coding agents<br>in the cloud</h1><h2 style="top:850px;font-size:60px">Start a task from your phone.</h2><div class="abs" style="left:50%;top:1500px;width:1500px;height:1500px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgb(253 116 156/.55),transparent)"></div><img class="abs" src="marble.webp" style="left:50%;transform:translateX(-50%);width:1240px;bottom:70px;filter:drop-shadow(0 40px 90px rgb(0 0 0/.5))">`},
+ {clean:1,h:'',p:'',b:()=>`<h1 style="top:320px;font-size:250px;line-height:1;letter-spacing:-.045em">Lunal</h1><h2 style="top:636px;font-size:74px;color:rgb(255 255 255/.8)">Coding agents in the cloud</h2><img class="abs" src="marble.webp" style="left:50%;transform:translateX(-47.5%);width:1040px;bottom:140px">`},
  {h:'Close your<br>laptop',p:'Your agents keep working in the cloud.',b:()=>phone('steps')+tile('claude-code',40,1130,190,-8)+tile('codex',1092,1010,176,7)+tile('gemini',22,1590,160,6)+tile('cursor',1122,1440,172,-6)+tile('copilot',1120,1960,164,8)+tile('opencode',14,2170,158,-7)},
  {h:'Every task gets<br>its own sandbox',p:'Nothing runs on your computer.',b:()=>phone('running')},
  {h:'Put your<br>phone away',p:'Lunal tells you when an agent is done.',b:()=>phone('',1010,740,lock())},
@@ -48,7 +48,8 @@ const lock=()=>`<div style="container-type:inline-size;position:relative;width:1
 // Lunal's sandbox providers, as core lists them.
 const P=[["agent37","Agent37"],["beam","Beam"],["blaxel","Blaxel"],["boat","Boat"],["codesandbox","CodeSandbox"],["createos","CreateOS"],["daytona","Daytona"],["freestyle","Freestyle"],["instabox","Instabox"],["islo","Islo"],["koyeb","Koyeb"],["langsmith","LangSmith"],["maritime","Maritime"],["modal","Modal"],["morph","Morph"],["northflank","Northflank"],["sprites","Sprites"],["superserve","Superserve"],["tensorlake","Tensorlake"],["unikraft","Unikraft Cloud"],["upstash","Upstash Box"],["vercel","Vercel"]]
 fetch('../src/components/marks.json').then(r=>r.json()).then(async(m)=>{M=m;const s=slides[i]
-el('<div class="pan"><div class="fresco"></div></div><div class="sky"></div>'+cloud(1040,.62,-420))
+// The intro has a plain sky; its back clouds only come in towards the next one.
+el((s.clean?'':'<div class="pan"><div class="fresco"></div></div>')+'<div class="sky"></div>'+(s.clean?`<div class="abs" style="inset:0;-webkit-mask:linear-gradient(to right,transparent 45%,#000)">${cloud(1040,.62,-420)}</div>`:cloud(1040,.62,-420)))
 el(`<h1>${s.h}</h1><h2>${s.p}</h2>`);el(s.b())
 el('<div class="abs" style="left:0;right:0;bottom:0;height:150px;background:linear-gradient(to top,#8e284e 35%,transparent)"></div>'+cloud(400,1,-1010,1))
 await document.fonts.ready;await Promise.all([...document.images].map(x=>x.decode().catch(()=>{})));document.title='ready'})
