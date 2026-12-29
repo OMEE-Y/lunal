@@ -1,7 +1,7 @@
 {
   "name": "mobile",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Mobile app for iOS and Android (Expo + React Native)",
   "main": "expo-router/entry",
   "engines": {

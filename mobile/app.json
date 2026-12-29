@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lunal",
     "slug": "lunal",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "lunal",
@@ -68,6 +68,8 @@
       "ios",
       "android",
       "web"
-    ]
+    ],
+    "extra": { "eas": { "projectId": "b1c7df14-7d37-4d6c-9b0b-7f2615798203" } },
+    "owner": "rinkitadhana"
   }
 }
