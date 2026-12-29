@@ -74,7 +74,7 @@ export default function Community() {
       </div>
 
       {/* The rest, on one quiet row, as tall as the agents' "more" row. */}
-      <div className="flex h-11 items-center justify-between rounded-xl bg-surface pr-2 pl-4 shadow-card">
+      <div className="flex h-11 items-center justify-between rounded-xl bg-surface pr-2 pl-4 shadow-hairline">
         <span className="text-[13px] text-fg-muted">Follow Lunal</span>
         <span className="flex items-center gap-1">
           {FOLLOW.map(({ name, href, Icon }) => (
@@ -119,7 +119,7 @@ function Tile({
       href={href}
       {...NEW_TAB}
       onClick={onClick}
-      className="group flex flex-col rounded-xl bg-surface p-4 shadow-card transition-[box-shadow,background-color] duration-150 hover:bg-surface-hover hover:shadow-card-hover"
+      className="group flex flex-col rounded-xl bg-surface p-4 shadow-hairline transition-colors duration-150 hover:bg-surface-hover"
     >
       <span className="flex items-start justify-between" aria-hidden>
         <span className="grid size-10 place-items-center rounded-xl bg-wash">{mark}</span>
