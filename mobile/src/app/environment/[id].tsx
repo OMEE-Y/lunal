@@ -122,6 +122,7 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
   })
   const [repoScripts, setRepoScripts] = useState<Record<string, RepoScripts>>(environment?.repoScripts ?? {})
   const [newBranchPerTask, setNewBranchPerTask] = useState(environment?.newBranchPerTask ?? false)
+  const [startDuringSetup, setStartDuringSetup] = useState(environment?.startDuringSetup ?? false)
   const [vars, setVars] = useState<VarRow[]>(() => [
     ...(environment?.envVarNames ?? []).map((key) => ({ id: randomUUID(), key, value: '', saved: true, repo: '' })),
     ...Object.entries(environment?.repoEnvVarNames ?? {}).flatMap(([repo, keys]) =>
@@ -163,8 +164,22 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
   const repoNames = picked.map((row) => row.fullName)
   /** A repo is optional: without one it's an empty project. A row left blank counts as none. */
   const empty = !picked.length
+  const hasSetup = [
+    own,
+    ...Object.entries(repoScripts).flatMap(([place, s]) => (repoNames.includes(place.split('#')[0]!) ? [s] : [])),
+  ].some((s) => s.setup.trim() || s.update.trim())
   const formKey = environmentKey(
-    { name, repoRows, setupScript: own.setup, updateScript: own.update, startScript: own.start ?? '', newBranchPerTask, repoScripts, vars },
+    {
+      name,
+      repoRows,
+      setupScript: own.setup,
+      updateScript: own.update,
+      startScript: own.start ?? '',
+      newBranchPerTask,
+      startDuringSetup,
+      repoScripts,
+      vars,
+    },
     savedVars,
   )
   const [startKey] = useState(formKey)
@@ -194,6 +209,7 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
       updateScript: own.update,
       startScript: own.start ?? '',
       newBranchPerTask,
+      startDuringSetup,
       repoScripts: Object.fromEntries(Object.entries(repoScripts).filter(([place]) => repoNames.includes(place.split('#')[0]!))),
       envVars: entries(''),
       repoEnvVars: Object.fromEntries(files.map((place) => [place, entries(place)])),
@@ -320,6 +336,25 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
         </View>
 
         <Scripts repos={repoNames} own={own} setOwn={setOwn} byPlace={repoScripts} setByPlace={setRepoScripts} />
+
+        {/* Only with something to wait for. */}
+        <View style={[styles.block, !hasSetup && { display: 'none' }]}>
+          <Text style={[styles.heading, { color: c.fgMuted }]}>Agent starts</Text>
+          <Segmented
+            label="When the agent starts"
+            value={startDuringSetup ? 'during' : 'after'}
+            options={[
+              { value: 'after', label: 'After setup' },
+              { value: 'during', label: 'Right away' },
+            ]}
+            onChange={(value) => setStartDuringSetup(value === 'during')}
+          />
+          <Text style={[styles.note, { color: c.fgSubtle }]}>
+            {startDuringSetup
+              ? 'It reads the code while the scripts run, and waits for them before it builds or tests.'
+              : 'Once the setup and update scripts are done.'}
+          </Text>
+        </View>
         <Variables repos={repoNames} rows={vars} setRows={setVars} saved={savedVars} failed={valuesFailed} />
 
         {environment ? (

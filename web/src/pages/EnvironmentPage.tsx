@@ -104,6 +104,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const [updateScript, setUpdateScript] = useState(environment?.updateScript ?? '')
   const [startScript, setStartScript] = useState(environment?.startScript ?? '')
   const [newBranchPerTask, setNewBranchPerTask] = useState(environment?.newBranchPerTask ?? false)
+  const [startDuringSetup, setStartDuringSetup] = useState(environment?.startDuringSetup ?? false)
   // Each repo's own scripts, run in its folder; and which scripts the boxes show ('' the environment's).
   const [repoScripts, setRepoScripts] = useState<Record<string, RepoScripts>>(environment?.repoScripts ?? {})
   const [scriptFor, setScriptFor] = useState('')
@@ -144,7 +145,10 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
       cancelled = true
     }
   }, [environment?.id, environment?.envVarNames, environment?.repoEnvVarNames])
-  const formKey = environmentKey({ name, repoRows, setupScript, updateScript, startScript, newBranchPerTask, repoScripts, vars }, savedVars)
+  const formKey = environmentKey(
+    { name, repoRows, setupScript, updateScript, startScript, newBranchPerTask, startDuringSetup, repoScripts, vars },
+    savedVars,
+  )
   const [startKey] = useState(formKey)
   const changed = !!environment && formKey !== startKey
   // Values are hidden until you show them, one row at a time.
@@ -187,6 +191,11 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   }
   const hasScripts = (key: string) =>
     !!(repoScripts[key]?.setup.trim() || repoScripts[key]?.update.trim() || repoScripts[key]?.start?.trim())
+  /** Whether a task has scripts to get through before its agent (start scripts aren't waited for). */
+  const hasSetup = ['', ...repoNames, ...scriptPlaces].some((key) => {
+    const scripts = key ? repoScripts[key] : { setup: setupScript, update: updateScript }
+    return !!(scripts?.setup.trim() || scripts?.update.trim())
+  })
   const setScript = (which: 'setup' | 'update' | 'start', value: string) => {
     if (!scriptTarget) return { setup: setSetupScript, update: setUpdateScript, start: setStartScript }[which](value)
     setRepoScripts((all) => {
@@ -289,6 +298,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
       updateScript,
       startScript,
       newBranchPerTask,
+      startDuringSetup,
       // Only repos still in the environment (their roots and folders).
       repoScripts: Object.fromEntries(Object.entries(repoScripts).filter(([key]) => repoNames.includes(key.split('#')[0]!))),
       envVars,
@@ -528,6 +538,29 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
             placeholder={scriptTarget || repoNames.length < 2 ? 'pnpm dev' : `cd ${repoNames[0]!.split('/')[1]} && pnpm dev`}
             rows={2}
           />
+          {/* Only with something to wait for. */}
+          {hasSetup && (
+            <SettingRow
+              title="Agent starts"
+              description={
+                startDuringSetup
+                  ? 'Right away: it reads the code while the scripts run, and waits for them before it builds or tests.'
+                  : 'Once setup and update are done.'
+              }
+            >
+              <Segmented<'after' | 'during'>
+                label="When the agent starts"
+                fill
+                size="sm"
+                value={startDuringSetup ? 'during' : 'after'}
+                onChange={(value) => setStartDuringSetup(value === 'during')}
+                options={[
+                  { value: 'after', label: 'After setup' },
+                  { value: 'during', label: 'Right away' },
+                ]}
+              />
+            </SettingRow>
+          )}
         </div>
       </SettingsSection>
 

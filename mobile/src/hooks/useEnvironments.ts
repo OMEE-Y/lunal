@@ -40,6 +40,8 @@ export interface Environment {
   startScript: string
   /** Each task gets a branch of its own; otherwise the agent works on the base branch and pushes straight to it. */
   newBranchPerTask: boolean
+  /** The agent starts while the setup and update scripts still run; otherwise once they're done. */
+  startDuringSetup: boolean
   /** Each repo's own scripts, run in its folder: { "owner/name": { setup, update, start } }. */
   repoScripts: Record<string, RepoScripts>
   /** Variable names; values come from /environments/:id/env-vars, when shown. */
@@ -58,6 +60,7 @@ export interface EnvironmentInput {
   updateScript?: string
   startScript?: string
   newBranchPerTask?: boolean
+  startDuringSetup?: boolean
   /** Replaces each repo's own scripts. */
   repoScripts?: Record<string, RepoScripts>
   /** Replaces the variables; null keeps a saved value. */

@@ -35,7 +35,14 @@ import { environmentRepos, environmentVars, getEnvironment, repoEnvironmentVars 
 import type { RepoRef } from './github-service.js'
 import { notifyRunEnded } from './push-service.js'
 import { prepareProject, prepareRepos, sandboxRepos, writeRepoEnvFiles } from './repo-service.js'
-import { environmentScriptsDone, runEnvironmentScripts } from './script-service.js'
+import {
+  environmentScriptsDone,
+  runEnvironmentScripts,
+  scriptsSettled,
+  scriptsUnderWay,
+  SETUP_NOTE,
+  startEnvironmentScripts,
+} from './script-service.js'
 import { ensureGitLogin, freshenGitLogin } from './git-login.js'
 import { checkSandboxKey, createSandbox, destroySandbox, refreshSandbox, toSandboxDto } from './sandbox-service.js'
 import { deleteTaskSnapshots, restoreSnapshot, snapshotsEnabled } from './snapshot-service.js'
@@ -834,13 +841,17 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark =
     const environment = task.environment
     // Variables changed since its .env files were written.
     if (!fresh) await updateEnvFiles(userId, ready, environment)
-    // The environment's setup and update scripts, unless they've already run here as they are now.
-    await runEnvironmentScripts(userId, ready, environment, phase)
+    // The environment's setup and update scripts, unless they've already run here as they are now. Not
+    // waited for where the environment has its agent start meanwhile.
+    if (environment?.startDuringSetup && agentCredentialId) await startEnvironmentScripts(userId, ready, environment)
+    else await runEnvironmentScripts(userId, ready, environment, phase)
     mark('scripts')
     // What was running before: the saved terminals, then the start scripts (dev servers). In the
     // background: the agent doesn't wait for them, and they never fail the run.
     void (async () => {
+      await scriptsSettled(ready.id)
       if (fresh) await reopenTerminals(userId, taskId, ready).catch((error: unknown) => console.warn('[task] terminals', taskId, error))
+      if (!environmentScriptsDone(ready, environment)) return
       await runStartScripts(userId, taskId, ready, environment).catch((error: unknown) =>
         console.warn('[task] start scripts', taskId, error),
       )
@@ -983,7 +994,11 @@ const runSetup = async (
         ).then((parts) => {
           const paths = parts.flatMap((part) => part.paths)
           return {
-            prompt: paths.length ? `${asked}\n\nAttached files:\n${paths.map((path) => `- ${path}`).join('\n')}` : asked,
+            prompt: [
+              asked,
+              ...(paths.length ? [`Attached files:\n${paths.map((path) => `- ${path}`).join('\n')}`] : []),
+              ...(scriptsUnderWay(sandbox.id) ? [SETUP_NOTE] : []),
+            ].join('\n\n'),
             images: parts.flatMap((part) => part.images),
           }
         }),
