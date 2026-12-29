@@ -161,9 +161,8 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
 
   const picked = repoRows.filter((row) => row.fullName)
   const repoNames = picked.map((row) => row.fullName)
-  /** No rows at all is an empty project; a row left blank is a repo still to pick. */
-  const empty = !repoRows.length
-  const ready = empty || picked.length > 0
+  /** A repo is optional: without one it's an empty project. A row left blank counts as none. */
+  const empty = !picked.length
   const formKey = environmentKey(
     { name, repoRows, setupScript: own.setup, updateScript: own.update, startScript: own.start ?? '', newBranchPerTask, repoScripts, vars },
     savedVars,
@@ -177,7 +176,6 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
     const named = vars.filter((row) => row.key.trim())
     const bad = named.find((row) => !VAR_NAME.test(row.key.trim()))
     const twice = named.find((row, i) => named.findIndex((other) => other.key.trim() === row.key.trim() && other.repo === row.repo) !== i)
-    if (!ready) return notify('Pick a repository first', 'Or remove the row, to start tasks in an empty project.')
     if (bad) return notify(`${bad.key} isn't a valid variable name`, 'Letters, numbers and _, not starting with a number.')
     if (twice) return notify(`${twice.key} is there twice`, `Both in ${placeLabel(twice.repo)}.`)
     // A saved variable whose value isn't here keeps it.
@@ -243,7 +241,7 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
           value={name}
           onChangeText={setName}
           maxLength={80}
-          placeholder={repoNames.join(', ') || (empty ? EMPTY_PROJECT : 'my-app')}
+          placeholder={repoNames.join(', ') || EMPTY_PROJECT}
           hint="Shown in the task box."
         />
 
@@ -293,7 +291,7 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
           ))}
           {repoRows.length < MAX_REPOS && (
             <Row
-              first={empty}
+              first={!repoRows.length}
               title="Add repository"
               chevron={false}
               right={<Icon ios="plus" md="add" size={16} color={c.fgMuted} />}
@@ -327,10 +325,10 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
         {environment ? (
           <Button variant="danger" label="Delete environment" onPress={() => void destroy()} />
         ) : (
-          <Button label="Create environment" loading={saving} disabled={!ready} onPress={() => void save()} />
+          <Button label="Create environment" loading={saving} onPress={() => void save()} />
         )}
       </Page>
-      {environment && <SaveBar open={changed} saving={saving} disabled={!ready} onSave={() => void save()} onDiscard={onDiscard} />}
+      {environment && <SaveBar open={changed} saving={saving} onSave={() => void save()} onDiscard={onDiscard} />}
     </View>
   )
 }
