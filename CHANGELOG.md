@@ -11,6 +11,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 - New tasks start faster: repositories are cloned side by side, and the agent is installed and git signed in meanwhile instead of afterwards.
 - Big repositories are ready much sooner: the agent starts on the latest commit, and the rest of the history, the other branches and the tags follow while it works.
+- Codex, OpenCode and Cursor come with Lunal's sandbox image, like Claude Code: a new sandbox no longer installs them first.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
 ## web 0.1.0-beta.38 - 2026-12-29
