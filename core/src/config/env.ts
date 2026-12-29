@@ -82,6 +82,27 @@ const schema = z
     /** The Self-host plan in App Store Connect: a non-consumable in-app purchase. */
     APPLE_SELFHOST_PRODUCT_ID: z.string().trim().min(1).default('cloud.lunal.app.selfhost'),
 
+    /** The Android app's package name: whose Google Play purchases these are. */
+    GOOGLE_PLAY_PACKAGE: z.string().trim().min(1).default('cloud.lunal.app'),
+    /**
+     * A Google service account's JSON key, on one line, let into Play Console.
+     * Set: the Self-host plan can be bought in the Android app, while billing is on.
+     */
+    GOOGLE_PLAY_SERVICE_ACCOUNT: z
+      .string()
+      .transform((json, ctx) => {
+        try {
+          return JSON.parse(json) as unknown
+        } catch {
+          ctx.addIssue({ code: 'custom', message: 'must be the JSON key file’s contents' })
+          return z.NEVER
+        }
+      })
+      .pipe(z.object({ client_email: z.string().min(1), private_key: z.string().min(1) }))
+      .optional(),
+    /** The Self-host plan in Play Console: a one-time product. */
+    GOOGLE_PLAY_SELFHOST_PRODUCT_ID: z.string().trim().min(1).default('cloud.lunal.app.selfhost'),
+
     /** Frontend origins allowed by CORS and accepted as the token's `azp` claim. */
     WEB_ORIGINS: csv.default(['http://localhost:3000']),
     /** Number of reverse proxies in front of the app (for client IPs in rate limiting). */
