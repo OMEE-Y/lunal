@@ -13,6 +13,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 - An environment can have no repositories: its tasks start in an empty project.
 - Setting up an environment is optional: pick a repo in one click during onboarding, or just continue and start in an empty project.
 - GitHub can be disconnected from onboarding too.
+- Christmas is over: the new task page is back to the dots, or to the background you'd picked. Christmas is still there in Settings → Appearance → Background.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
 ## web 0.1.0-beta.37 - 2026-12-29
