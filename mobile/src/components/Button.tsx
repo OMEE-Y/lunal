@@ -13,12 +13,14 @@ type Props = {
   variant?: 'primary' | 'brand' | 'secondary' | 'soft' | 'ghost' | 'danger'
   /** 32px tall, for a card or a row; still 44px to touch. */
   small?: boolean
+  /** At least this wide, so the buttons of rows under each other match. */
+  minWidth?: number
   loading?: boolean
   disabled?: boolean
   icon?: ReactNode
 }
 
-export default function Button({ label, onPress, variant = 'primary', small, loading, disabled, icon }: Props) {
+export default function Button({ label, onPress, variant = 'primary', small, minWidth, loading, disabled, icon }: Props) {
   const c = useColors()
   const inactive = disabled || loading
   const fill =
@@ -46,6 +48,7 @@ export default function Button({ label, onPress, variant = 'primary', small, loa
       style={({ pressed }) => [
         styles.base,
         small && styles.small,
+        { minWidth },
         { backgroundColor: fill, opacity: inactive ? 0.55 : pressed ? 0.8 : 1 },
         variant === 'secondary' && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.border },
       ]}

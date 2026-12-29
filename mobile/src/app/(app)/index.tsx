@@ -16,7 +16,7 @@ import Composer, { type ComposerCommand } from '@/components/tasks/Composer'
 import { connectChoices, openConnect, useAccessMenu, useAgentMenu } from '@/components/tasks/useAgentMenu'
 import { useBilling } from '@/hooks/useBilling'
 import { useNeedsPlan } from '@/hooks/useNeedsPlan'
-import { EMPTY_PROJECT, isEmptyProject, startsFrom, useEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
+import { EMPTY_PROJECT, isEmptyProject, startsFrom, useEnvironments } from '@/hooks/useEnvironments'
 import { useRepoBranches } from '@/hooks/useGithub'
 import { useGreeting } from '@/hooks/useGreeting'
 import { useHarnesses } from '@/hooks/useHarnesses'
@@ -36,6 +36,7 @@ import {
   withKeyModels,
 } from '@/hooks/useProviders'
 import { useSettings } from '@/hooks/useSettings'
+import { useStartEmpty } from '@/hooks/useStartEmpty'
 import { newTaskId, useCreateTask } from '@/hooks/useTasks'
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
 import { useAttachments } from '@/lib/attachments'
@@ -87,16 +88,13 @@ export default function NewTask() {
   const agentKeys = keysOf('AGENT')
   const environment = environments.data?.find((e) => e.id === environmentId) ?? environments.data?.[0]
   const firstRepo = environment?.repos[0]
-  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. */
-  const fromEmpty = !!environment && isEmptyProject(environment)
-  const emptyProject = useEmptyProject()
+  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. What there is without any environment, too. */
+  const fromEmpty = environment ? isEmptyProject(environment) : !!environments.data
+  const emptyProject = useStartEmpty()
   const startEmpty = async () => {
-    try {
-      setEnvironmentId((await emptyProject.open()).id)
-    } catch (error) {
-      haptics.error()
-      notify("Couldn't set up an empty project", apiErrorMessage(error))
-    }
+    const project = await emptyProject.start()
+    if (project) setEnvironmentId(project.id)
+    return project
   }
 
   // The branch it starts from (its first repo's): the environment's, or the repo's default, unless another is picked.
@@ -276,9 +274,12 @@ export default function NewTask() {
     if (needsSetup) return router.push('/onboarding')
     // Started without GitHub, but this environment has repos.
     if (firstRepo && setup.withoutGithub) return router.push({ pathname: '/onboarding', params: { step: 'github' } })
-    if (!environment || !chosenSandbox || !chosenAgent)
+    if ((!environment && !environments.data) || !chosenSandbox || !chosenAgent)
       return notify("Couldn't start the task", "Your environments and keys haven't loaded. Check your connection, then try again.")
     if (billing.data?.enabled && !billing.data.licensed) return needsPlan()
+    // No environment at all: the empty project's is made now.
+    const target = environment ?? (emptyProject.pending ? undefined : await startEmpty())
+    if (!target) return
     const files = await attachments.take().catch(() => null)
     if (!files) return notify("Couldn't read those files", 'Remove them and add them again.')
     const id = newTaskId()
@@ -288,7 +289,7 @@ export default function NewTask() {
       id,
       repoFullName: firstRepo?.fullName,
       attachmentInfo: files.info.length ? files.info : undefined,
-      environmentId: environment.id,
+      environmentId: target.id,
       branch: branch && branch !== environmentBranch ? branch : undefined,
       prompt: text,
       attachments: files.payload.length ? files.payload : undefined,
@@ -349,7 +350,7 @@ export default function NewTask() {
           <View style={styles.start}>
             <Chip
               name="Environment"
-              label={environment?.name ?? 'Environment'}
+              label={environment?.name ?? (fromEmpty ? EMPTY_PROJECT : 'Environment')}
               icon={
                 fromEmpty ? (
                   <Icon ios="folder" md="folder" size={15} color={c.fgSubtle} />
