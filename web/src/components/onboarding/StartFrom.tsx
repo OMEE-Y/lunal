@@ -3,11 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import { FaGithub } from 'react-icons/fa'
 import Choice from '@/components/onboarding/Choice'
 import ChipSelect from '@/components/tasks/ChipSelect'
-import type { MenuTriggerProps } from '@/components/ui/Menu'
+import { IconButton } from '@/components/ui/Button'
+import { confirm } from '@/components/ui/ConfirmDialog'
+import Menu, { MenuItem, type MenuTriggerProps } from '@/components/ui/Menu'
 import Spinner from '@/components/ui/Spinner'
 import { cx } from '@/components/ui/cx'
-import { IconAdd, IconCheck, IconFolder, IconLayers, IconSettings } from '@/icons'
-import { isEmptyProject, startsFrom, useCreateEnvironment, useEnvironments } from '@/hooks/useEnvironments'
+import { IconAdd, IconCheck, IconDelete, IconFolder, IconLayers, IconMore, IconSettings } from '@/icons'
+import {
+  isEmptyProject,
+  startsFrom,
+  useCreateEnvironment,
+  useDeleteEnvironment,
+  useEnvironments,
+  type Environment,
+} from '@/hooks/useEnvironments'
 import { useGithubRepos } from '@/hooks/useGithub'
 import { apiErrorMessage } from '@/lib/apiError'
 import { toast } from '@/lib/toast'
@@ -27,6 +36,22 @@ export default function StartFrom({
   onPicked: () => void
 }) {
   const list = useEnvironments().data ?? []
+  const remove = useDeleteEnvironment()
+
+  const onDelete = async (environment: Environment) => {
+    const ok = await confirm({
+      title: `Delete ${environment.name}?`,
+      description: isEmptyProject(environment) ? 'Tasks already in it keep working.' : 'Tasks already in it keep working from their repos.',
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    try {
+      await remove.mutateAsync(environment.id)
+      toast.success(`${environment.name} deleted`)
+    } catch (error) {
+      toast.error("Couldn't delete", { description: apiErrorMessage(error) })
+    }
+  }
 
   if (!list.length) {
     return (
@@ -76,6 +101,18 @@ export default function StartFrom({
             <span className="grid size-5 shrink-0 place-items-center rounded-full bg-success-soft text-success">
               <IconCheck className="size-3" />
             </span>
+            <Menu
+              className="-mr-2 -ml-1.5 shrink-0"
+              trigger={(props) => (
+                <IconButton {...props} label={`${e.name} options`}>
+                  <IconMore />
+                </IconButton>
+              )}
+            >
+              <MenuItem icon={<IconDelete />} danger onSelect={() => void onDelete(e)}>
+                Delete
+              </MenuItem>
+            </Menu>
           </div>
         ))}
       </div>
