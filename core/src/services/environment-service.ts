@@ -12,9 +12,10 @@ import { deleteProviderSnapshot } from './sandbox-service.js'
  * of a repo. One without repos starts its tasks in an empty project: a folder
  * in the sandbox, on no GitHub repo, so it needs no GitHub account.
  *
- * Each environment can have a snapshot per sandbox key, saved by the provider
- * in the user's own account, for new task sandboxes to start from. Env vars
- * are never in a snapshot: they're set on each sandbox when it starts.
+ * Each environment can have a snapshot per sandbox key and machine size, saved
+ * by the provider in the user's own account, for new task sandboxes to start
+ * from (environment-snapshots.ts). Env vars are never in a snapshot: they're
+ * set on each sandbox when it starts.
  */
 
 export const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
@@ -87,6 +88,10 @@ export const repoSetupScripts = (environment: Pick<Environment, 'repoScripts'>) 
       .map(([key, { setup, update }]) => [key, { setup, update }]),
   )
 
+/** Whether anything is set up in its sandboxes, by the environment's own setup script or a repo's. */
+export const hasSetupScript = (environment: Pick<Environment, 'setupScript' | 'repoScripts'>) =>
+  !!environment.setupScript.trim() || Object.values(environmentRepoScripts(environment)).some(({ setup }) => setup.trim())
+
 /** A repo's folder from a scripts key: '' for its root, else the path in it ("core"). Null if it isn't one. */
 export const splitRepoFolderKey = (key: string) => {
   const split = splitRepoEnvKey(key)
@@ -116,7 +121,7 @@ export const repoEnvironmentVars = (environment: Environment): Record<string, Re
     : {}
 
 /** Fingerprint of what a snapshot is built from. A change means it's out of date. */
-const setupHash = (environment: Environment) => {
+export const setupHash = (environment: Environment) => {
   const vars = environmentVars(environment)
   const sorted = Object.fromEntries(
     Object.keys(vars)

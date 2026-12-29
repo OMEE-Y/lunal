@@ -24,7 +24,8 @@ import { execOnProvider, withSandboxAwake } from './sandbox-service.js'
  */
 
 export const BINARY = 'lunal-daemon'
-const LOG = '/tmp/lunal-daemon.log'
+export const DAEMON_LOG = '/tmp/lunal-daemon.log'
+const LOG = DAEMON_LOG
 /** Where a downloaded daemon goes: the image's own user may not write to /usr/local/bin. */
 export const INSTALL_DIR = '$HOME/.lunal/bin'
 /** A daemon already running (a resumed sandbox) gets this long to reconnect on its own. */

@@ -2,6 +2,7 @@ import { json, Router } from 'express'
 import { z } from 'zod'
 import { requireAuth } from '../middleware/auth.js'
 import { ENVIRONMENT_LIMIT } from '../middleware/body-limit.js'
+import { saveNewEnvironment } from '../services/environment-snapshots.js'
 import { BRANCH_PATTERN, REPO_PATTERN } from '../services/github-service.js'
 import {
   createEnvironment,
@@ -83,7 +84,9 @@ environmentsRouter.post('/', configJson, async (req, res) => {
       repoEnvVars: fields.repoEnvVars.optional(),
     })
     .parse(req.body)
-  res.status(201).json({ data: toEnvironmentDto(await createEnvironment(req.user!.id, body)) })
+  const environment = await createEnvironment(req.user!.id, body)
+  void saveNewEnvironment(environment).catch((error: unknown) => console.warn('[environment] not saved ahead', environment.id, error))
+  res.status(201).json({ data: toEnvironmentDto(environment) })
 })
 
 environmentsRouter.get('/:id', async (req, res) => {

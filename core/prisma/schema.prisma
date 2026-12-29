@@ -30,6 +30,9 @@ model User {
   sandboxIdleMinutes         Int       @default(15)
   /// Days a paused sandbox is kept after its last activity before it's deleted.
   sandboxDeleteDays          Int       @default(7)
+  /// Lunal may use their sandbox provider before a task asks for it, for tasks to start faster:
+  /// saving a set-up machine per environment, and starting a sandbox while a task is typed.
+  prepareAhead               Boolean   @default(true)
   /// New-task defaults: the agent key (harness), its model and effort. Null = the first key / the agent's default.
   defaultAgentCredentialId   String?
   defaultModel               String?
@@ -218,6 +221,9 @@ model Sandbox {
   /// Generation of the sandbox's daemon and git-helper tokens (lib/crypto.ts).
   /// Bumped to revoke every token issued for it, and on each daemon restart.
   tokenVersion  Int                @default(0)
+  /// Why Lunal made it for no task (services/spare-sandboxes.ts): "snapshot", an environment's setup
+  /// is saved from it; "warm", it waits for the task being typed. Null = a task's, or made by its owner.
+  purpose       String?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
   terminatedAt  DateTime?
@@ -229,6 +235,7 @@ model Sandbox {
   @@index([userId, status])
   @@index([credentialId, status])
   @@index([pauseWhenIdle, status, lastActiveAt])
+  @@index([purpose, status])
 }
 
 /// A user's linked GitHub account, via our GitHub App's user authorization.
@@ -452,7 +459,7 @@ enum EnvironmentSnapshotStatus {
 
 /// A machine with the environment set up (repo cloned, setup script run),
 /// saved by the sandbox provider in the user's own account. One per
-/// environment and sandbox key; new task sandboxes start from it.
+/// environment, sandbox key and machine size; new task sandboxes start from it.
 model EnvironmentSnapshot {
   id            String                    @id @default(cuid())
   environmentId String
@@ -460,9 +467,14 @@ model EnvironmentSnapshot {
   credentialId  String
   credential    ProviderCredential        @relation(fields: [credentialId], references: [id], onDelete: Cascade)
   provider      String
+  /// The machine size it was saved at ("" = the default): most providers start it at that size only.
+  size          String                    @default("")
+  /// How the last build went, or is going. One being rebuilt is still used meanwhile.
   status        EnvironmentSnapshotStatus @default(BUILDING)
   /// The provider's id for the snapshot. Null until it's saved.
   externalId    String?
+  /// When that one was saved.
+  builtAt       DateTime?
   /// Fingerprint of what the snapshot was built from (repo, branch, setup script, env vars).
   /// A different one means the environment changed since: it's rebuilt.
   setupHash     String
@@ -476,7 +488,7 @@ model EnvironmentSnapshot {
   createdAt     DateTime                  @default(now())
   updatedAt     DateTime                  @updatedAt
 
-  @@unique([environmentId, credentialId])
+  @@unique([environmentId, credentialId, size])
   @@index([status, updatedAt])
 }
 

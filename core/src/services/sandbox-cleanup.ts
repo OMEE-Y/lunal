@@ -5,6 +5,7 @@ import { requireProvider } from './credential-service.js'
 import { sandboxRepos } from './repo-service.js'
 import { ACTIVE_STATUSES, destroyOnProvider, isSandboxBusy, pauseOnProvider, refreshSandbox, SETTING_LIMITS } from './sandbox-service.js'
 import { pruneSnapshots, snapshotSandbox, snapshotsEnabled } from './snapshot-service.js'
+import { sweepSpares } from './spare-sandboxes.js'
 import { captureTerminals } from './terminal-resume.js'
 import { Prisma } from '../generated/prisma/client.js'
 
@@ -225,5 +226,6 @@ export const startSandboxSweeper = () => {
   every('pause check', PAUSE_CHECK_EVERY_MS, markPausedSandboxes)
   every('idle pass', PAUSE_CHECK_EVERY_MS, retireIdleSandboxes)
   every('expiry pass', PAUSE_CHECK_EVERY_MS, saveExpiringSandboxes)
+  every('spares', PAUSE_CHECK_EVERY_MS, sweepSpares)
   every('sweep', SWEEP_EVERY_MS, deleteStaleSandboxes)
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ConnectProviderDialog from '@/components/providers/ConnectProviderDialog'
 import { ConnectorSection, SandboxList, type DialogState } from '@/components/providers/Connectors'
-import { rowsClass, SettingsFrame, SettingsSection } from '@/components/settings/SettingsFrame'
+import { rowsClass, SettingRow, SettingsFrame, SettingsSection } from '@/components/settings/SettingsFrame'
 import { DurationSetting } from '@/components/settings/settingsParts'
 import { EmptyState } from '@/components/ui/Card'
 import SaveBar from '@/components/ui/SaveBar'
@@ -124,6 +124,34 @@ export default function SandboxesSettings() {
                 </PhoneText>
               }
             />
+          </div>
+        </SettingsSection>
+      )}
+
+      {tab === 'settings' && draft.settings && (
+        <SettingsSection title="New tasks" description="On your own provider account, for a few minutes at a time." className="mt-10">
+          <div className={rowsClass}>
+            <SettingRow
+              title="Get ready ahead"
+              description={
+                <PhoneText phone="Saves each environment once it’s set up, so new tasks start with everything installed.">
+                  Saves each environment with a setup script once it's set up, where the provider can save a sandbox. New tasks start from
+                  that with everything installed, and only get the latest commits.
+                </PhoneText>
+              }
+            >
+              <Segmented<'on' | 'off'>
+                label="Get ready ahead"
+                fill
+                size="sm"
+                value={draft.settings.prepareAhead ? 'on' : 'off'}
+                onChange={(value) => draft.change({ prepareAhead: value === 'on' })}
+                options={[
+                  { value: 'on', label: 'On' },
+                  { value: 'off', label: 'Off' },
+                ]}
+              />
+            </SettingRow>
           </div>
         </SettingsSection>
       )}

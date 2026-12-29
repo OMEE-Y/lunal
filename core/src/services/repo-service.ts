@@ -18,6 +18,7 @@ import { getSandbox } from './sandbox-service.js'
 export const GIT_AUTH = `git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $GIT_AUTH"`
 const GIT_TIMEOUT_MS = 5 * 60_000
 const MARKER = '__LUNAL_RESULT__'
+const STALE = '__LUNAL_STALE__'
 /** Where clones go in a sandbox. */
 const WORKSPACE = '$HOME/workspace'
 
@@ -143,13 +144,18 @@ const fetchHistory = (userId: string, sandboxId: string, repos: { path: string; 
  * clone, or where one is there already, the latest base checked out over it.
  * Records the repos on the sandbox. A clone starts with the latest commit
  * only, which is all the agent needs to begin; the rest follows on its own.
+ *
+ * In a saved machine (onStale) the clones are the environment's as it was set
+ * up, maybe with files its setup changed: those stay. Where the latest commits
+ * don't go with them, the repo is cloned anew, setup counts as not run, and
+ * onStale is told.
  */
 export const prepareRepos = async (
   userId: string,
   sandboxId: string,
   repos: RepoRef[],
   /** onBase: the agent works on each repo's base branch itself (pushes go straight to it); else a branch named from the first message. */
-  options: { onBase?: boolean; firstMessage?: string } = {},
+  options: { onBase?: boolean; firstMessage?: string; onStale?: () => unknown } = {},
 ) => {
   const sandbox = await getSandbox(userId, sandboxId)
   const user = options.onBase ? null : await prisma.user.findUnique({ where: { id: userId }, select: { branchPrefix: true } })
@@ -166,10 +172,19 @@ export const prepareRepos = async (
       'set -e',
       `command -v git >/dev/null 2>&1 || { echo "git not found in this sandbox." >&2; exit 127; }`,
       `mkdir -p "${WORKSPACE}" && cd "${WORKSPACE}"`,
+      ...(options.onStale
+        ? [
+            `if [ -d ${folder}/.git ] && ! (cd ${folder} && ${GIT_AUTH} fetch --quiet origin ${quote(base)} && git checkout --quiet -B ${quote(workBranch)} FETCH_HEAD); then`,
+            `  rm -rf ${folder} "$HOME/.lunal/setup"`,
+            `  echo ${STALE}`,
+            'fi',
+          ]
+        : []),
       `if [ -d ${folder}/.git ]; then`,
       `  cd ${folder}`,
-      `  ${GIT_AUTH} fetch --quiet origin ${quote(base)}`,
-      `  git checkout --quiet -f -B ${quote(workBranch)} FETCH_HEAD`,
+      ...(options.onStale
+        ? []
+        : [`  ${GIT_AUTH} fetch --quiet origin ${quote(base)}`, `  git checkout --quiet -f -B ${quote(workBranch)} FETCH_HEAD`]),
       'else',
       `  ${GIT_AUTH} clone --quiet --depth 1 --branch ${quote(base)} ${quote(`https://github.com/${access.fullName}.git`)} ${folder}`,
       `  cd ${folder}`,
@@ -193,6 +208,7 @@ export const prepareRepos = async (
     if (result.exitCode !== 0 || !path) {
       throw new HttpError(422, 'clone_failed', `Couldn't clone ${access.fullName}: ${tail(result.stderr || result.stdout)}`)
     }
+    if (options.onStale && result.stdout.includes(STALE)) options.onStale()
     const prepared: SandboxRepo = { fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null }
     return { prepared, access }
   }

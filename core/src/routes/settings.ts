@@ -21,6 +21,7 @@ const toSettingsDto = (
     User,
     | 'sandboxIdleMinutes'
     | 'sandboxDeleteDays'
+    | 'prepareAhead'
     | 'defaultAgentCredentialId'
     | 'defaultModel'
     | 'defaultEffort'
@@ -33,6 +34,8 @@ const toSettingsDto = (
 ) => ({
   sandboxIdleMinutes: user.sandboxIdleMinutes,
   sandboxDeleteDays: user.sandboxDeleteDays,
+  /** Sandboxes may be started, and environments saved, before a task asks for them. */
+  prepareAhead: user.prepareAhead,
   /** What new tasks start with: the agent key (harness), model and effort. */
   defaults: {
     agentCredentialId: user.defaultAgentCredentialId,
@@ -108,6 +111,7 @@ settingsRouter.patch('/', async (req, res) => {
     .object({
       sandboxIdleMinutes: z.number().int().min(idle.min).max(idle.max).optional(),
       sandboxDeleteDays: z.number().int().min(days.min).max(days.max).optional(),
+      prepareAhead: z.boolean().optional(),
       defaults: z
         .object({
           agentCredentialId: z.string().min(1).max(64).nullable().optional(),

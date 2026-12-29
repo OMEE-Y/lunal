@@ -25,8 +25,10 @@ import { markSetup, setupOf } from './sandbox-setup.js'
  * task with the command's exit code and the end of its output; a script that
  * never ends (a dev server) is stopped with a word on why.
  *
- * Setup has a marker of its own too, for a machine that has it already and
- * only needs the update (or whose update script alone changed).
+ * Setup has a marker of its own too, for a machine that has it already (one
+ * saved for the environment, or whose update script alone changed) and only
+ * needs the update. It holds the commits setup ran at: without an update
+ * script to catch up with, newer ones run setup again.
  *
  * An environment can have its agent start meanwhile. Then nothing waits here:
  * how it goes is kept in files beside the markers, and the agent is told of a
@@ -193,26 +195,47 @@ export const scriptsSettled = async (sandboxId: string) => {
 
 type SetPhase = (phase: string) => Promise<unknown>
 
+/** Prints the commit each repo is at. */
+const commits = (sandbox: Sandbox) =>
+  ['{ true', ...sandboxRepos(sandbox).map((repo) => `git -C ${quote(repo.path)} rev-parse HEAD 2>/dev/null`), '}'].join('; ')
+
+/** The marker setup leaves, holding the commits it ran at. */
+const setupMarker = (environment: Environment) => `${MARKERS}/setup-${setupOnlyHash(environment)}`
+
+const runSetupSteps = async (userId: string, sandbox: Sandbox, environment: Environment, steps: Step[], setPhase: SetPhase) => {
+  for (const step of steps.filter(({ which }) => which === 'setup')) {
+    await setPhase(`Running the ${step.name}`)
+    await runStep(userId, sandbox, environment, step)
+  }
+  const command = `mkdir -p "${MARKERS}" && ${commits(sandbox)} > "${setupMarker(environment)}"`
+  await callSandbox(userId, sandbox.id, 'exec', { command, timeoutMs: 15_000 })
+}
+
+/** Runs the setup scripts and nothing else, for a machine that's saved with them done (environment-snapshots.ts). */
+export const runSetupScripts = async (userId: string, sandbox: Sandbox, environment: Environment) => {
+  await runSetupSteps(userId, sandbox, environment, stepsFor(sandbox, environment), async () => {})
+  await callSandbox(userId, sandbox.id, 'exec', { command: `rm -f "${MARKERS}/output.log" "${MARKERS}/pid"`, timeoutMs: 15_000 })
+}
+
 /** Runs what hasn't run here yet, setup then update, and leaves a marker for each. */
 const runSteps = async (userId: string, sandbox: Sandbox, environment: Environment, steps: Step[], setPhase: SetPhase) => {
   const exec = (command: string) => callSandbox(userId, sandbox.id, 'exec', { command, timeoutMs: 15_000 })
   const hash = scriptsHash(environment)
   const all = `${MARKERS}/done-${hash}`
-  const setup = `${MARKERS}/setup-${setupOnlyHash(environment)}`
-  const run = async (which: Step['which'], marker: string) => {
-    for (const step of steps.filter((step) => step.which === which)) {
+  const setup = setupMarker(environment)
+  const updates = steps.filter(({ which }) => which === 'update')
+  const current = updates.length ? 'true' : `[ "$(${commits(sandbox)})" = "$(cat "${setup}")" ]`
+
+  const { stdout } = await exec(
+    `if [ -f "${all}" ]; then echo lunal:all; else rm -f "${MARKERS}/output.log"; fi; if [ -f "${setup}" ] && ${current}; then echo lunal:setup; fi`,
+  )
+  if (!stdout.includes('lunal:all')) {
+    if (!stdout.includes('lunal:setup')) await runSetupSteps(userId, sandbox, environment, steps, setPhase)
+    for (const step of updates) {
       await setPhase(`Running the ${step.name}`)
       await runStep(userId, sandbox, environment, step)
     }
-    await exec(`mkdir -p "${MARKERS}" && touch "${marker}"`)
-  }
-
-  const { stdout } = await exec(
-    `if [ -f "${all}" ]; then echo lunal:all; else rm -f "${MARKERS}/output.log"; fi; if [ -f "${setup}" ]; then echo lunal:setup; fi`,
-  )
-  if (!stdout.includes('lunal:all')) {
-    if (!stdout.includes('lunal:setup')) await run('setup', setup)
-    await run('update', all)
+    await exec(`mkdir -p "${MARKERS}" && touch "${all}"`)
   }
   doneIn.set(sandbox.id, hash)
   void markSetup(sandbox.id, { scripts: hash })

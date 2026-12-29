@@ -1,4 +1,4 @@
-import { DAEMON_TERMINAL_PORT, type AccessMode, type PromptPart, type RequestReply } from '@lunal/shared'
+import { type AccessMode, type PromptPart, type RequestReply } from '@lunal/shared'
 import {
   Prisma,
   type Sandbox,
@@ -12,6 +12,7 @@ import {
 import { isProduction } from '../config/env.js'
 import { errorReason } from '../lib/error-reason.js'
 import { badRequest, conflict, HttpError, notFoundError } from '../lib/http-error.js'
+import { newId } from '../lib/id.js'
 import { prisma } from '../lib/prisma.js'
 import { timeEnd, timeMark, timeStart } from '../lib/timing.js'
 import { requireLicense, type LicenseFields } from './billing-service.js'
@@ -31,7 +32,8 @@ import {
 import { agentSetup, getCredential } from './credential-service.js'
 import { callDaemon, daemonStatus } from './daemon-gateway.js'
 import { callSandbox, ensureDaemon } from './daemon-service.js'
-import { environmentRepos, environmentVars, getEnvironment, repoEnvironmentVars } from './environment-service.js'
+import { environmentRepos, getEnvironment, repoEnvironmentVars } from './environment-service.js'
+import { outdateSavedMachine, refreshSavedMachine } from './environment-snapshots.js'
 import type { RepoRef } from './github-service.js'
 import { notifyRunEnded } from './push-service.js'
 import { prepareProject, prepareRepos, sandboxRepos, writeRepoEnvFiles } from './repo-service.js'
@@ -44,10 +46,11 @@ import {
   startEnvironmentScripts,
 } from './script-service.js'
 import { ensureGitLogin, freshenGitLogin } from './git-login.js'
-import { checkSandboxKey, createSandbox, destroySandbox, refreshSandbox, toSandboxDto } from './sandbox-service.js'
+import { checkSandboxKey, destroySandbox, refreshSandbox, savedMachineOf, toSandboxDto } from './sandbox-service.js'
 import { deleteTaskSnapshots, restoreSnapshot, snapshotsEnabled } from './snapshot-service.js'
 import { setupOf } from './sandbox-setup.js'
-import { envFilesCurrent, noteFileVars, noteSharedVars, updateEnvFiles } from './sandbox-vars.js'
+import { envFilesCurrent, noteFileVars, updateEnvFiles } from './sandbox-vars.js'
+import { startSandbox } from './start-sandbox.js'
 import { toLayoutDto } from './task-layout.js'
 import { reopenTerminals, runStartScripts } from './terminal-resume.js'
 import { contentTypeFor } from '../lib/media-type.js'
@@ -63,12 +66,6 @@ import { contentTypeFor } from '../lib/media-type.js'
  * with what it does. A task is RUNNING while any of its chats is. A message
  * sent while its chat runs steers that run instead of starting another.
  */
-
-/**
- * Task sandboxes pause after the user's idle timeout and resume when used.
- * Providers that can't pause keep them this long instead.
- */
-const TASK_SANDBOX_TIMEOUT_MS = 60 * 60_000
 
 const TITLE_LENGTH = 80
 
@@ -399,9 +396,6 @@ export const createTask = async (
   return task
 }
 
-/** A fresh row id, like Prisma's cuid(): a letter, then lowercase letters and digits. */
-const newId = () => `c${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`
-
 /** The chat's status, if it's the user's: RUNNING while its agent works or is being readied. */
 export const chatStatus = async (userId: string, taskId: string, chatId: string) => {
   const chat = await prisma.taskChat.findFirst({ where: { id: chatId, taskId, task: { userId } }, select: { status: true } })
@@ -671,17 +665,14 @@ const ensureSandbox = async (userId: string, task: Task & { sandbox?: Sandbox | 
 
   await phase('Starting sandbox')
   const environment = task.environmentId ? await prisma.environment.findUnique({ where: { id: task.environmentId } }) : null
-  const sandbox = await createSandbox(userId, {
+  const sandbox = await startSandbox(userId, {
     credentialId: task.sandboxCredentialId,
-    timeoutMs: TASK_SANDBOX_TIMEOUT_MS,
-    pauseWhenIdle: true,
-    size: (task.size as MachineSize | null) ?? undefined,
-    os: (task.os as SandboxOs | null) ?? undefined,
-    env: environment ? environmentVars(environment) : undefined,
-    // Where a provider opens ports only when a sandbox is made: for terminals straight from the daemon.
-    ports: [DAEMON_TERMINAL_PORT],
+    size: task.size,
+    os: task.os,
+    environment,
+    repos: taskRepos(task),
+    plain: !!task.snapshotId,
   })
-  if (environment) await noteSharedVars(sandbox.id, environmentVars(environment))
   // The saved work (snapshotId) stays until it's restored into this one.
   await prisma.task.update({ where: { id: task.id }, data: { sandboxId: sandbox.id } })
   return sandbox
@@ -696,6 +687,11 @@ const prepareWork = async (userId: string, task: Task, sandbox: Sandbox, phase: 
   const ready = await getWorkReady(userId, task, sandbox, phase)
   // Each repo's own variables, as a .env in its folder (the shared ones are set on the sandbox).
   const environment = task.environmentId ? await prisma.environment.findUnique({ where: { id: task.environmentId } }) : null
+  if (savedMachineOf(sandbox)) {
+    // Its setup may have written to those files too: ours go in beside that.
+    await updateEnvFiles(userId, ready, environment)
+    return ready
+  }
   const varsByRepo = environment ? repoEnvironmentVars(environment) : {}
   if (Object.keys(varsByRepo).length) await writeRepoEnvFiles(userId, ready.id, sandboxRepos(ready), varsByRepo)
   if (environment) await noteFileVars(ready.id, varsByRepo)
@@ -736,13 +732,15 @@ const getWorkReady = async (userId: string, task: Task, sandbox: Sandbox, phase:
   const environment = task.environmentId
     ? await prisma.environment.findUnique({ where: { id: task.environmentId }, select: { newBranchPerTask: true } })
     : null
-  if (!environment?.newBranchPerTask) return prepareRepos(userId, sandbox.id, repos, { onBase: true })
+  const saved = savedMachineOf(sandbox)
+  const onStale = saved ? () => void outdateSavedMachine(saved).catch(() => {}) : undefined
+  if (!environment?.newBranchPerTask) return prepareRepos(userId, sandbox.id, repos, { onBase: true, onStale })
   const first = await prisma.taskMessage.findFirst({
     where: { taskId: task.id, role: 'USER' },
     orderBy: { createdAt: 'asc' },
     select: { content: true },
   })
-  return prepareRepos(userId, sandbox.id, repos, { firstMessage: first?.content })
+  return prepareRepos(userId, sandbox.id, repos, { firstMessage: first?.content, onStale })
 }
 
 /**
@@ -852,6 +850,14 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark =
       await scriptsSettled(ready.id)
       if (fresh) await reopenTerminals(userId, taskId, ready).catch((error: unknown) => console.warn('[task] terminals', taskId, error))
       if (!environmentScriptsDone(ready, environment)) return
+      // The setup works: saved for the next task, unless it is already.
+      if (fresh && environment) {
+        void refreshSavedMachine(
+          environment,
+          { credentialId: task.sandboxCredentialId, size: task.size, os: task.os },
+          agentCredentialId ?? task.agentCredentialId,
+        )
+      }
       await runStartScripts(userId, taskId, ready, environment).catch((error: unknown) =>
         console.warn('[task] start scripts', taskId, error),
       )
