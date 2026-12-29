@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native'
+import { Centered } from '@/components/AboveKeyboard'
 import EmptyState from '@/components/EmptyState'
 import Icon from '@/components/Icon'
 import { Text, TextInput } from '@/components/Text'
@@ -50,15 +51,19 @@ export default function Search() {
         {looking && <ActivityIndicator size="small" color={c.fgSubtle} />}
       </View>
       {!words.length ? (
-        <EmptyState ios="magnifyingglass" md="search" title="Search your threads" line="By their title, or by anything said in them." />
+        <Centered>
+          <EmptyState ios="magnifyingglass" md="search" title="Search your threads" line="By their title, or by anything said in them." />
+        </Centered>
       ) : !results.length ? (
         looking ? null : (
-          <EmptyState
-            ios="magnifyingglass"
-            md="search"
-            title="No results"
-            line={found.isError ? found.error.message : `Nothing matches “${query.trim()}”.`}
-          />
+          <Centered>
+            <EmptyState
+              ios="magnifyingglass"
+              md="search"
+              title="No results"
+              line={found.isError ? found.error.message : `Nothing matches “${query.trim()}”.`}
+            />
+          </Centered>
         )
       ) : (
         <FlatList
