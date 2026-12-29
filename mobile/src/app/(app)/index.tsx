@@ -1,9 +1,10 @@
 import { Image } from 'expo-image'
 import { router, usePathname } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import AboveKeyboard from '@/components/AboveKeyboard'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
+import AboveKeyboard, { useLift } from '@/components/AboveKeyboard'
 import Chip from '@/components/Chip'
 import HideKeyboard from '@/components/HideKeyboard'
 import Icon from '@/components/Icon'
@@ -313,8 +314,8 @@ export default function NewTask() {
   const bottom = Math.max(insets.bottom, 10)
 
   return (
-    <AboveKeyboard rest={bottom} gap={8} style={{ backgroundColor: c.background }}>
-      <View style={styles.middle}>
+    <AboveKeyboard slide rest={bottom} gap={8} style={{ backgroundColor: c.background }}>
+      <Middle>
         <Image
           source={isDark ? require('@/assets/images/logo-sticker-dark.webp') : require('@/assets/images/logo-sticker.webp')}
           style={styles.logo}
@@ -323,8 +324,8 @@ export default function NewTask() {
         <Text maxFontSizeMultiplier={1.3} style={[styles.greeting, { color: c.fgMuted }]}>
           {greeting}
         </Text>
-      </View>
-      <View style={[styles.boxWrap, { paddingBottom: bottom }]}>
+      </Middle>
+      <View style={[styles.boxWrap, { paddingBottom: bottom, backgroundColor: c.background }]}>
         <View style={styles.over}>
           <View style={styles.start}>
             <Chip
@@ -388,9 +389,19 @@ export default function NewTask() {
   )
 }
 
+/**
+ * Stays in the middle of what's left over the keyboard, moving half as far as the task box, which
+ * covers what doesn't fit. Only moved, never laid out again: iOS stretched the greeting as it was.
+ */
+function Middle({ children }: { children: ReactNode }) {
+  const { lift } = useLift()
+  const centered = useAnimatedStyle(() => ({ transform: [{ translateY: lift.value / 2 }] }))
+  return <Animated.View style={[styles.middle, centered]}>{children}</Animated.View>
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  middle: { flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  middle: { flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center' },
   logo: { width: 104, aspectRatio: 336 / 340 },
   greeting: {
     fontSize: 17,
