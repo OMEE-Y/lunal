@@ -6,7 +6,7 @@ export type OnboardingStep = 'heard' | 'github' | 'agent' | 'sandbox' | 'environ
 const STEPS: OnboardingStep[] = ['heard', 'github', 'agent', 'sandbox', 'environment', 'star']
 
 export interface OnboardingProgress {
-  /** The steps there are: without GitHub there are no repos to set up, so no environment step. */
+  /** The steps there are: without GitHub there are no repos to pick from, so no environment step. */
   steps: OnboardingStep[]
   /** The star step is only ever done by finishing. */
   done: Record<OnboardingStep, boolean>
@@ -36,7 +36,7 @@ export function onboardingProgress({
   const nothingToConnect = github?.configured === false
   const withoutGithub = !connected && !nothingToConnect && environments.some((e) => e.repos.length === 0)
   return {
-    steps: withoutGithub ? STEPS.filter((id) => id !== 'environment') : STEPS,
+    steps: withoutGithub || nothingToConnect ? STEPS.filter((id) => id !== 'environment') : STEPS,
     done: {
       heard: !!heardFrom,
       github: connected || nothingToConnect || withoutGithub,

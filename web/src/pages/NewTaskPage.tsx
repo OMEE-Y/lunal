@@ -171,8 +171,8 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const sizeLabel = fixedLabel ?? (shownMachine && machineLabel(shownMachine))
 
   const loading = github.isLoading || credentials.isLoading || environments.isLoading
-  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. */
-  const fromEmpty = !!environment && isEmptyProject(environment)
+  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. What there is without any environment, too. */
+  const fromEmpty = environment ? isEmptyProject(environment) : !!environments.data
   // What a first task needs, in onboarding's order. A server without the GitHub App has nothing to connect there.
   const githubDone = githubReady || github.data?.configured === false || fromEmpty
   const setup = [
@@ -183,15 +183,17 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const missing = setup.filter((item) => !item.done)
   // Onboarding not finished, or something it sets up missing since: sending opens it, over this page (the prompt is kept).
   const { data: me } = useGetMe()
-  const needsOnboarding = !backdrop && !loading && (!me?.onboardedAt || missing.length > 0 || !environments.data?.length)
+  const needsOnboarding = !backdrop && !loading && (!me?.onboardedAt || missing.length > 0)
 
   const submit = async () => {
     if (needsOnboarding) {
       saveNewTaskDraft({ text: prompt, environmentId: environmentId || undefined, updatedAt: new Date().toISOString() })
       return navigate('/onboarding', { state: environment && !githubDone ? { step: 'github' } : null })
     }
-    if (!environment) return
     if (needsPlan) return setPlanOpen(true)
+    // No environment at all: the empty project's is made now.
+    const target = environment ?? (environments.data && !emptyProject.pending ? await startEmpty() : undefined)
+    if (!target) return
     const files = await attachments.take()
     const id = newTaskId()
     const text = prompt.trim()
@@ -200,9 +202,9 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
     // The task's page opens at once with the prompt and a "Starting" reply; the server catches up behind it.
     const saving = create.mutateAsync({
       id,
-      repoFullName: environment.repos[0]?.fullName,
+      repoFullName: target.repos[0]?.fullName,
       attachmentInfo: files.info.length ? files.info : undefined,
-      environmentId: environment.id,
+      environmentId: target.id,
       // Only when another branch than the environment's was picked.
       branch: branch && branch !== environmentBranch ? branch : undefined,
       prompt: text,
@@ -237,7 +239,9 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
 
   const startEmpty = async () => {
     try {
-      setEnvironmentId((await emptyProject.open()).id)
+      const project = await emptyProject.open()
+      setEnvironmentId(project.id)
+      return project
     } catch (error) {
       toast.error("Couldn't set up an empty project", { description: apiErrorMessage(error) })
     }
@@ -318,7 +322,7 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
                 label="Environment"
                 icon={fromEmpty ? <IconFolder /> : <IconLayers />}
                 value={environment?.id ?? ''}
-                placeholder="Environment"
+                placeholder={fromEmpty ? EMPTY_PROJECT : 'Environment'}
                 onChange={setEnvironmentId}
                 searchable={(environments.data?.length ?? 0) > 6}
                 menuWidth="w-80"

@@ -9,7 +9,7 @@ export const ONBOARDING_STEP_LABELS: Record<OnboardingStep, string> = {
   github: 'Connect GitHub',
   agent: 'Add a coding agent',
   sandbox: 'Choose a sandbox provider',
-  environment: 'Add an environment',
+  environment: 'Pick where tasks start',
   star: 'Join the community',
 }
 
