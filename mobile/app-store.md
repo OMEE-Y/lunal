@@ -46,7 +46,7 @@ What goes in each field of App Store Connect. The screenshots are in `app-store/
 >
 > The same tasks are in the web app, so you can start in one and finish in the other.
 >
-> Setting up is free. Starting tasks takes the Self-host plan, a single in-app purchase with no subscription. You need your own accounts with a coding agent, a sandbox provider and GitHub; what they charge is between you and them.
+> Setting up is free. Starting tasks takes the Self-host plan, a single in-app purchase with no subscription. You need your own accounts with a coding agent and a sandbox provider, and GitHub to work on your repos; what they charge is between you and them.
 >
 > Terms: https://lunal.cloud/terms/
 > Privacy: https://lunal.cloud/privacy/
