@@ -145,6 +145,18 @@ export default function Settings() {
         ) : null}
       </Section>
 
+      {/* Ours only: development builds, and admins in the released app. */}
+      {(__DEV__ || me.role === 'ADMIN') && (
+        <Section title="Testing">
+          <Row
+            first
+            title="Try onboarding"
+            tile={<IconTile ios="play" md="play_arrow" />}
+            onPress={() => router.push({ pathname: '/onboarding', params: { trial: '1' } })}
+          />
+        </Section>
+      )}
+
       <View style={styles.help}>
         <Section title="Help">
           <Row

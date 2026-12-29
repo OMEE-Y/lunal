@@ -22,7 +22,7 @@ const COPY: Record<IntroPage, { title: string; line: string }> = {
 }
 
 /** What Lunal does, in a few pages to swipe through, before signing in. Once per phone. */
-export default function Intro({ onDone }: { onDone: (to: 'signup' | 'signin') => void }) {
+export default function Intro({ onDone, onClose }: { onDone: (to: 'signup' | 'signin') => void; onClose?: () => void }) {
   const { width } = useWindowDimensions()
   const pager = useRef<ScrollViewInstance>(null)
   const [index, setIndex] = useState(0)
@@ -47,6 +47,7 @@ export default function Intro({ onDone }: { onDone: (to: 'signup' | 'signin') =>
     <Frame
       page={page}
       onBack={index > 0 ? () => turnTo(index - 1) : undefined}
+      onClose={onClose}
       actions={
         <>
           <Button

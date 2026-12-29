@@ -1,4 +1,4 @@
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
@@ -10,9 +10,11 @@ import Icon from '@/components/Icon'
 import Loader from '@/components/Loader'
 import { LogoTile } from '@/components/Logo'
 import { EnvironmentMark, GithubLink, Marks, Notice, Sticker } from '@/components/onboarding/Art'
+import Intro from '@/components/onboarding/Intro'
 import Frame, { SETUP_PAGES, type SetupPage, Titles } from '@/components/onboarding/Frame'
 import { PlanBuy, PlanMore, PlanPerks, PlanPrice, usePlan } from '@/components/Plan'
 import { Text } from '@/components/Text'
+import { useBilling } from '@/hooks/useBilling'
 import { useEnvironments } from '@/hooks/useEnvironments'
 import { useGithubStatus } from '@/hooks/useGithub'
 import { useGithubConnect } from '@/hooks/useGithubConnect'
@@ -44,16 +46,21 @@ const NEEDED: SetupPage[] = ['github', 'agent', 'sandbox', 'environment']
 /** After signing in: a new account's first steps, then the plan. It opens on the first step that isn't done. */
 export default function Onboarding() {
   const { data: me } = useGetMe()
-  return me ? <Steps me={me} /> : <Loader />
+  // From Settings' Testing: all of it, the intro too, as a new account sees it.
+  const trial = useLocalSearchParams<{ trial?: string }>().trial === '1'
+  const [intro, setIntro] = useState(trial)
+  if (intro) return <Intro onDone={() => setIntro(false)} onClose={() => router.back()} />
+  return me ? <Steps me={me} trial={trial} /> : <Loader />
 }
 
-function Steps({ me }: { me: MeUser }) {
+/** `trial`: every page from the first, and none of it is saved as this account's onboarding. */
+function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
   const steps = useOnboardingSteps(me)
   const save = useSaveOnboarding()
   const { canBuy } = usePurchases()
-  const [step, setStep] = useState<SetupPage | null>(null)
+  const [step, setStep] = useState<SetupPage | null>(trial ? 'heard' : null)
   // Been through it before, and only here for what's missing since.
-  const [again] = useState(!!me.onboardedAt)
+  const [again] = useState(!trial && !!me.onboardedAt)
   const [canAsk, setCanAsk] = useState(false)
   const [asking, setAsking] = useState(false)
   useEffect(() => {
@@ -62,7 +69,7 @@ function Steps({ me }: { me: MeUser }) {
 
   const current = step ?? (steps.loading ? null : steps.next)
   const pages = SETUP_PAGES.filter((id) => {
-    if (id === current) return true
+    if (trial || id === current) return true
     if (again) return NEEDED.includes(id)
     return id === 'notify' ? canAsk : id === 'plan' ? canBuy : true
   })
@@ -71,7 +78,7 @@ function Steps({ me }: { me: MeUser }) {
   const [heard, setHeard] = useState(!saved || PLACES.some((place) => place.name === saved) ? saved : 'Other')
 
   const close = () => {
-    dismissOnboarding(me.id)
+    if (!trial) dismissOnboarding(me.id)
     router.back()
   }
   const go = () => {
@@ -81,13 +88,13 @@ function Steps({ me }: { me: MeUser }) {
   }
   const next = async () => {
     try {
-      if (current === 'heard' && heard !== me.heardFrom) await save.mutateAsync({ heardFrom: heard })
+      if (!trial && current === 'heard' && heard !== me.heardFrom) await save.mutateAsync({ heardFrom: heard })
       if (current === 'notify') {
         setAsking(true)
         await registerForPush(true)
         setAsking(false)
       }
-      if (current === 'star') {
+      if (!trial && current === 'star') {
         // The server only calls it finished with these connected; what was left for later stays for later.
         if (steps.done.github && steps.done.agent && steps.done.sandbox) await save.mutateAsync({ complete: true })
         else dismissOnboarding(me.id)
@@ -108,7 +115,7 @@ function Steps({ me }: { me: MeUser }) {
       </Frame>
     )
   }
-  if (current === 'plan') return <PlanStep onBack={back} onDone={() => router.back()} />
+  if (current === 'plan') return <PlanStep trial={trial} onBack={back} onDone={() => router.back()} />
 
   const needed = NEEDED.includes(current)
   const ready = current === 'heard' ? !!heard : current === 'notify' || current === 'star' || steps.done[current]
@@ -155,8 +162,10 @@ function Steps({ me }: { me: MeUser }) {
 }
 
 /** Last: the plan, led by what they said they want done. */
-function PlanStep({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
-  const plan = usePlan(onDone)
+function PlanStep({ trial, onBack, onDone }: { trial: boolean; onBack?: () => void; onDone: () => void }) {
+  // Trying it out with the plan already: it stays open to be looked at.
+  const [had] = useState(useBilling().data?.licensed)
+  const plan = usePlan(() => (trial && had ? undefined : onDone()))
   return (
     <Frame
       page="plan"
@@ -174,7 +183,7 @@ function PlanStep({ onBack, onDone }: { onBack?: () => void; onDone: () => void 
             <Sticker width={76} />
             <Titles title={goalById(savedGoals()[0])?.plan ?? 'Run your agents from anywhere'} />
           </View>
-          <PlanPrice price={plan.price} centered />
+          <PlanPrice price={plan.price ?? (trial ? '$49.99' : undefined)} centered />
           <View style={styles.perks}>
             <PlanPerks />
           </View>
