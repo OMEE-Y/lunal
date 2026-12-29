@@ -86,14 +86,14 @@ Tracking: no. Everything below is linked to the user and used for App Functional
 
 ## Review notes
 
-Fill in the account and leave it out of this file. It needs a finished task, GitHub, an agent and a sandbox provider connected, and no plan, so the purchase can be tested.
+Fill in the account and leave it out of this file. It needs a finished task, an agent and a sandbox provider connected, and no plan, so the purchase can be tested. GitHub isn't needed: its tasks start in an empty project.
 
-> Lunal is a client for coding agents that run in the user's own cloud sandboxes. It needs accounts with other services, so the demo account already has GitHub, a coding agent and a sandbox provider connected.
+> Lunal is a client for coding agents that run in the user's own cloud sandboxes. It needs accounts with other services, so the demo account already has a coding agent and a sandbox provider connected. GitHub is optional: without it, a task starts in an empty project.
 >
 > 1. Sign in with the email and password above.
 > 2. Open the menu (top left) and tap a thread to see a finished task: its steps, changes, files and terminal.
 > 3. Self-host plan: Settings → Plan, or start a new task. "Restore purchase" is on the same sheet.
-> 4. New task: type "Add a line to the README" and send. The first reply takes about a minute while the sandbox starts.
+> 4. New task: leave "Empty project" picked, type "Make a simple to-do list page" and send. This needs the plan from step 3. The first reply takes about a minute while the sandbox starts.
 > 5. Delete account: Settings, at the bottom. For someone who signs in with Apple it asks for the Apple Account again, to revoke the token.
 >
 > No code is downloaded into or run by the app: agents run on remote machines, and the app shows their output. Sign in with Apple is offered beside Google and GitHub.
