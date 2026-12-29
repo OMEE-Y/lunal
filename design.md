@@ -577,7 +577,7 @@ Tokens live in `mobile/src/lib/theme.ts` (`useColors()`). Shared pieces live in 
 
 **Loading and waiting**
 - **The splash screen stays up until Clerk knows** whether someone is signed in (`mobile/src/app/_layout.tsx`), so the wrong screen never flashes. After 10 seconds without an answer it gives way to **Couldn't connect** and **Try again**. It's the New task screen's sticker, 104px wide, on the app's background (`#ffffff`, `#111113` in dark).
-- **The app icon** is the statue on white, filling the square from its bottom edge, redrawn sharp from `web/public/logo.png`; on `#111113` for iOS's dark icons and in grays for tinted ones, and cut out on white for Android's.
+- **The app icon** is the statue on white, filling the square from its bottom edge, redrawn sharp from `web/public/logo.png`; on `#111113` for iOS's dark icons and in grays for tinted ones, and cut out on white for Android's. It has the logo's outline: black on white, white on the dark and tinted ones (22px of 1024), running off the bottom edge with the statue.
 - **Full-screen loading is web's coin** (`web/public/coin.webp` and `coin-back.webp`) turning on its vertical axis, 2.4s, still with Reduce Motion, with no text. Until it's ported, `mobile/src/components/Loader.tsx` shows a small `fgSubtle` spinner, with a short line under it only where it helps ("Signing you in…").
 - **Lists load as skeletons**, not spinners: rows shaped like the real ones, in 14% of the text color, pulsing together.
 - **An agent at work shows three bouncing dots**, as on web. A button that's working swaps its label for a spinner of the label's color, at the same size.
