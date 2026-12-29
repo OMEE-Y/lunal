@@ -7,13 +7,14 @@ import Icon from '@/components/Icon'
 import Loader from '@/components/Loader'
 import Page from '@/components/Page'
 import { PlanBuy, PlanCard, PlanMore, usePlan } from '@/components/Plan'
+import { STORE_NAME } from '@/lib/store'
 import { useColors } from '@/lib/theme'
 
 /** The Self-host plan, on its own. */
 export default function Plan() {
   const c = useColors()
   const plan = usePlan(() => router.back())
-  // The App Store takes a moment to answer, just after the app opens.
+  // The store takes a moment to answer, just after the app opens.
   const [waited, setWaited] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), 8000)
@@ -47,7 +48,7 @@ export default function Plan() {
           ios="exclamationmark.circle"
           md="error"
           title="Not available now"
-          line="The App Store can’t be reached. Try again later."
+          line={`${STORE_NAME} can’t be reached. Try again later.`}
         />
       )}
     </>

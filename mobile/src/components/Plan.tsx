@@ -7,10 +7,11 @@ import { type Billing, useBilling } from '@/hooks/useBilling'
 import { type PurchaseResult, usePurchases } from '@/hooks/usePurchases'
 import { haptics, notify } from '@/lib/feedback'
 import { openPage, PRIVACY_URL, TERMS_URL } from '@/lib/legal'
+import { STORE_ACCOUNT } from '@/lib/store'
 import { useColors } from '@/lib/theme'
 
 /*
- * The Self-host plan, bought through the App Store: what its own screen (/plan)
+ * The Self-host plan, bought through the App Store or Google Play: what its own screen (/plan)
  * and the end of onboarding both show.
  */
 
@@ -26,11 +27,11 @@ const PERKS = [
   'Priority support',
 ]
 
-/** What to say when it didn't end with the plan; closing Apple's sheet needs nothing said. */
+/** What to say when it didn't end with the plan; closing the store's sheet needs nothing said. */
 const SAID: Partial<Record<PurchaseResult, [title: string, message: string]>> = {
   pending: ['Waiting for approval', 'You’ll have the plan as soon as the purchase is approved.'],
-  taken: ['Already used', 'This Apple Account’s purchase belongs to another Lunal account. Sign in to that one to use it.'],
-  none: ['Nothing to restore', 'This Apple Account hasn’t bought the Self-host plan.'],
+  taken: ['Already used', `This ${STORE_ACCOUNT}’s purchase belongs to another Lunal account. Sign in to that one to use it.`],
+  none: ['Nothing to restore', `This ${STORE_ACCOUNT} hasn’t bought the Self-host plan.`],
   failed: ['That didn’t go through', 'If you were charged, tap Restore purchase, or open the app again later. You won’t be charged twice.'],
 }
 
@@ -44,8 +45,8 @@ const money = (amount: number, currency: string) =>
   }).format(amount)
 
 /**
- * The App Store's price, and the full one it's down from, as on the web. In another currency
- * than the web's, that's as much more as it is there. Without the App Store, the web's price.
+ * The store's price, and the full one it's down from, as on the web. In another currency
+ * than the web's, that's as much more as it is there. Without the store, the web's price.
  */
 const priceOf = (product: { price?: number | null; currency: string; displayPrice: string } | undefined, billing: Billing | undefined) => {
   const web = billing?.price ? { amount: billing.price.amount / 100, currency: billing.price.currency.toUpperCase() } : null
