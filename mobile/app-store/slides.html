@@ -32,8 +32,11 @@ const phone=(img,w=1010,t=740,inner='')=>`<div class="phone" style="--w:${w}px;-
 const crop=(img,y0,h,w,top)=>`<div class="card" style="left:${(1320-w)/2}px;top:${top}px;width:${w}px;height:${h*w/1320}px;background:#fff"><img src="raw/${img}.png" style="left:0;top:${-y0*w/1320}px;width:${w}px"></div>`
 const tile=(id,x,y,s,r=0)=>`<div class="tile" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;transform:rotate(${r}deg)">${mark(id,s*.56)}</div>`
 let M
+// Agents in a circle around the logo, on the intro.
+const R=510
+const ring=(ids,cx,cy,r,size,from)=>ids.map((id,k)=>{const t=(from+k*360/ids.length)*Math.PI/180;return tile(id,cx+r*Math.cos(t)-size/2,cy+r*Math.sin(t)-size/2,size)}).join('')
 const slides=[
- {clean:1,h:'',p:'',b:()=>`<h1 style="top:320px;font-size:250px;line-height:1;letter-spacing:-.045em">Lunal</h1><h2 style="top:636px;font-size:74px;color:rgb(255 255 255/.8)">Coding agents in the cloud</h2><img class="abs" src="marble.webp" style="left:50%;transform:translateX(-47.5%);width:1040px;bottom:140px">`},
+ {clean:1,h:'',p:'',b:()=>`<h1 style="top:270px;font-size:240px;line-height:1;letter-spacing:-.045em">Lunal</h1><h2 style="top:570px;font-size:70px;color:rgb(255 255 255/.8)">Your coding agents in the cloud</h2><div class="abs" style="left:${660-R}px;top:${1540-R}px;width:${2*R}px;height:${2*R}px;border-radius:50%;border:3px solid rgb(255 255 255/.14)"></div><img class="abs" src="sticker.webp" style="left:50%;top:1540px;width:530px;transform:translate(-50%,-50%)">`+ring(['claude-code','codex','gemini','cursor','copilot','opencode','qwen','goose'],660,1540,R,186,-90)},
  {h:'Close your<br>laptop',p:'Your agents keep working in the cloud.',b:()=>phone('steps')+tile('claude-code',40,1130,190,-8)+tile('codex',1092,1010,176,7)+tile('gemini',22,1590,160,6)+tile('cursor',1122,1440,172,-6)+tile('copilot',1120,1960,164,8)+tile('opencode',14,2170,158,-7)},
  {h:'Every task gets<br>its own sandbox',p:'Nothing runs on your computer.',b:()=>phone('running')},
  {h:'Put your<br>phone away',p:'Lunal tells you when an agent is done.',b:()=>phone('',1010,740,lock())},
