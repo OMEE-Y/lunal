@@ -1,93 +1,146 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { IconType } from 'react-icons'
-import { FaDiscord, FaFacebook, FaGithub, FaInstagram, FaLinkedin, FaXTwitter } from 'react-icons/fa6'
+import { FaDiscord, FaFacebook, FaGithub, FaInstagram, FaLinkedin, FaRegStar, FaStar, FaUserGroup, FaXTwitter } from 'react-icons/fa6'
+import { buttonClass } from '@/components/ui/classes'
 import { cx } from '@/components/ui/cx'
-import { IconArrowUpRight, IconCheck } from '@/icons'
 
-interface Place {
-  name: string
-  href: string
-  Icon: IconType
-  /** Its brand's color; without one, the text's. */
-  className?: string
+const REPO = 'lunal-cloud/lunal'
+const INVITE = '3jJSy3HWX9'
+
+const FOLLOW: { name: string; href: string; Icon: IconType }[] = [
+  { name: 'X (Twitter)', href: 'https://x.com/uselunal', Icon: FaXTwitter },
+  { name: 'LinkedIn', href: 'https://www.linkedin.com/company/uselunal/', Icon: FaLinkedin },
+  { name: 'Instagram', href: 'https://www.instagram.com/uselunal', Icon: FaInstagram },
+  { name: 'Facebook', href: 'https://www.facebook.com/profile.php?id=61597937787655', Icon: FaFacebook },
+]
+
+const NEW_TAB = { target: '_blank', rel: 'noreferrer' }
+
+/** A number from a public API (no sign-in, nothing sent), or undefined: the tile then just goes without it. */
+function useCount(url: string, field: string) {
+  return useQuery({
+    queryKey: ['community', url],
+    queryFn: async () => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`${response.status}`)
+      const count = ((await response.json()) as Record<string, unknown>)[field]
+      return typeof count === 'number' ? count : null
+    },
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  }).data
 }
 
-/** The two that matter most, as tiles. */
-const MAIN: (Place & { line: string })[] = [
-  {
-    name: 'Star on GitHub',
-    line: 'It helps more people find Lunal.',
-    href: 'https://github.com/lunal-cloud/lunal',
-    Icon: FaGithub,
-  },
-  {
-    name: 'Join the Discord',
-    line: 'Get help and share ideas.',
-    href: 'https://discord.gg/3jJSy3HWX9',
-    Icon: FaDiscord,
-    className: 'text-[#5865f2]',
-  },
-]
-
-const FOLLOW: Place[] = [
-  { name: 'X (Twitter)', href: 'https://x.com/uselunal', Icon: FaXTwitter },
-  { name: 'LinkedIn', href: 'https://www.linkedin.com/company/uselunal/', Icon: FaLinkedin, className: 'text-[#0a66c2]' },
-  { name: 'Instagram', href: 'https://www.instagram.com/uselunal', Icon: FaInstagram, className: 'text-[#e4405f]' },
-  {
-    name: 'Facebook',
-    href: 'https://www.facebook.com/profile.php?id=61597937787655',
-    Icon: FaFacebook,
-    className: 'text-[#1877f2]',
-  },
-]
-
-/** Onboarding's last step: where Lunal is, each a link that opens beside the app. None of it is needed to finish. */
+/** Onboarding's last step: GitHub and Discord as tiles, and where else to follow Lunal. None of it is needed to finish. */
 export default function Community() {
-  const [opened, setOpened] = useState<string[]>([])
-  const link = (place: Place) => ({
-    href: place.href,
-    target: '_blank',
-    rel: 'noreferrer',
-    onClick: () => setOpened((names) => [...names, place.name]),
-  })
+  const stars = useCount(`https://api.github.com/repos/${REPO}`, 'stargazers_count')
+  const members = useCount(`https://discord.com/api/v10/invites/${INVITE}?with_counts=true`, 'approximate_member_count')
+  const [starred, setStarred] = useState(false)
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2">
-        {MAIN.map((place) => (
-          <a
-            key={place.name}
-            {...link(place)}
-            className="relative flex flex-col items-center rounded-xl bg-surface px-2 pt-4 pb-3.5 text-center shadow-card transition-colors hover:bg-surface-hover"
-          >
-            <span className="grid size-10 place-items-center rounded-xl bg-wash">
-              <place.Icon className={cx('size-5', place.className)} aria-hidden />
+        <Tile
+          href={`https://github.com/${REPO}`}
+          onClick={() => setStarred(true)}
+          mark={<FaGithub className="size-5" />}
+          count={stars}
+          unit="stars"
+          // An outline that turns gold under the cursor, and stays gold once opened.
+          countIcon={
+            <span className="relative size-3.5 transition-transform duration-200 group-hover:scale-110 group-hover:-rotate-12 motion-reduce:transform-none">
+              <FaRegStar className="absolute inset-0 size-3.5" />
+              <FaStar
+                className={cx(
+                  'absolute inset-0 size-3.5 text-[#e3b341] transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100',
+                  !starred && 'opacity-0',
+                )}
+              />
             </span>
-            <span className="mt-2 text-[13px] font-medium">{place.name}</span>
-            <span className="mt-0.5 text-[12px] leading-4 text-fg-muted">{place.line}</span>
-            {/* An arrow out, then a check once it's been opened. */}
-            {opened.includes(place.name) ? (
-              <span className="absolute top-2 right-2 grid size-4 place-items-center rounded-full bg-success-soft text-success">
-                <IconCheck className="size-2.5" />
-              </span>
-            ) : (
-              <IconArrowUpRight className="absolute top-2 right-2 size-4 text-fg-subtle" aria-hidden />
-            )}
-          </a>
-        ))}
+          }
+          title={starred ? 'Thanks for the support!' : 'Star on GitHub'}
+          line="Help more people find Lunal."
+        />
+        <Tile
+          href={`https://discord.gg/${INVITE}`}
+          mark={<FaDiscord className="size-5 text-[#5865f2]" />}
+          count={members}
+          unit="members"
+          countIcon={<FaUserGroup className="size-3.5" />}
+          title="Join the Discord"
+          line="Get help and share ideas."
+        />
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {FOLLOW.map((place) => (
-          <a
-            key={place.name}
-            {...link(place)}
-            className="flex h-10 items-center justify-center gap-2 rounded-[9px] bg-surface px-2 text-[13px] font-medium shadow-card transition-colors hover:bg-surface-hover"
-          >
-            <place.Icon className={cx('size-4 shrink-0', place.className)} aria-hidden />
-            {place.name}
-          </a>
-        ))}
+
+      {/* The rest, on one quiet row, as tall as the agents' "more" row. */}
+      <div className="flex h-11 items-center justify-between rounded-xl bg-surface pr-2 pl-4 shadow-card">
+        <span className="text-[13px] text-fg-muted">Follow Lunal</span>
+        <span className="flex items-center gap-1">
+          {FOLLOW.map(({ name, href, Icon }) => (
+            <a
+              key={name}
+              href={href}
+              {...NEW_TAB}
+              title={name}
+              aria-label={`Lunal on ${name}`}
+              className={buttonClass({ variant: 'ghost', size: 'sm', iconOnly: true })}
+            >
+              <Icon aria-hidden />
+            </a>
+          ))}
+        </span>
       </div>
     </div>
+  )
+}
+
+function Tile({
+  href,
+  onClick,
+  mark,
+  count,
+  unit,
+  countIcon,
+  title,
+  line,
+}: {
+  href: string
+  onClick?: () => void
+  mark: React.ReactNode
+  count: number | null | undefined
+  unit: string
+  countIcon: React.ReactNode
+  title: string
+  line: string
+}) {
+  return (
+    <a
+      href={href}
+      {...NEW_TAB}
+      onClick={onClick}
+      className="group flex flex-col rounded-xl bg-surface p-4 shadow-card transition-[box-shadow,background-color] duration-150 hover:bg-surface-hover hover:shadow-card-hover"
+    >
+      <span className="flex items-start justify-between" aria-hidden>
+        <span className="grid size-10 place-items-center rounded-xl bg-wash">{mark}</span>
+        {/* Fades in when it's known; its room is there from the start. */}
+        <span
+          className={cx(
+            'flex h-6 items-center gap-1.5 rounded-full bg-wash px-2 text-[12px] font-medium text-fg-muted tabular-nums transition-opacity duration-300',
+            typeof count !== 'number' && 'opacity-0',
+          )}
+        >
+          {countIcon}
+          {count?.toLocaleString('en-US')}
+        </span>
+      </span>
+      <span className="mt-4 text-[13.5px] leading-5 font-medium">{title}</span>
+      <span className="text-[12.5px] leading-[18px] text-fg-muted">{line}</span>
+      {typeof count === 'number' && (
+        <span className="sr-only">
+          {count} {unit}
+        </span>
+      )}
+    </a>
   )
 }

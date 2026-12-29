@@ -46,7 +46,7 @@ const COPY: Record<StepId, { title: string; subtitle: string }> = {
   agent: { title: 'Add a coding agent', subtitle: 'Your own subscription or API key: Claude Code, Codex and more.' },
   sandbox: { title: 'Choose a sandbox provider', subtitle: 'The machines your agents run in. They bill to your own account.' },
   environment: { title: 'Add an environment', subtitle: 'The repos a task starts from, with their setup script and variables.' },
-  star: { title: 'Join the community', subtitle: 'Star the repo, say hi on Discord, or follow along. All optional.' },
+  star: { title: 'Join the community', subtitle: 'Come say hi and hear what’s new. All optional.' },
 }
 
 /**
