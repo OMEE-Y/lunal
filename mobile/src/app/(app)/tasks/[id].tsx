@@ -48,7 +48,7 @@ import {
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
 import { useAttachments } from '@/lib/attachments'
 import { confirmDestructive, haptics, notify } from '@/lib/feedback'
-import { lastChat, rememberChat } from '@/lib/lastChat'
+import { lastChat, onOpenChat, rememberChat } from '@/lib/lastChat'
 import { type LiveRun, useLivePart } from '@/lib/liveRun'
 import { getPref, setPref, useAccessMode } from '@/lib/prefs'
 import { useColors } from '@/lib/theme'
@@ -118,6 +118,16 @@ function OpenTask({ task }: { task: Task }) {
     if (id !== chat?.id) setTyping(false)
     if (!isPendingChat(id)) rememberChat(task.id, id)
   }
+
+  // Opened from a notification or search, on a chat of theirs.
+  useEffect(
+    () =>
+      onOpenChat(task.id, (id) => {
+        setChatId(id)
+        setTyping(false)
+      }),
+    [task.id],
+  )
 
   // The agent changes files while it runs: read them again when a run ends. Its account's limits change too.
   const [lastStatus, setLastStatus] = useState(task.status)

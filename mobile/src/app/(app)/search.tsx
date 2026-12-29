@@ -6,7 +6,7 @@ import Icon from '@/components/Icon'
 import { Text, TextInput } from '@/components/Text'
 import ThreadRow from '@/components/ThreadRow'
 import { searchWords, THREADS_MAX, type ThreadSearchResult, useTasks, useThreadSearch } from '@/hooks/useTasks'
-import { rememberChat } from '@/lib/lastChat'
+import { openChat } from '@/lib/lastChat'
 import { noFocusRing, useColors } from '@/lib/theme'
 
 /** Search: threads by their title at once, then by what was said in them, from the server. */
@@ -85,7 +85,7 @@ function Result({ result: { task, match }, words }: { result: ThreadSearchResult
         accessibilityRole="button"
         accessibilityLabel={`${match.source === 'user' ? 'You' : 'Agent'}: ${match.snippet}`}
         onPress={() => {
-          rememberChat(task.id, match.chatId)
+          openChat(task.id, match.chatId)
           router.navigate({ pathname: '/tasks/[id]', params: { id: task.id } })
         }}
         style={({ pressed }) => [styles.match, { borderLeftColor: c.borderStrong }, pressed && { backgroundColor: c.wash }]}

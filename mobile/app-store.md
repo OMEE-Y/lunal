@@ -6,7 +6,7 @@ What goes in each field of App Store Connect. The screenshots are in `app-store/
 
 | Field | Value |
 | --- | --- |
-| Name | Lunal: Coding Agents |
+| Name | Lunal: Cloud Coding Agents |
 | Subtitle | Run them from your phone |
 | Bundle ID | cloud.lunal.app |
 | Primary category | Developer Tools |
@@ -23,7 +23,7 @@ What goes in each field of App Store Connect. The screenshots are in `app-store/
 
 **Keywords**
 
-> ai,developer,code,programming,github,git,terminal,devops,remote,cloud,sandbox,pull request,ide
+> ai,developer,code,programming,github,git,terminal,devops,remote,sandbox,pull request,ide
 
 **Description**
 
@@ -37,6 +37,7 @@ What goes in each field of App Store Connect. The screenshots are in `app-store/
 >
 > EVERYTHING ON YOUR PHONE
 > • Follow the agent step by step, and steer it while it works
+> • Get a notification when it finishes
 > • Read the changes as a diff, then commit, push and open a pull request
 > • Browse and edit files
 > • Use a real terminal
@@ -81,6 +82,7 @@ Tracking: no. Everything below is linked to the user and used for App Functional
 | Other User Content | Tasks, messages, files, environments |
 | Customer Support | Feedback and bug reports |
 | Purchase History | Whether the plan was bought |
+| Device ID | The phone's notification token, if they allow notifications |
 
 ## Review notes
 

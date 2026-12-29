@@ -50,6 +50,7 @@
         }
       ],
       "expo-sqlite",
+      ["expo-notifications", { "icon": "./assets/images/android-icon-monochrome.png", "color": "#111113" }],
       [
         "expo-image-picker",
         {

@@ -32,6 +32,7 @@ import { callDaemon, daemonStatus } from './daemon-gateway.js'
 import { callSandbox, ensureDaemon } from './daemon-service.js'
 import { environmentRepos, environmentVars, getEnvironment, repoEnvironmentVars } from './environment-service.js'
 import type { RepoRef } from './github-service.js'
+import { notifyRunEnded } from './push-service.js'
 import { prepareRepos, sandboxRepos, writeRepoEnvFiles } from './repo-service.js'
 import { environmentScriptsDone, runEnvironmentScripts } from './script-service.js'
 import { ensureGitLogin, freshenGitLogin } from './git-login.js'
@@ -1044,7 +1045,10 @@ const endRun = (
       closeAwaiting(chatId)
       dropHeldSteers(messageId)
     })
-    .then(() => settleTask(taskId, outcome.status === 'DONE' ? 'IDLE' : 'FAILED'))
+    .then(async ([message]) => {
+      void notifyRunEnded(message).catch((error: unknown) => console.warn('[push]', error instanceof Error ? error.message : error))
+      await settleTask(taskId, outcome.status === 'DONE' ? 'IDLE' : 'FAILED')
+    })
     // The task or chat may have been deleted meanwhile.
     .catch(() => {})
 
