@@ -32,6 +32,7 @@ import { buttonClass, fieldClass } from '@/components/ui/classes'
 import { cx } from '@/components/ui/cx'
 import { useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
 import {
+  EMPTY_PROJECT,
   useCreateEnvironment,
   useDeleteEnvironment,
   useEnvironment,
@@ -173,7 +174,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const scriptTarget = scriptPlaces.includes(scriptFor) ? scriptFor : ''
   // In plain words: "Whole environment", "furlo" (the whole repo), "furlo › core" (a folder in it).
   const scriptLabel = (key: string) => {
-    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? 'Repo')
+    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? (repoRows.length ? 'Repo' : 'Project'))
     const [repo = '', folder] = key.split('#')
     const name = repo.split('/')[1] ?? repo
     return folder ? `${name} › ${folder.split('/').join(' › ')}` : name
@@ -264,7 +265,10 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const saving = create.isPending || update.isPending
 
   const save = async () => {
-    if (!picked.length) return toast.error('Pick a repository')
+    // No rows at all is an empty project; a row left blank is a repo still to pick.
+    if (!picked.length && repoRows.length) {
+      return toast.error('Pick a repository', { description: 'Or remove the row, to start tasks in an empty project.' })
+    }
     if (badVar) return toast.error(`${badVar.key} isn't a valid variable name`)
     if (twice) return toast.error(`${twice.key} is there twice${twice.repo ? ` for ${twice.repo}` : ''}`)
     // A saved variable left blank keeps its value.
@@ -356,7 +360,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
               aria-label="Name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={picked.map((row) => row.fullName).join(', ') || 'my-app'}
+              placeholder={picked.map((row) => row.fullName).join(', ') || (repoRows.length ? 'my-app' : EMPTY_PROJECT)}
               maxLength={80}
               className={fieldClass('sm', 'w-full sm:max-w-64')}
             />
@@ -380,6 +384,12 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
       >
         {/* Compact rows like the variables: the repo, a "from <branch>" tag only when it isn't the default, a menu. */}
         <div className={cx(cardClass, 'py-1.5')}>
+          {!repoRows.length && (
+            <p className="flex min-h-9 items-center gap-2.5 px-4 py-1 text-[13px] text-fg-muted">
+              <IconFolder className="size-4 shrink-0 text-fg-subtle" />
+              No repo: each task starts in its own empty project. No GitHub needed.
+            </p>
+          )}
           {repoRows.map((row, i) => (
             // A phone: the repo (and its ×), its branch on a line of its own under it.
             <div
@@ -407,22 +417,22 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
               <div className="w-full shrink-0 max-sm:order-1 sm:w-44">
                 <BranchSelect repo={row.fullName || null} value={row.branch} onChange={(branch) => setRow(i, { branch })} />
               </div>
-              {repoRows.length > 1 && (
-                <IconButton
-                  label={`Remove ${row.fullName || 'repository'}`}
-                  // Red on hover: it removes.
-                  className="hover:bg-danger-soft! hover:text-danger!"
-                  onClick={() => setRepoRows((rows) => rows.filter((_, j) => j !== i))}
-                >
-                  <IconClose />
-                </IconButton>
-              )}
+              {/* The last one too: without repos, tasks start in an empty project. */}
+              <IconButton
+                label={`Remove ${row.fullName || 'repository'}`}
+                // Red on hover: it removes.
+                className="hover:bg-danger-soft! hover:text-danger!"
+                onClick={() => setRepoRows((rows) => rows.filter((_, j) => j !== i))}
+              >
+                <IconClose />
+              </IconButton>
             </div>
           ))}
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Branches" description="Where the agent commits and pushes.">
+      {/* An empty project has one branch, and nowhere to push. */}
+      <SettingsSection title="Branches" description="Where the agent commits and pushes." className={cx(!repoRows.length && 'hidden')}>
         <div className={rowsClass}>
           <SettingRow
             title="Work on"

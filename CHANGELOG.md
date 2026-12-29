@@ -9,6 +9,8 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- GitHub is optional now: pick **Start without GitHub** in onboarding, or **Empty project** on a new task, and the agent builds in an empty project on your sandbox. It's saved whole when an unused sandbox is deleted, and comes back with your next message.
+- An environment can have no repositories: its tasks start in an empty project.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
 ## web 0.1.0-beta.37 - 2026-12-29

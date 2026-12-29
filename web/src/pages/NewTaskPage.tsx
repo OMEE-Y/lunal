@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRepoBranches } from '@/hooks/useGithub'
 import { FaApple, FaLinux, FaWindows } from 'react-icons/fa'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { IconAdd, IconBranch, IconLayers, IconLock, IconSettings } from '@/icons'
+import { IconAdd, IconBranch, IconFolder, IconLayers, IconLock, IconSettings } from '@/icons'
 import AgentMenu from '@/components/tasks/AgentMenu'
 import ConnectProviderDialog from '@/components/providers/ConnectProviderDialog'
 import SandboxLogo from '@/components/providers/SandboxLogo'
@@ -12,7 +12,7 @@ import UsageButton from '@/components/agents/UsageButton'
 import NestedMenu from '@/components/tasks/NestedMenu'
 import Composer from '@/components/tasks/Composer'
 import { useAttachments } from '@/components/tasks/Attachments'
-import { useEnvironments } from '@/hooks/useEnvironments'
+import { EMPTY_PROJECT, isEmptyProject, startsFrom, useEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
 import { useBackgroundImage, useSettings } from '@/hooks/useSettings'
 import { useGithubStatus } from '@/hooks/useGithub'
 import {
@@ -61,6 +61,7 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const github = useGithubStatus()
   const githubReady = github.data?.configured === true && github.data.connected && !github.data.needsReconnect
   const environments = useEnvironments()
+  const emptyProject = useEmptyProject()
   const credentials = useCredentials()
   const providers = useProviderCatalog()
   const agents = useAgentCatalog()
@@ -170,9 +171,12 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const sizeLabel = fixedLabel ?? (shownMachine && machineLabel(shownMachine))
 
   const loading = github.isLoading || credentials.isLoading || environments.isLoading
+  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. */
+  const fromEmpty = !!environment && isEmptyProject(environment)
   // What a first task needs, in onboarding's order. A server without the GitHub App has nothing to connect there.
+  const githubDone = githubReady || github.data?.configured === false || fromEmpty
   const setup = [
-    { label: 'Connect GitHub', done: githubReady || github.data?.configured === false },
+    { label: 'Connect GitHub', done: githubDone },
     { label: 'Add a coding agent', done: agentKeys.length > 0 },
     { label: 'Add a sandbox provider', done: sandboxKeys.length > 0 },
   ]
@@ -184,7 +188,7 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const submit = async () => {
     if (needsOnboarding) {
       saveNewTaskDraft({ text: prompt, environmentId: environmentId || undefined, updatedAt: new Date().toISOString() })
-      return navigate('/onboarding')
+      return navigate('/onboarding', { state: environment && !githubDone ? { step: 'github' } : null })
     }
     if (!environment) return
     if (needsPlan) return setPlanOpen(true)
@@ -231,7 +235,19 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
     }
   }
 
+  const startEmpty = async () => {
+    try {
+      setEnvironmentId((await emptyProject.open()).id)
+    } catch (error) {
+      toast.error("Couldn't set up an empty project", { description: apiErrorMessage(error) })
+    }
+  }
+
   const environmentActions = [
+    // Starting without a repo: made when it's first picked, then it's in the list like any other.
+    ...(environments.data && !emptyProject.existing
+      ? [{ label: EMPTY_PROJECT, icon: <IconFolder />, onSelect: () => void startEmpty() }]
+      : []),
     { label: 'New environment', icon: <IconAdd />, onSelect: () => navigate('/environments/new') },
     { label: 'Manage environments', icon: <IconSettings />, onSelect: () => navigate('/environments') },
   ]
@@ -300,15 +316,15 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
             <span className="rounded-lg bg-background/40 backdrop-blur-md">
               <ChipSelect
                 label="Environment"
-                icon={<IconLayers />}
+                icon={fromEmpty ? <IconFolder /> : <IconLayers />}
                 value={environment?.id ?? ''}
                 placeholder="Environment"
                 onChange={setEnvironmentId}
                 searchable={(environments.data?.length ?? 0) > 6}
                 menuWidth="w-80"
                 options={(environments.data ?? []).map((e) => {
-                  const repos = e.repos.map((repo) => repo.fullName).join(', ')
-                  return { value: e.id, label: e.name, hint: e.name === repos ? undefined : repos }
+                  const from = isEmptyProject(e) ? 'no repo' : startsFrom(e)
+                  return { value: e.id, label: e.name, hint: e.name === from ? undefined : from }
                 })}
                 actions={environmentActions}
               />
@@ -347,8 +363,10 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
               autoFocus={!backdrop}
               minRows={3}
               attachments={attachments}
-              placeholder="Describe a change, a bug to fix, or a question about the code…"
-              phonePlaceholder="Describe a change or ask a question…"
+              placeholder={
+                fromEmpty ? 'Describe what you want to build…' : 'Describe a change, a bug to fix, or a question about the code…'
+              }
+              phonePlaceholder={fromEmpty ? 'Describe what to build…' : 'Describe a change or ask a question…'}
               commands={chosenKey?.commands?.length ? chosenKey.commands : agent?.commands}
               modelPicker={{
                 agent,

@@ -13,13 +13,14 @@ import GithubConnect from '@/components/onboarding/GithubConnect'
 import ConnectorSelect from '@/components/onboarding/ConnectorSelect'
 import { Loading } from '@/components/ui/Spinner'
 import { cx } from '@/components/ui/cx'
-import { IconAdd, IconCheck, IconClose, IconLayers } from '@/icons'
-import { useEnvironments } from '@/hooks/useEnvironments'
+import { IconAdd, IconCheck, IconClose, IconFolder, IconLayers } from '@/icons'
+import { isEmptyProject, startsFrom, useEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
 import Button, { IconButton } from '@/components/ui/Button'
 import { useGithubStatus } from '@/hooks/useGithub'
 import { useSaveOnboarding, type MeUser } from '@/hooks/useMe'
 import { useAgentCatalog, useCredentials, useProviderCatalog } from '@/hooks/useProviders'
-import { ONBOARDING_STEPS as STEPS, useOnboardingSteps, type OnboardingStep as StepId } from '@/hooks/useOnboarding'
+import { useOnboardingSteps } from '@/hooks/useOnboarding'
+import type { OnboardingStep as StepId } from '@/lib/onboarding'
 import { apiErrorMessage } from '@/lib/apiError'
 import { toast } from '@/lib/toast'
 
@@ -52,8 +53,9 @@ const COPY: Record<StepId, { title: string; subtitle: string }> = {
 /**
  * New accounts go through this before anything else, as a page in the app:
  * where they heard of us, GitHub, a coding agent, a sandbox provider, then an
- * environment. It reopens where it was left (GitHub sends you away and
- * back) until it's finished.
+ * environment. GitHub can wait: without it, tasks start in an empty project
+ * and there's no environment step. It reopens where it was left (GitHub sends
+ * you away and back) until it's finished.
  */
 export default function OnboardingScreen({
   me,
@@ -74,12 +76,14 @@ export default function OnboardingScreen({
   const save = useSaveOnboarding()
 
   const steps = useOnboardingSteps(me)
+  const STEPS = steps.steps
+  const emptyProject = useEmptyProject()
   const loading = steps.loading || agents.isLoading || providers.isLoading
   const done = steps.done
 
-  // Opens on the first step not done yet; from then on, Back and Continue move it.
-  const [step, setStep] = useState<StepId | null>(null)
-  const current = step ?? (loading ? null : steps.next)
+  // Opens on the first step not done yet, or the one it was opened for; from then on, Back and Continue move it.
+  const [step, setStep] = useState<StepId | null>(() => (location.state as { step?: StepId } | null)?.step ?? null)
+  const current = loading ? null : step && STEPS.includes(step) ? step : steps.next
   const index = current ? STEPS.indexOf(current) : 0
 
   // Where you heard of us: one of the choices (anything else saved before counts as Other).
@@ -103,6 +107,16 @@ export default function OnboardingScreen({
       go(STEPS[index + 1]!)
     } catch (error) {
       toast.error("Couldn't save that", { description: apiErrorMessage(error) })
+    }
+  }
+
+  /** Without GitHub: the environment its tasks start in is made here, then on to the next step. */
+  const startWithoutGithub = async () => {
+    try {
+      await emptyProject.open()
+      go('agent')
+    } catch (error) {
+      toast.error("Couldn't set up an empty project", { description: apiErrorMessage(error) })
     }
   }
 
@@ -186,7 +200,17 @@ export default function OnboardingScreen({
 
                     <div className="mt-4">
                       {current === 'heard' && <HeardFrom choice={choice} onChoice={setChoice} />}
-                      {current === 'github' && <GithubConnect status={github.data} returnTo={location.pathname + location.search} />}
+                      {current === 'github' && (
+                        <GithubConnect
+                          status={github.data}
+                          returnTo={location.pathname + location.search}
+                          without={{
+                            chosen: steps.withoutGithub,
+                            pending: emptyProject.pending,
+                            onChoose: () => void startWithoutGithub(),
+                          }}
+                        />
+                      )}
                       {current === 'agent' && (
                         <ConnectorSelect kind="AGENT" catalog={agents.data ?? []} credentials={credentials.data ?? []} />
                       )}
@@ -272,9 +296,14 @@ function HeardFrom({ choice, onChoice }: { choice: string; onChoice: (value: str
   )
 }
 
-/** The environments made so far, and a way to make one (its form, then back here). */
+/** The environments made so far, and a way to make one: its form (then back here), or an empty project in one click. */
 function AddEnvironment() {
   const environments = useEnvironments()
+  const emptyProject = useEmptyProject()
+  const addEmpty = () =>
+    void emptyProject
+      .open()
+      .catch((error: unknown) => toast.error("Couldn't set up an empty project", { description: apiErrorMessage(error) }))
   const list = environments.data ?? []
   return (
     <div className="flex flex-col gap-3">
@@ -283,11 +312,11 @@ function AddEnvironment() {
           {list.map((e, i) => (
             <div key={e.id} className={cx('flex items-center gap-3 px-4 py-3', i > 0 && 'border-t border-border')}>
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-wash text-fg-muted [&>svg]:size-4">
-                <IconLayers />
+                {isEmptyProject(e) ? <IconFolder /> : <IconLayers />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-medium">{e.name}</span>
-                <span className="block truncate text-[12.5px] text-fg-muted">{e.repos.map((r) => r.fullName).join(', ')}</span>
+                <span className="block truncate text-[12.5px] text-fg-muted">{startsFrom(e)}</span>
               </span>
               <span className="grid size-5 shrink-0 place-items-center rounded-full bg-success-soft text-success">
                 <IconCheck className="size-3" />
@@ -303,6 +332,18 @@ function AddEnvironment() {
         <IconAdd className="size-4 text-fg-muted" />
         {list.length ? 'Add another environment' : 'New environment'}
       </Link>
+      {environments.data && !emptyProject.existing && (
+        <button
+          type="button"
+          onClick={addEmpty}
+          disabled={emptyProject.pending}
+          className="flex h-11 items-center gap-2.5 rounded-xl bg-surface px-4 text-left text-[13.5px] font-medium shadow-card transition-shadow hover:shadow-card-hover disabled:opacity-60"
+        >
+          <IconFolder className="size-4 text-fg-muted" />
+          Empty project
+          <span className="font-normal text-fg-subtle">no repo needed</span>
+        </button>
+      )}
     </div>
   )
 }
