@@ -174,7 +174,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const scriptTarget = scriptPlaces.includes(scriptFor) ? scriptFor : ''
   // In plain words: "Whole environment", "furlo" (the whole repo), "furlo › core" (a folder in it).
   const scriptLabel = (key: string) => {
-    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? (repoRows.length ? 'Repo' : 'Project'))
+    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? 'Project')
     const [repo = '', folder] = key.split('#')
     const name = repo.split('/')[1] ?? repo
     return folder ? `${name} › ${folder.split('/').join(' › ')}` : name
@@ -265,10 +265,6 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const saving = create.isPending || update.isPending
 
   const save = async () => {
-    // No rows at all is an empty project; a row left blank is a repo still to pick.
-    if (!picked.length && repoRows.length) {
-      return toast.error('Pick a repository', { description: 'Or remove the row, to start tasks in an empty project.' })
-    }
     if (badVar) return toast.error(`${badVar.key} isn't a valid variable name`)
     if (twice) return toast.error(`${twice.key} is there twice${twice.repo ? ` for ${twice.repo}` : ''}`)
     // A saved variable left blank keeps its value.
@@ -360,7 +356,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
               aria-label="Name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={picked.map((row) => row.fullName).join(', ') || (repoRows.length ? 'my-app' : EMPTY_PROJECT)}
+              placeholder={picked.map((row) => row.fullName).join(', ') || EMPTY_PROJECT}
               maxLength={80}
               className={fieldClass('sm', 'w-full sm:max-w-64')}
             />
@@ -384,12 +380,6 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
       >
         {/* Compact rows like the variables: the repo, a "from <branch>" tag only when it isn't the default, a menu. */}
         <div className={cx(cardClass, 'py-1.5')}>
-          {!repoRows.length && (
-            <p className="flex min-h-9 items-center gap-2.5 px-4 py-1 text-[13px] text-fg-muted">
-              <IconFolder className="size-4 shrink-0 text-fg-subtle" />
-              No repo: each task starts in its own empty project. No GitHub needed.
-            </p>
-          )}
           {repoRows.map((row, i) => (
             // A phone: the repo (and its ×), its branch on a line of its own under it.
             <div
@@ -428,11 +418,18 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
               </IconButton>
             </div>
           ))}
+          {/* A repo is optional: a row left blank counts as none. */}
+          {!picked.length && (
+            <p className="flex min-h-9 items-center gap-2.5 px-4 py-1 text-[13px] text-fg-muted">
+              <IconFolder className="size-4 shrink-0 text-fg-subtle" />
+              No repo: each task starts in its own empty project. No GitHub needed.
+            </p>
+          )}
         </div>
       </SettingsSection>
 
       {/* An empty project has one branch, and nowhere to push. */}
-      <SettingsSection title="Branches" description="Where the agent commits and pushes." className={cx(!repoRows.length && 'hidden')}>
+      <SettingsSection title="Branches" description="Where the agent commits and pushes." className={cx(!picked.length && 'hidden')}>
         <div className={rowsClass}>
           <SettingRow
             title="Work on"
@@ -726,13 +723,13 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
         )}
         <span className="flex-1 max-sm:hidden" />
         {!environment && (
-          <Button variant="primary" size="sm" className="max-sm:w-full" loading={saving} onClick={save} disabled={!picked.length}>
+          <Button variant="primary" size="sm" className="max-sm:w-full" loading={saving} onClick={save}>
             Create environment
           </Button>
         )}
       </div>
 
-      {environment && <SaveBar open={changed} saving={saving} disabled={!picked.length} onSave={save} onDiscard={onDiscard} />}
+      {environment && <SaveBar open={changed} saving={saving} onSave={save} onDiscard={onDiscard} />}
 
       <Dialog
         open={confirmDelete}
