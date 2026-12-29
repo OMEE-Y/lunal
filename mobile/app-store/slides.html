@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8">
+<!-- The App Store screenshots, one per ?n=1..9. render.sh draws them all. -->
+<style>
+@font-face{font-family:I;font-weight:700;src:url(../node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf)}@font-face{font-family:I;font-weight:600;src:url(../node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf)}@font-face{font-family:I;font-weight:500;src:url(../node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf)}
+*{box-sizing:border-box;margin:0}html,body{width:1320px;height:2868px;overflow:hidden;background:#111113}
+body{font-family:I;color:#fff;-webkit-font-smoothing:antialiased;position:relative}
+.abs{position:absolute}.pan{position:absolute;top:0;height:2868px;width:calc(1320px*var(--count));left:calc(-1320px*var(--i));pointer-events:none}
+.fresco{position:absolute;inset:0;background:url(../../landing/src/assets/ceiling.webp) 0 0/2640px auto;opacity:.17;-webkit-mask:linear-gradient(#000 30%,transparent 62%)}
+.sky{position:absolute;inset:0;background:linear-gradient(to top,#fd749c 8%,rgb(228 104 141/.86) 22%,rgb(170 76 105/.62) 36%,rgb(96 45 62/.36) 50%,rgb(26 18 23/0) 66%)}
+.clouds{position:absolute;bottom:0;height:var(--h);width:100%}
+.clouds img{position:absolute;bottom:0;height:100%;width:auto}
+h1{position:absolute;left:0;right:0;top:190px;text-align:center;font-weight:700;font-size:126px;line-height:1.06;letter-spacing:-.035em;text-wrap:balance}
+h2{position:absolute;left:90px;right:90px;top:500px;text-align:center;font-weight:500;font-size:54px;line-height:1.3;letter-spacing:-.015em;color:rgb(255 255 255/.72)}
+.phone{position:absolute;left:50%;width:var(--w);top:var(--t);transform:translateX(-50%);border-radius:calc(var(--w)*.166);padding:calc(var(--w)*.0085);background:linear-gradient(90deg,#5d5b60,#d8d6da 1%,#8b898e 2.4%,#9b999e 50%,#8b898e 97.6%,#d8d6da 99%,#5d5b60);box-shadow:0 60px 140px rgb(0 0 0/.55),0 10px 30px rgb(0 0 0/.35)}
+.black{background:#050506;border-radius:calc(var(--w)*.158);padding:calc(var(--w)*.0215)}
+.scr{position:relative;border-radius:calc(var(--w)*.137);overflow:hidden;background:#111113}.scr img.s{display:block;width:100%}
+.isl{position:absolute;left:50%;top:1.45%;width:28.4%;aspect-ratio:125/37;transform:translateX(-50%);background:#000;border-radius:999px}
+.isl:after{content:'';position:absolute;right:9%;top:29%;height:42%;aspect-ratio:1;border-radius:50%;background:radial-gradient(#2c3355 18%,#171a2b 45%,#0c0d14 60%)}
+.tile{position:absolute;display:grid;place-items:center;border-radius:27%;background:#1b1a1e;box-shadow:0 30px 70px rgb(0 0 0/.5),inset 0 0 0 2px rgb(255 255 255/.09)}
+.wall{position:absolute;left:0;right:0;top:760px;display:flex;flex-wrap:wrap;justify-content:center;gap:44px 40px;padding:0 60px}
+.wall div{width:200px;text-align:center;font-weight:600;font-size:29px;letter-spacing:-.01em;color:rgb(255 255 255/.86)}.wall .tile{position:relative;width:176px;height:176px;margin:0 auto 18px}
+.card{position:absolute;overflow:hidden;border-radius:52px;box-shadow:0 50px 120px rgb(0 0 0/.6),0 0 0 2px rgb(255 255 255/.12)}
+.card img{position:absolute}
+</style><body><script>
+const N=9,q=new URLSearchParams(location.search),i=+(q.get('n')??1)-1
+document.body.style.setProperty('--i',i);document.body.style.setProperty('--count',N)
+const el=(h)=>document.body.insertAdjacentHTML('beforeend',h)
+const cloud=(h,op,shift,flip)=>{let s='';const w=h*2172/680*.8;for(let k=-1;k*w<1320*N+w;k++)s+=`<img src="clouds-pink.webp" style="left:${k*w+shift}px;opacity:${op};${(k+(flip?1:0))%2?'transform:scaleX(-1)':''}">`;return `<div class="pan"><div class="clouds" style="--h:${h}px">${s}</div></div>`}
+const mark=(id,size)=>{const m=M[id],g='g'+id;const col=m.gradient?`url(#${g})`:(m.color?.[1]??'#fff');return `<svg width="${size}" height="${size}" viewBox="${m.viewBox}">${m.gradient?`<defs><linearGradient id="${g}" x1="0" y1="1" x2="1" y2="0">${m.gradient.map((c,k)=>`<stop offset="${k/(m.gradient.length-1)}" stop-color="${c}"/>`).join('')}</linearGradient></defs>`:''}${m.paths.map(p=>`<path d="${p.d}" ${p.transform?`transform="${p.transform}"`:''} ${p.opacity?`opacity="${p.opacity}"`:''} ${p.evenOdd?'fill-rule="evenodd"':''} ${m.stroke?`fill="none" stroke="${col}" stroke-width="${m.stroke}" stroke-linecap="round"`:`fill="${p.fill??col}"`}/>`).join('')}</svg>`}
+const phone=(img,w=1010,t=740,inner='')=>`<div class="phone" style="--w:${w}px;--t:${t}px"><div class="black"><div class="scr">${inner||`<img class="s" src="raw/${img}.png">`}<div class="isl"></div></div></div></div>`
+// A piece of a real screen, y0 to y0+h of it, w wide on the slide.
+const crop=(img,y0,h,w,top)=>`<div class="card" style="left:${(1320-w)/2}px;top:${top}px;width:${w}px;height:${h*w/1320}px;background:#fff"><img src="raw/${img}.png" style="left:0;top:${-y0*w/1320}px;width:${w}px"></div>`
+const tile=(id,x,y,s,r=0)=>`<div class="tile" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;transform:rotate(${r}deg)">${mark(id,s*.56)}</div>`
+let M
+const slides=[
+ {h:'',p:'',b:()=>`<div class="abs" style="left:0;right:0;top:170px;text-align:center;font-weight:700;font-size:70px;letter-spacing:-.03em;color:#ff9ab8">Lunal</div><h1 style="top:300px;font-size:164px;line-height:1.02">Run your<br>coding agents<br>in the cloud</h1><h2 style="top:850px;font-size:60px">Start a task from your phone.</h2><div class="abs" style="left:50%;top:1500px;width:1500px;height:1500px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgb(253 116 156/.55),transparent)"></div><img class="abs" src="marble.webp" style="left:50%;transform:translateX(-50%);width:1240px;bottom:70px;filter:drop-shadow(0 40px 90px rgb(0 0 0/.5))">`},
+ {h:'Close your<br>laptop',p:'Your agents keep working in the cloud.',b:()=>phone('steps')+tile('claude-code',40,1130,190,-8)+tile('codex',1092,1010,176,7)+tile('gemini',22,1590,160,6)+tile('cursor',1122,1440,172,-6)+tile('copilot',1120,1960,164,8)+tile('opencode',14,2170,158,-7)},
+ {h:'Every task gets<br>its own sandbox',p:'Nothing runs on your computer.',b:()=>phone('running')},
+ {h:'Put your<br>phone away',p:'Lunal tells you when an agent is done.',b:()=>phone('',1010,740,lock())},
+ {h:'Bring the agents<br>you already pay for',p:'Sign in with your plan, or use a key.',b:()=>phone('agents')},
+ {h:'22 sandbox<br>providers',p:'Use your own account with any of them.',b:()=>`<div class="wall">${P.map(([id,n])=>`<div><div class="tile">${mark(id,96)}</div>${n}</div>`).join('')}</div>`},
+ {h:'Read every<br>line it wrote',p:'Then commit and open the pull request.',b:()=>phone('diff')+crop('changes',345,1240,1010,1700)},
+ {h:'Open the app<br>it just built',p:'Running in the sandbox, live on your phone.',b:()=>phone('browser')},
+ {h:'A real machine,<br>a real terminal',p:'Run anything you’d run at your desk.',b:()=>phone('terminal')+crop('desktop',1066,980,1200,1745)},
+]
+const note=(t,l,when,y,s=1,o=1)=>`<div style="position:absolute;left:3.6%;right:3.6%;top:${y}%;height:7.6%;border-radius:4.2cqw;background:rgb(40 30 38/.62);-webkit-backdrop-filter:blur(40px);box-shadow:inset 0 0 0 .2cqw rgb(255 255 255/.1);display:flex;align-items:center;gap:2.800cqw;padding:0 3.4cqw;transform:scale(${s});opacity:${o}"><img src="../assets/images/icon.png" style="width:9.6cqw;border-radius:2.200cqw"><div style="flex:1;min-width:0"><div style="font:600 3.700cqw I;display:flex;justify-content:space-between">${t}<span style="font-weight:500;font-size:3.100cqw;opacity:.6">${when}</span></div><div style="font:500 3.600cqw I;opacity:.88;margin-top:.8cqw">${l}</div></div></div>`
+const lock=()=>`<div style="container-type:inline-size;position:relative;width:100%;aspect-ratio:1320/2868;background:linear-gradient(#1a0d16,#5c2540 45%,#e0648d 78%,#fd8fae);color:#fff"><img src="clouds-pink.webp" style="position:absolute;bottom:0;left:-70%;width:240%;opacity:.5"><div style="position:absolute;top:9.500%;width:100%;text-align:center;font:600 5.200cqw I;opacity:.9">Tuesday, December 29</div><div style="position:absolute;top:11.400%;width:100%;text-align:center;font:700 25cqw/1.1 I;letter-spacing:-.04em">9:41</div>${note('Claude Code finished','Add coupons to checkout','now',36)}${note('Codex finished','Fix the flaky login test','2m ago',44.4)}${note('Gemini finished','Dark mode for settings','5m ago',52.800)}</div>`
+// Lunal's sandbox providers, as core lists them.
+const P=[["agent37","Agent37"],["beam","Beam"],["blaxel","Blaxel"],["boat","Boat"],["codesandbox","CodeSandbox"],["createos","CreateOS"],["daytona","Daytona"],["freestyle","Freestyle"],["instabox","Instabox"],["islo","Islo"],["koyeb","Koyeb"],["langsmith","LangSmith"],["maritime","Maritime"],["modal","Modal"],["morph","Morph"],["northflank","Northflank"],["sprites","Sprites"],["superserve","Superserve"],["tensorlake","Tensorlake"],["unikraft","Unikraft Cloud"],["upstash","Upstash Box"],["vercel","Vercel"]]
+fetch('../src/components/marks.json').then(r=>r.json()).then(async(m)=>{M=m;const s=slides[i]
+el('<div class="pan"><div class="fresco"></div></div><div class="sky"></div>'+cloud(1040,.62,-420))
+el(`<h1>${s.h}</h1><h2>${s.p}</h2>`);el(s.b())
+el('<div class="abs" style="left:0;right:0;bottom:0;height:150px;background:linear-gradient(to top,#8e284e 35%,transparent)"></div>'+cloud(400,1,-1010,1))
+await document.fonts.ready;await Promise.all([...document.images].map(x=>x.decode().catch(()=>{})));document.title='ready'})
+</script>

@@ -1,6 +1,6 @@
 # App Store listing
 
-What goes in each field of App Store Connect. The screenshots are in `app-store/` (6.9-inch iPhone, 1320 × 2868), numbered in the order to upload them; Apple scales them for smaller phones. They show the app on made-up demo data. Each is a title over a framed iPhone, drawn by `app-store/frame.py` from the plain screenshots in `app-store/raw/`: change a title or a screenshot there and run it again.
+What goes in each field of App Store Connect. The nine screenshots are drawn by `app-store/render.sh` into `app-store/out/` (1320 × 2868), with the 1206 × 2622 ones App Store Connect asks for in `out/medium/`; upload them in number order. They lead with what Lunal is (agents in the cloud, a sandbox per task), in the landing page's look: its dark sky and pink clouds, which run on from one to the next. The titles and the layout are in `app-store/slides.html`. The app's screens in `app-store/raw/` are real ones on made-up demo data; only the lock screen is drawn, with the notifications' real wording.
 
 ## App information
 
