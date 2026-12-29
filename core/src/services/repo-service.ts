@@ -97,10 +97,52 @@ export const workBranchName = (prefix: string | null, message: string | undefine
   return BRANCH_PATTERN.test(named) ? named : `${DEFAULT_BRANCH_PREFIX}${sandboxId.slice(-10)}`
 }
 
+/** Repos' older commits on their way into a sandbox, by sandbox: git can't fetch twice at once in one repo. */
+const histories = new Map<string, Promise<void>>()
+
+/** Ends once the sandbox's repos have their whole history, or it couldn't be fetched. */
+export const historyFetched = (sandboxId: string) => histories.get(sandboxId) ?? Promise.resolve()
+
+/**
+ * Fetches what a clone of the latest commit left out: the commits before it,
+ * the other branches and the tags. Then it's as a whole clone would be.
+ */
+export const historyScript = (path: string, defaultBranch: string) =>
+  [
+    'set -e',
+    `cd ${quote(path)}`,
+    '[ -f "$(git rev-parse --git-path shallow)" ] || exit 0',
+    `${GIT_AUTH} fetch --quiet --unshallow origin`,
+    `git remote set-head origin ${quote(defaultBranch)}`,
+  ].join('\n')
+
+/** Fetches it for each repo, while the agent works. One that fails twice stays without: git can still fetch it later. */
+const fetchHistory = (userId: string, sandboxId: string, repos: { path: string; access: RepoAccess }[]) => {
+  const job = Promise.all(
+    repos.map(async ({ path, access }) => {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const result = await callSandbox(
+          userId,
+          sandboxId,
+          'exec',
+          { command: historyScript(path, access.defaultBranch), env: authEnv(access), timeoutMs: GIT_TIMEOUT_MS },
+          { timeoutMs: GIT_TIMEOUT_MS + 10_000 },
+        ).catch((error: unknown) => ({ exitCode: 1, stdout: '', stderr: error instanceof Error ? error.message : String(error) }))
+        if (result.exitCode === 0) return
+        console.warn('[repo] history not fetched', sandboxId, access.fullName, tail(result.stderr || result.stdout, 200))
+      }
+    }),
+  ).then(() => {
+    if (histories.get(sandboxId) === job) histories.delete(sandboxId)
+  })
+  histories.set(sandboxId, job)
+}
+
 /**
  * Gets each repo into the sandbox on a fresh work branch from its base: a
  * clone, or where one is there already, the latest base checked out over it.
- * Records the repos on the sandbox.
+ * Records the repos on the sandbox. A clone starts with the latest commit
+ * only, which is all the agent needs to begin; the rest follows on its own.
  */
 export const prepareRepos = async (
   userId: string,
@@ -113,7 +155,8 @@ export const prepareRepos = async (
   const user = options.onBase ? null : await prisma.user.findUnique({ where: { id: userId }, select: { branchPrefix: true } })
   const newBranch = options.onBase ? null : workBranchName(user?.branchPrefix ?? null, options.firstMessage, sandbox.id)
   const folders = repoFolders(repos.map((repo) => repo.fullName))
-  const prepare = async (repo: RepoRef, i: number): Promise<SandboxRepo> => {
+  await historyFetched(sandboxId)
+  const prepare = async (repo: RepoRef, i: number) => {
     if (repo.baseBranch && !BRANCH_PATTERN.test(repo.baseBranch)) throw badRequest('invalid_branch', 'Invalid branch name.')
     const access = await getRepoAccess(userId, repo.fullName, 'pull')
     const base = repo.baseBranch || access.defaultBranch
@@ -128,8 +171,10 @@ export const prepareRepos = async (
       `  ${GIT_AUTH} fetch --quiet origin ${quote(base)}`,
       `  git checkout --quiet -f -B ${quote(workBranch)} FETCH_HEAD`,
       'else',
-      `  ${GIT_AUTH} clone --quiet --branch ${quote(base)} ${quote(`https://github.com/${access.fullName}.git`)} ${folder}`,
+      `  ${GIT_AUTH} clone --quiet --depth 1 --branch ${quote(base)} ${quote(`https://github.com/${access.fullName}.git`)} ${folder}`,
       `  cd ${folder}`,
+      // --depth clones the one branch: fetches from here on get them all, as in any clone.
+      "  git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'",
       ...(newBranch ? [`  git checkout --quiet -b ${quote(workBranch)}`] : []),
       'fi',
       `git config user.name ${quote(access.author.name)}`,
@@ -148,16 +193,23 @@ export const prepareRepos = async (
     if (result.exitCode !== 0 || !path) {
       throw new HttpError(422, 'clone_failed', `Couldn't clone ${access.fullName}: ${tail(result.stderr || result.stdout)}`)
     }
-    return { fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null }
+    const prepared: SandboxRepo = { fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null }
+    return { prepared, access }
   }
 
   // Side by side, each in its own folder. All are waited for before one's failure is told: the next
   // message tries again, and must not find a clone still being written.
   const results = await Promise.allSettled(repos.map(prepare))
-  const prepared = results.map((result) => {
+  const done = results.map((result) => {
     if (result.status === 'rejected') throw result.reason
     return result.value
   })
+  const prepared = done.map((repo) => repo.prepared)
+  fetchHistory(
+    userId,
+    sandboxId,
+    done.map(({ prepared: { path }, access }) => ({ path, access })),
+  )
 
   return prisma.sandbox.update({
     where: { id: sandboxId },
