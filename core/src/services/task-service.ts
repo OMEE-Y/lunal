@@ -299,6 +299,7 @@ export const createTask = async (
     bind?: (tx: Prisma.TransactionClient, taskId: string, chatId: string) => Promise<void>
   },
 ) => {
+  const arrived = Date.now()
   // The checks don't depend on each other: one wait, not five.
   const [, sandboxCredentialId, agentCredentialId, environment] = await Promise.all([
     requireLicense(userId, user),
@@ -384,6 +385,8 @@ export const createTask = async (
     if ((error as { code?: string })?.code === 'P2002') throw conflict('task_exists', 'That task already exists.')
     throw error
   })
+  timeStart(replyId, arrived)
+  timeMark(replyId, 'saved')
   void runSetup(userId, taskId, chatId, replyId, { id: promptId, content: input.prompt }, input.access ?? 'full')
   return task
 }
@@ -636,6 +639,8 @@ const setPhase = async (messageId: string, phase: string) => {
 /** The task's live sandbox, made if it has none or the provider discarded the old one. */
 /** Says what setup is doing: on the message being answered, or nowhere when nobody's waiting on one. */
 type Phase = (phase: string) => Promise<unknown>
+/** Notes a setup step as done, for the message's timing line. */
+type Mark = (step: string) => void
 
 const ensureSandbox = async (userId: string, task: Task & { sandbox?: Sandbox | null }, phase: Phase): Promise<Sandbox> => {
   if (task.sandboxId) {
@@ -799,18 +804,21 @@ const readySandbox = async (userId: string, taskId: string) => {
  * work restored or cloned, git signed in, the environment's scripts run, and
  * what was running brought back. One at a time per task.
  */
-const readyTaskSandbox = (userId: string, taskId: string, phase: Phase) =>
+const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, mark: Mark = () => {}) =>
   oneAtATime(taskId, async () => {
     // Read inside the queue: a chat set up just before may have made the sandbox. One query for all three.
     const task = await prisma.task.findFirst({ where: { id: taskId, userId }, include: { sandbox: true, environment: true } })
     if (!task) throw notFoundError('Task not found.')
     const sandbox = await ensureSandbox(userId, task, phase)
+    mark('created')
     // Only said when it isn't connected already (a follow-up's sandbox usually is).
     if (!daemonStatus(sandbox.id).connected) await phase('Connecting to the sandbox')
     await ensureDaemon(userId, sandbox.id)
+    mark('daemon')
     // A sandbox new to the task: its work comes back (or is cloned), and then its terminals.
     const fresh = !sandboxRepos(sandbox).length
     const ready = fresh ? await prepareWork(userId, task, sandbox, phase) : sandbox
+    mark('repos')
     // git logs in to GitHub by itself here (for a push from the terminal or by the agent).
     await ensureGitLogin(userId, ready)
     const environment = task.environment
@@ -818,6 +826,7 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase) =>
     if (!fresh) await updateEnvFiles(userId, ready, environment)
     // The environment's setup and update scripts, unless they've already run here as they are now.
     await runEnvironmentScripts(userId, ready, environment, phase)
+    mark('scripts')
     // What was running before: the saved terminals, then the start scripts (dev servers). In the
     // background: the agent doesn't wait for them, and they never fail the run.
     void (async () => {
@@ -932,7 +941,13 @@ const runSetup = async (
     // A follow-up in a sandbox that's up and set up goes straight to the agent; anything else
     // (or that send failing) gets the sandbox ready first, as a first message does.
     const quick = ready && chat.agentSessionId ? ready : null
-    const setUp = () => readyTaskSandbox(userId, taskId, (phase) => setPhase(messageId, phase))
+    const setUp = () =>
+      readyTaskSandbox(
+        userId,
+        taskId,
+        (phase) => setPhase(messageId, phase),
+        (step) => timeMark(messageId, step),
+      )
     const agentCredentialId = chat.agentCredentialId ?? task.agentCredentialId
     const model = chat.agentCredentialId ? chat.model : (chat.model ?? task.model)
     // The task's first message: its title is still the prompt's first line, so let the agent name it.
