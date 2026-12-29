@@ -4,7 +4,7 @@ import { storage } from '@/lib/storage'
 
 type DiffLine = [kind: '+' | '-' | ' ', code: string]
 
-/** What someone wants done, asked once in the intro. The first one picked decides what the intro's pictures show and what the plan leads with. */
+/** What someone wants done, asked once in the intro. The first one picked decides what the pictures show. */
 export interface Goal {
   id: string
   label: string
@@ -15,8 +15,6 @@ export interface Goal {
   thread: string
   file: string
   diff: DiffLine[]
-  /** Over the plan. */
-  plan: string
 }
 
 export const GOALS: [Goal, ...Goal[]] = [
@@ -36,7 +34,6 @@ export const GOALS: [Goal, ...Goal[]] = [
       ['+', '  </Row>'],
       [' ', '</Section>'],
     ],
-    plan: 'Ship features from anywhere',
   },
   {
     id: 'bugs',
@@ -54,7 +51,6 @@ export const GOALS: [Goal, ...Goal[]] = [
       [' ', '  path: "/",'],
       [' ', '})'],
     ],
-    plan: 'Fix bugs from anywhere',
   },
   {
     id: 'tests',
@@ -72,7 +68,6 @@ export const GOALS: [Goal, ...Goal[]] = [
       ['+', '  })'],
       [' ', '})'],
     ],
-    plan: 'Get every test written',
   },
   {
     id: 'cleanup',
@@ -90,11 +85,10 @@ export const GOALS: [Goal, ...Goal[]] = [
       [' ', 'export const label = (o: Order) =>'],
       [' ', '  formatDay(o.createdAt)'],
     ],
-    plan: 'Keep your code clean',
   },
   {
     id: 'new',
-    label: 'Start something new',
+    label: 'New project',
     ios: 'sparkles',
     md: 'auto_awesome',
     prompt: 'Build a landing page with a waitlist form.',
@@ -107,7 +101,6 @@ export const GOALS: [Goal, ...Goal[]] = [
       ['+', '  <button>Join</button>'],
       ['+', '</form>'],
     ],
-    plan: 'Start your next project today',
   },
   {
     id: 'docs',
@@ -124,7 +117,6 @@ export const GOALS: [Goal, ...Goal[]] = [
       ['+', '2. pnpm setup'],
       ['+', '3. pnpm dev'],
     ],
-    plan: 'Keep your docs up to date',
   },
 ]
 

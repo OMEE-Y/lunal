@@ -8,6 +8,10 @@ export interface Billing {
   licensed: boolean
   /** They have it free as a student, until then. Null when not. */
   studentUntil: string | null
+  /** What it costs on the web, in the currency's smallest unit (cents). Null (or missing) if it couldn't be read. */
+  price?: { amount: number; currency: string } | null
+  /** The crossed-out price, in cents; 0 for none. */
+  originalPrice?: number
   /** The plan in the App Store. Null (or missing, on an older server) when it can't be bought in the app. */
   appleProductId?: string | null
 }

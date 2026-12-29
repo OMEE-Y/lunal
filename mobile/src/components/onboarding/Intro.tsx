@@ -2,22 +2,17 @@ import { useRef, useState } from 'react'
 import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Button from '@/components/Button'
 import Icon from '@/components/Icon'
-import { ArtBox, AwayArt, HandoffArt, ReviewArt, WelcomeArt } from '@/components/onboarding/Art'
+import { HandoffArt, Pictured, ReviewArt, Rise, WelcomeArt } from '@/components/onboarding/Art'
 import Frame, { INTRO_PAGES, type IntroPage, Titles } from '@/components/onboarding/Frame'
 import { Text } from '@/components/Text'
 import { haptics } from '@/lib/feedback'
 import { GOALS, goalById, saveGoals, savedGoals, setWelcomed } from '@/lib/goals'
-import { PUSH } from '@/lib/push'
 import { useColors } from '@/lib/theme'
 
 const COPY: Record<IntroPage, { title: string; line: string }> = {
   welcome: { title: 'Welcome to Lunal', line: 'Run Claude Code, Codex and more in the cloud, right from your phone.' },
   goals: { title: 'What do you want done?', line: 'Pick as many as you like.' },
   handoff: { title: 'Just say what you want', line: 'Your agent starts on its own cloud machine.' },
-  away: {
-    title: 'It works while you’re away',
-    line: PUSH ? 'Close the app. You’ll hear when it’s done.' : 'Close the app, and come back when it’s done.',
-  },
   review: { title: 'Read it, then ship it', line: 'See every change, then open a pull request.' },
 }
 
@@ -76,21 +71,21 @@ export default function Intro({ onDone, onClose }: { onDone: (to: 'signup' | 'si
             {id === 'goals' ? (
               <ScrollView style={styles.wide} contentContainerStyle={styles.goals} showsVerticalScrollIndicator={false}>
                 <Titles {...COPY.goals} />
-                <Goals picked={goals} onToggle={toggle} />
+                <Goals on={i === index} picked={goals} onToggle={toggle} />
               </ScrollView>
             ) : (
-              <>
-                <ArtBox>
-                  {id === 'welcome' && <WelcomeArt on={i === index} />}
-                  {/* Another goal is another picture, played from the start. */}
-                  {id === 'handoff' && <HandoffArt key={goal.id} on={i === index} goal={goal} />}
-                  {id === 'away' && <AwayArt key={goal.id} on={i === index} goal={goal} />}
-                  {id === 'review' && <ReviewArt key={goal.id} on={i === index} goal={goal} />}
-                </ArtBox>
-                <View style={styles.words}>
-                  <Titles {...COPY[id]} />
-                </View>
-              </>
+              <Pictured {...COPY[id]}>
+                {/* Another goal is another picture, played from the start. */}
+                {(height) =>
+                  id === 'welcome' ? (
+                    <WelcomeArt on={i === index} />
+                  ) : id === 'handoff' ? (
+                    <HandoffArt key={goal.id} on={i === index} goal={goal} height={height} />
+                  ) : (
+                    <ReviewArt key={goal.id} on={i === index} goal={goal} height={height} />
+                  )
+                }
+              </Pictured>
             )}
           </View>
         ))}
@@ -99,32 +94,34 @@ export default function Intro({ onDone, onClose }: { onDone: (to: 'signup' | 'si
   )
 }
 
-function Goals({ picked, onToggle }: { picked: string[]; onToggle: (id: string) => void }) {
+function Goals({ on, picked, onToggle }: { on: boolean; picked: string[]; onToggle: (id: string) => void }) {
   const c = useColors()
   return (
     <View style={styles.grid}>
-      {GOALS.map(({ id, label, ios, md }) => {
-        const on = picked.includes(id)
+      {GOALS.map(({ id, label, ios, md }, i) => {
+        const chosen = picked.includes(id)
         return (
-          <Pressable
-            key={id}
-            accessibilityRole="checkbox"
-            accessibilityLabel={label}
-            accessibilityState={{ checked: on }}
-            onPress={() => onToggle(id)}
-            style={({ pressed }) => [
-              styles.goal,
-              { backgroundColor: on ? c.brandSoft : pressed ? c.wash : c.surface, borderColor: on ? c.brandEdge : c.border },
-            ]}
-          >
-            <Icon ios={ios} md={md} size={24} color={on ? c.brand : c.fgMuted} />
-            <Text style={[styles.goalLabel, { color: c.foreground }]}>{label}</Text>
-            {on && (
-              <View style={styles.check}>
-                <Icon ios="checkmark.circle.fill" md="check_circle" size={18} color={c.brand} />
+          <Rise key={id} on={on} delay={60 + i * 50} style={styles.cell}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel={label}
+              accessibilityState={{ checked: chosen }}
+              onPress={() => onToggle(id)}
+              style={({ pressed }) => [
+                styles.goal,
+                { backgroundColor: chosen ? c.brandSoft : c.surface, borderColor: chosen ? c.brand : c.border },
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={[styles.goalIcon, { backgroundColor: chosen ? c.brand : c.wash }]}>
+                <Icon ios={ios} md={md} size={22} color={chosen ? c.onBrand : c.foreground} />
               </View>
-            )}
-          </Pressable>
+              <Text style={[styles.goalLabel, { color: c.foreground }]}>{label}</Text>
+              <View style={[styles.check, chosen ? { backgroundColor: c.brand, borderColor: c.brand } : { borderColor: c.borderStrong }]}>
+                {chosen && <Icon ios="checkmark" md="check" size={10} color={c.onBrand} />}
+              </View>
+            </Pressable>
+          </Rise>
         )
       })}
     </View>
@@ -133,7 +130,6 @@ function Goals({ picked, onToggle }: { picked: string[]; onToggle: (id: string) 
 
 const styles = StyleSheet.create({
   page: { flex: 1, alignItems: 'center' },
-  words: { width: '100%', maxWidth: 480, minHeight: 116, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 18 },
   wide: { width: '100%' },
   goals: {
     flexGrow: 1,
@@ -146,16 +142,28 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  cell: { flexGrow: 1, flexBasis: '45%' },
   goal: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    minHeight: 104,
+    minHeight: 122,
     justifyContent: 'space-between',
-    gap: 12,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    gap: 14,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    borderWidth: 1,
     padding: 14,
   },
-  goalLabel: { fontSize: 15, fontWeight: '500' },
-  check: { position: 'absolute', top: 12, right: 12 },
+  pressed: { transform: [{ scale: 0.97 }] },
+  goalIcon: { width: 44, height: 44, borderRadius: 13, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  goalLabel: { fontSize: 16, fontWeight: '600', letterSpacing: -0.2 },
+  check: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 })

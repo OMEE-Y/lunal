@@ -9,10 +9,10 @@ import { Row, Section, Tile } from '@/components/Card'
 import Icon from '@/components/Icon'
 import Loader from '@/components/Loader'
 import { LogoTile } from '@/components/Logo'
-import { EnvironmentMark, GithubLink, Marks, Notice, Sticker } from '@/components/onboarding/Art'
+import { AwayArt, EnvironmentMark, GithubLink, Marks, Pictured, StarArt } from '@/components/onboarding/Art'
 import Intro from '@/components/onboarding/Intro'
 import Frame, { SETUP_PAGES, type SetupPage, Titles } from '@/components/onboarding/Frame'
-import { PlanBuy, PlanMore, PlanPerks, PlanPrice, usePlan } from '@/components/Plan'
+import { PlanBuy, PlanCard, PlanMore, usePlan } from '@/components/Plan'
 import { Text } from '@/components/Text'
 import { useBilling } from '@/hooks/useBilling'
 import { useEnvironments } from '@/hooks/useEnvironments'
@@ -26,18 +26,19 @@ import { apiErrorMessage } from '@/lib/api'
 import { haptics, notify } from '@/lib/feedback'
 import { GOALS, goalById, savedGoals } from '@/lib/goals'
 import { canAskForPush, registerForPush } from '@/lib/push'
+import { shortLine } from '@/lib/shortLines'
 import { useColors } from '@/lib/theme'
 
 const REPO = 'lunal-cloud/lunal'
 
 const COPY: Record<Exclude<SetupPage, 'plan'>, { title: string; line: string }> = {
   heard: { title: 'Where did you hear about Lunal?', line: 'It helps us know what’s working.' },
-  github: { title: 'Connect GitHub', line: 'Agents clone your repos and open pull requests. You choose which repos.' },
-  agent: { title: 'Add a coding agent', line: 'Your own subscription or API key: Claude Code, Codex and more.' },
-  sandbox: { title: 'Choose a sandbox provider', line: 'The machines your agents run in. They bill to your own account.' },
-  environment: { title: 'Add an environment', line: 'The repos a task starts from, with their setup script and variables.' },
-  notify: { title: 'Know when it’s done', line: 'Lunal tells you when an agent finishes, and in which thread.' },
-  star: { title: 'Give Lunal a star', line: 'If it looks useful, a star on GitHub helps more people find it.' },
+  github: { title: 'Connect GitHub', line: 'You choose which repos agents can use.' },
+  agent: { title: 'Add a coding agent', line: 'Use your own plan or API key.' },
+  sandbox: { title: 'Choose a sandbox provider', line: 'Where agents run, on your own account.' },
+  environment: { title: 'Add an environment', line: 'The repos your tasks start from.' },
+  notify: { title: 'It works while you’re away', line: 'Hear about it when an agent finishes.' },
+  star: { title: 'Give Lunal a star', line: 'It helps more people find it.' },
 }
 
 /** What a task can't start without. Each can wait, and New task opens the first that's still missing. */
@@ -55,6 +56,7 @@ export default function Onboarding() {
 
 /** `trial`: every page from the first, and none of it is saved as this account's onboarding. */
 function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
+  const c = useColors()
   const steps = useOnboardingSteps(me)
   const save = useSaveOnboarding()
   const { canBuy } = usePurchases()
@@ -63,6 +65,7 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
   const [again] = useState(!trial && !!me.onboardedAt)
   const [canAsk, setCanAsk] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [starred, setStarred] = useState(false)
   useEffect(() => {
     void canAskForPush().then(setCanAsk)
   }, [])
@@ -74,7 +77,8 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
     return id === 'notify' ? canAsk : id === 'plan' ? canBuy : true
   })
   const index = current ? pages.indexOf(current) : 0
-  const saved = me.heardFrom ?? ''
+  // Nothing is picked until they do, also when trying it out with an answer already saved.
+  const saved = trial ? '' : (me.heardFrom ?? '')
   const [heard, setHeard] = useState(!saved || PLACES.some((place) => place.name === saved) ? saved : 'Other')
 
   const close = () => {
@@ -107,6 +111,12 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
     }
   }
 
+  const star = () => {
+    haptics.success()
+    setStarred(true)
+    void WebBrowser.openBrowserAsync(`https://github.com/${REPO}`)
+  }
+
   const back = index > 0 ? () => setStep(pages[index - 1]!) : undefined
   if (!current) {
     return (
@@ -118,6 +128,7 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
   if (current === 'plan') return <PlanStep trial={trial} onBack={back} onDone={() => router.back()} />
 
   const needed = NEEDED.includes(current)
+  const unstarred = current === 'star' && !starred
   const ready = current === 'heard' ? !!heard : current === 'notify' || current === 'star' || steps.done[current]
   return (
     <Frame
@@ -128,40 +139,54 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
         <>
           <Button
             label={
-              current === 'notify' ? 'Turn on notifications' : index < pages.length - 1 ? 'Continue' : again ? 'Done' : 'Start using Lunal'
+              current === 'notify'
+                ? 'Turn on notifications'
+                : unstarred
+                  ? 'Star on GitHub'
+                  : index < pages.length - 1
+                    ? 'Continue'
+                    : again
+                      ? 'Done'
+                      : 'Start using Lunal'
             }
             disabled={!ready}
-            loading={save.isPending || asking}
-            onPress={() => void next()}
+            loading={(save.isPending && !unstarred) || asking}
+            icon={unstarred ? <GitHubIcon size={17} color={c.background} /> : undefined}
+            onPress={() => (unstarred ? star() : void next())}
           />
           {needed && !ready && <Button label="Do this later" variant="ghost" onPress={go} />}
           {current === 'notify' && <Button label="Not now" variant="ghost" disabled={asking} onPress={go} />}
+          {unstarred && <Button label="Not now" variant="ghost" loading={save.isPending} onPress={() => void next()} />}
         </>
       }
     >
       <Animated.View key={current} entering={FadeIn.duration(200)} style={styles.fill}>
-        <ScrollView contentContainerStyle={styles.body}>
-          <View style={styles.head}>
-            {current === 'github' && <GithubLink done={steps.done.github} />}
-            {current === 'agent' && <Marks ids={['codex', 'claude-code', 'opencode']} />}
-            {current === 'sandbox' && <Marks ids={['vercel', 'modal', 'sprites']} />}
-            {current === 'environment' && <EnvironmentMark />}
-            <Titles {...COPY[current]} />
-          </View>
-          {current === 'heard' && <Heard value={heard} onChange={setHeard} />}
-          {current === 'github' && <Github />}
-          {current === 'agent' && <Connect kind="AGENT" />}
-          {current === 'sandbox' && <Connect kind="SANDBOX" />}
-          {current === 'environment' && <Environments />}
-          {current === 'notify' && <Notices />}
-          {current === 'star' && <Star />}
-        </ScrollView>
+        {current === 'notify' ? (
+          <Pictured {...COPY.notify}>{(height) => <AwayArt goal={goalById(savedGoals()[0]) ?? GOALS[0]} height={height} />}</Pictured>
+        ) : current === 'star' ? (
+          <Pictured {...COPY.star}>{(height) => <StarArt repo={REPO} starred={starred} height={height} />}</Pictured>
+        ) : (
+          <ScrollView contentContainerStyle={styles.body}>
+            <View style={styles.head}>
+              {current === 'github' && <GithubLink done={steps.done.github} />}
+              {current === 'agent' && <Marks ids={['codex', 'claude-code', 'opencode']} />}
+              {current === 'sandbox' && <Marks ids={['vercel', 'modal', 'sprites']} />}
+              {current === 'environment' && <EnvironmentMark />}
+              <Titles {...COPY[current]} />
+            </View>
+            {current === 'heard' && <Heard value={heard} onChange={setHeard} />}
+            {current === 'github' && <Github />}
+            {current === 'agent' && <Connect kind="AGENT" />}
+            {current === 'sandbox' && <Connect kind="SANDBOX" />}
+            {current === 'environment' && <Environments />}
+          </ScrollView>
+        )}
       </Animated.View>
     </Frame>
   )
 }
 
-/** Last: the plan, led by what they said they want done. */
+/** Last: the plan. */
 function PlanStep({ trial, onBack, onDone }: { trial: boolean; onBack?: () => void; onDone: () => void }) {
   // Trying it out with the plan already: it stays open to be looked at.
   const [had] = useState(useBilling().data?.licensed)
@@ -178,32 +203,14 @@ function PlanStep({ trial, onBack, onDone }: { trial: boolean; onBack?: () => vo
       }
     >
       <Animated.View entering={FadeIn.duration(200)} style={styles.fill}>
-        <ScrollView contentContainerStyle={styles.body}>
-          <View style={styles.head}>
-            <Sticker width={76} />
-            <Titles title={goalById(savedGoals()[0])?.plan ?? 'Run your agents from anywhere'} />
-          </View>
-          <PlanPrice price={plan.price ?? (trial ? '$49.99' : undefined)} centered />
-          <View style={styles.perks}>
-            <PlanPerks />
-          </View>
+        <ScrollView contentContainerStyle={[styles.body, styles.plan]}>
+          <PlanCard {...plan} />
           <View style={styles.others}>
-            <PlanMore {...plan} compact />
+            <PlanMore {...plan} />
           </View>
         </ScrollView>
       </Animated.View>
     </Frame>
-  )
-}
-
-/** What a notification looks like, with the task they'd hand off. */
-function Notices() {
-  const goal = goalById(savedGoals()[0]) ?? GOALS[0]
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.places}>
-      <Notice title="Claude Code finished" line={goal.thread} when="now" />
-      <Notice title="Codex finished" line={(GOALS.find((item) => item.id !== goal.id) ?? goal).thread} when="4m ago" />
-    </View>
   )
 }
 
@@ -335,7 +342,8 @@ function Connect({ kind }: { kind: CredentialKind }) {
           key={item.id}
           first={i === 0}
           title={item.name}
-          line={item.description}
+          line={shortLine(item)}
+          lines={1}
           tile={<LogoTile id={item.id} name={item.name} />}
           right={connected.has(item.id) ? <Icon ios="checkmark.circle.fill" md="check_circle" size={18} color={c.success} /> : undefined}
           chevron={!connected.has(item.id)}
@@ -368,7 +376,10 @@ function Environments() {
           key={environment.id}
           first={i === 0}
           title={environment.name}
-          line={environment.repos.map((repo) => repo.fullName).join(', ')}
+          line={
+            environment.repos.length > 2 ? `${environment.repos.length} repos` : environment.repos.map((repo) => repo.fullName).join(', ')
+          }
+          lines={1}
           tile={
             <Tile>
               <Icon ios="square.3.layers.3d" md="layers" size={17} color={c.fgMuted} />
@@ -391,29 +402,6 @@ function Environments() {
   )
 }
 
-function Star() {
-  const c = useColors()
-  const [starred, setStarred] = useState(false)
-  return (
-    <View style={styles.star}>
-      <Sticker width={104} />
-      <Text style={[styles.repo, { color: c.foreground }]}>{REPO}</Text>
-      <Text style={[styles.line, { color: c.fgMuted }]}>Run your coding agents in the cloud.</Text>
-      <View style={styles.starButton}>
-        <Button
-          variant="secondary"
-          label={starred ? 'Thanks for the star!' : 'Star on GitHub'}
-          icon={<GitHubIcon size={17} color={c.foreground} />}
-          onPress={() => {
-            setStarred(true)
-            void WebBrowser.openBrowserAsync(`https://github.com/${REPO}`)
-          }}
-        />
-      </View>
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 16, paddingBottom: 20, gap: 24 },
@@ -421,7 +409,7 @@ const styles = StyleSheet.create({
   // As wide as the logos' tiles above it.
   more: { width: 36, alignItems: 'center' },
   others: { gap: 8 },
-  perks: { alignSelf: 'center' },
+  plan: { flexGrow: 1, justifyContent: 'center', gap: 14 },
   line: { fontSize: 15, lineHeight: 21 },
   places: { gap: 8 },
   place: {
@@ -435,7 +423,4 @@ const styles = StyleSheet.create({
   },
   placeName: { flex: 1, fontSize: 15 },
   notice: { fontSize: 14, lineHeight: 20, borderRadius: 10, overflow: 'hidden', padding: 12 },
-  star: { alignItems: 'center', gap: 4, paddingTop: 24 },
-  repo: { fontSize: 16, fontWeight: '500', marginTop: 12 },
-  starButton: { marginTop: 18, minWidth: 220 },
 })

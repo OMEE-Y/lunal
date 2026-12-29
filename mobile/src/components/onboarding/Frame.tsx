@@ -8,7 +8,7 @@ import { Text } from '@/components/Text'
 import { useColors } from '@/lib/theme'
 
 /** Every page there can be, before sign-in and after: one bar fills across them all. */
-export const INTRO_PAGES = ['welcome', 'goals', 'handoff', 'away', 'review'] as const
+export const INTRO_PAGES = ['welcome', 'goals', 'handoff', 'review'] as const
 export const SETUP_PAGES = ['heard', 'github', 'agent', 'sandbox', 'environment', 'notify', 'star', 'plan'] as const
 export type IntroPage = (typeof INTRO_PAGES)[number]
 export type SetupPage = (typeof SETUP_PAGES)[number]

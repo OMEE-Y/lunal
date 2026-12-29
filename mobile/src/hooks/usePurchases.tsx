@@ -140,5 +140,5 @@ export function usePurchases() {
     }
   }
 
-  return { canBuy: !!shop, price: shop?.product.displayPrice, buy, redeem, restore }
+  return { canBuy: !!shop, product: shop?.product, buy, redeem, restore }
 }

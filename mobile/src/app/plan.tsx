@@ -1,16 +1,24 @@
 import { router, Stack } from 'expo-router'
+import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { HeaderButton } from '@/components/AppHeader'
 import EmptyState from '@/components/EmptyState'
 import Icon from '@/components/Icon'
+import Loader from '@/components/Loader'
 import Page from '@/components/Page'
-import { PlanBuy, PlanMore, PlanPerks, PlanPrice, usePlan } from '@/components/Plan'
+import { PlanBuy, PlanCard, PlanMore, usePlan } from '@/components/Plan'
 import { useColors } from '@/lib/theme'
 
 /** The Self-host plan, on its own. */
 export default function Plan() {
   const c = useColors()
   const plan = usePlan(() => router.back())
+  // The App Store takes a moment to answer, just after the app opens.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), 8000)
+    return () => clearTimeout(timer)
+  }, [])
 
   return (
     <>
@@ -26,13 +34,14 @@ export default function Plan() {
       />
       {plan.shown ? (
         <Page>
-          <PlanPrice price={plan.price} />
-          <PlanPerks />
+          <PlanCard {...plan} />
           <View style={styles.actions}>
             <PlanBuy {...plan} />
             <PlanMore {...plan} />
           </View>
         </Page>
+      ) : !waited ? (
+        <Loader />
       ) : (
         <EmptyState
           ios="exclamationmark.circle"

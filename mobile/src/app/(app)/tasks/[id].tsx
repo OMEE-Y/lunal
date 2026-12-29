@@ -28,6 +28,7 @@ import type { PendingSteer } from '@/components/tasks/timeline'
 import { useAccessMenu, useAgentMenu } from '@/components/tasks/useAgentMenu'
 import { useBranchMenu } from '@/hooks/useBranchMenu'
 import { useHarnesses } from '@/hooks/useHarnesses'
+import { useNeedsPlan } from '@/hooks/useNeedsPlan'
 import { effortChoices, resolveModel } from '@/hooks/useProviders'
 import {
   fileIndexQuery,
@@ -141,6 +142,7 @@ function OpenTask({ task }: { task: Task }) {
   }, [ended, queryClient, task.id])
 
   const send = useSendMessage(task.id)
+  const needsPlan = useNeedsPlan()
   const stop = useStopRun(task.id)
   const createChat = useCreateChat(task.id)
   const closeChat = useCloseChat(task.id)
@@ -234,7 +236,8 @@ function OpenTask({ task }: { task: Task }) {
       if (!getPref(key)) setPref(key, text)
       files.restore()
       haptics.error()
-      notify("Couldn't send", apiErrorMessage(error))
+      if (apiErrorCode(error) === 'license_required') needsPlan()
+      else notify("Couldn't send", apiErrorMessage(error))
     }
   }
 

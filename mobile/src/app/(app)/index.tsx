@@ -15,6 +15,7 @@ import UsageGauge from '@/components/UsageGauge'
 import Composer, { type ComposerCommand } from '@/components/tasks/Composer'
 import { connectChoices, openConnect, useAccessMenu, useAgentMenu } from '@/components/tasks/useAgentMenu'
 import { useBilling } from '@/hooks/useBilling'
+import { useNeedsPlan } from '@/hooks/useNeedsPlan'
 import { useEnvironments } from '@/hooks/useEnvironments'
 import { useRepoBranches } from '@/hooks/useGithub'
 import { useGreeting } from '@/hooks/useGreeting'
@@ -34,7 +35,6 @@ import {
   useProviderCatalog,
   withKeyModels,
 } from '@/hooks/useProviders'
-import { usePurchases } from '@/hooks/usePurchases'
 import { useSettings } from '@/hooks/useSettings'
 import { newTaskId, useCreateTask } from '@/hooks/useTasks'
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
@@ -57,11 +57,7 @@ export default function NewTask() {
   const agents = useAgentCatalog()
   const settings = useSettings()
   const billing = useBilling()
-  const { canBuy } = usePurchases()
-  const needsPlan = () =>
-    canBuy
-      ? router.push('/plan')
-      : notify('Your account needs a plan', 'Starting tasks takes the Self-host plan, and this account doesn’t have it.')
+  const needsPlan = useNeedsPlan()
   const { data: me } = useGetMe()
   const setup = useOnboardingSteps(me)
   const { harnesses } = useHarnesses()
