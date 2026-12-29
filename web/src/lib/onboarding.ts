@@ -14,6 +14,10 @@ export interface OnboardingProgress {
   withoutGithub: boolean
 }
 
+/** Signed in to GitHub, with Lunal's app on at least one account. */
+export const githubConnected = (github: GithubStatus | undefined) =>
+  !!github?.configured && github.connected && !github.needsReconnect && github.installations.length > 0
+
 /** How far along an account is, from what it has. */
 export function onboardingProgress({
   heardFrom,
@@ -27,7 +31,7 @@ export function onboardingProgress({
   environments: Pick<Environment, 'repos'>[]
 }): OnboardingProgress {
   const valid = (kind: CredentialKind) => credentials.some((c) => c.kind === kind && c.status === 'VALID')
-  const connected = !!github?.configured && github.connected && !github.needsReconnect && github.installations.length > 0
+  const connected = githubConnected(github)
   // A server without the GitHub App has nothing to connect.
   const nothingToConnect = github?.configured === false
   const withoutGithub = !connected && !nothingToConnect && environments.some((e) => e.repos.length === 0)

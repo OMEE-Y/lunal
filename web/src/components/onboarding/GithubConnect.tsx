@@ -1,21 +1,20 @@
+import { useState } from 'react'
 import { FaGithub } from 'react-icons/fa'
 import { Notice } from '@/components/ui/Card'
-import Button from '@/components/ui/Button'
+import Spinner from '@/components/ui/Spinner'
 import { buttonClass } from '@/components/ui/classes'
-import PhoneText from '@/components/ui/PhoneText'
 import { cx } from '@/components/ui/cx'
 import LunalLogo from '@/components/shared/LunalLogo'
 import { IconCheck, IconError, IconFolder, IconLock } from '@/icons'
 import type { GithubStatus } from '@/hooks/useGithub'
+import { githubConnected } from '@/lib/onboarding'
 import { setGithubReturnTo } from '@/lib/githubReturn'
 
-/** A fixed width, so the button doesn't jump as its label changes. */
-const ACTION = 'w-28 justify-center'
-
 /**
- * Onboarding's GitHub step: a row with one button, which signs you in, then
- * (if no account has the app yet) asks for the repos. GitHub sends you back to
- * `returnTo`. Until it's connected, a second row starts without it.
+ * Onboarding's GitHub step: what agents will work on. Two tiles to pick from,
+ * your repos (which signs you in to GitHub, then asks for the repos if no
+ * account has the app yet) or an empty project, without GitHub. Once it's
+ * connected, the account and its repos instead. GitHub sends you back to `returnTo`.
  */
 export default function GithubConnect({
   status,
@@ -38,149 +37,170 @@ export default function GithubConnect({
   }
 
   const back = () => setGithubReturnTo(returnTo)
+  if (status.connected && githubConnected(status)) return <Connected status={status} onLeave={back} />
+
   const signedIn = status.connected && !status.needsReconnect
-  const installations = status.connected ? status.installations : []
-  const installed = signedIn && installations.length > 0
-  // One account: straight to its repo settings on GitHub. More: GitHub's account picker.
-  const changeUrl = installations.length === 1 ? installations[0]!.settingsUrl : status.installUrl
-
   return (
-    <div className="flex flex-col gap-3">
-      <Bridge connected={installed} />
-      <div className="divide-y divide-border rounded-xl bg-surface shadow-card">
-        {/* One row, one button: sign in, then (if no account has the app yet) pick repos. */}
-        <Task
-          icon={<FaGithub />}
-          done={installed}
-          title={
-            installed && status.connected
-              ? `Connected as @${status.account.login}`
-              : status.connected && status.needsReconnect
-                ? 'Reconnect GitHub'
-                : 'Connect GitHub'
-          }
-          description={
-            installed ? (
-              `Repos from ${installations.map((installation) => installation.account).join(', ')}`
-            ) : signedIn ? (
-              'Now pick the repos agents can use.'
-            ) : status.connected ? (
-              'Your GitHub access expired.'
-            ) : (
-              <PhoneText phone="To work on your repos.">So agents can work on your repos as you.</PhoneText>
-            )
-          }
-          action={
-            installed ? (
-              <a href={changeUrl} onClick={back} className={buttonClass({ size: 'sm', className: ACTION })}>
-                Change repos
-              </a>
-            ) : signedIn ? (
-              <a href={status.installUrl} onClick={back} className={buttonClass({ variant: 'primary', size: 'sm', className: ACTION })}>
-                Choose repos
-              </a>
-            ) : (
-              <a href={status.connectUrl} onClick={back} className={buttonClass({ variant: 'primary', size: 'sm', className: ACTION })}>
-                <FaGithub /> {status.connected ? 'Reconnect' : 'Connect'}
-              </a>
-            )
-          }
-        />
-        {!installed && (
-          <Task
-            icon={<IconFolder />}
-            done={without.chosen}
-            title={without.chosen ? 'Starting without GitHub' : 'Start without GitHub'}
-            description={<PhoneText phone="In an empty project.">Your agent builds in an empty project.</PhoneText>}
-            action={
-              without.chosen ? null : (
-                <Button size="sm" className={ACTION} loading={without.pending} onClick={without.onChoose}>
-                  Start empty
-                </Button>
-              )
-            }
-          />
-        )}
-      </div>
-
-      {installed && (
-        <p className="flex items-center gap-2 px-1 text-[12.5px] text-fg-subtle">
-          <IconLock className="size-3.5 shrink-0" />
-          Change or remove access any time in your GitHub settings.
-        </p>
-      )}
+    <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+      <Choice
+        href={signedIn ? status.installUrl : status.connectUrl}
+        onClick={back}
+        mark={<FaGithub />}
+        title="Your GitHub repos"
+        line={
+          signedIn
+            ? `Signed in as @${status.account.login}. Now pick the repos agents can use.`
+            : status.connected
+              ? 'Your GitHub access expired. Reconnect to use your repos.'
+              : 'Agents open pull requests on the repos you pick.'
+        }
+        action={signedIn ? 'Choose repos' : status.connected ? 'Reconnect GitHub' : 'Connect GitHub'}
+        // Once the other is picked, Continue is the way on.
+        primary={!without.chosen}
+      />
+      <Choice
+        onClick={without.onChoose}
+        busy={without.pending}
+        chosen={without.chosen}
+        mark={<IconFolder />}
+        title="An empty project"
+        line="Agents build something new. Add GitHub any time."
+        action={without.chosen ? 'Continue without GitHub' : 'Start without GitHub'}
+      />
     </div>
   )
 }
 
 /**
- * Lunal and GitHub side by side, joined by a hairline: dashes running toward
- * GitHub while they aren't connected; once they are, a green line fading out
- * at both ends, with a small soft-green check in the middle.
+ * One of the two ways to start. All of it is the button; the one drawn in it
+ * says what it does. On a phone the tiles stack, each with its mark beside its text.
  */
-function Bridge({ connected }: { connected: boolean }) {
-  const tile = 'grid size-14 shrink-0 place-items-center rounded-2xl bg-surface shadow-card'
+function Choice({
+  href,
+  onClick,
+  mark,
+  title,
+  line,
+  action,
+  primary = false,
+  chosen = false,
+  busy = false,
+}: {
+  /** Leaves for GitHub; without it, it's a button. */
+  href?: string
+  onClick: () => void
+  mark: React.ReactNode
+  title: string
+  line: string
+  action: string
+  primary?: boolean
+  /** Picked before: a check in its corner. */
+  chosen?: boolean
+  busy?: boolean
+}) {
+  const className =
+    'relative flex flex-col rounded-xl bg-surface p-4 text-left shadow-hairline transition-colors duration-150 hover:bg-surface-hover'
+  const inside = (
+    <>
+      <span className="flex flex-1 gap-3 sm:flex-col">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-wash [&>svg]:size-5" aria-hidden>
+          {mark}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-[13.5px] leading-5 font-medium">{title}</span>
+          <span className="block text-[12.5px] leading-[18px] text-fg-muted">{line}</span>
+        </span>
+      </span>
+      <span
+        className={buttonClass({ variant: primary ? 'primary' : 'secondary', size: 'sm', className: 'mt-3.5 w-full' })}
+        aria-busy={busy || undefined}
+      >
+        {busy && <Spinner />}
+        {action}
+      </span>
+      {chosen && (
+        <span className="absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-success-soft text-success" title="Picked">
+          <IconCheck className="size-3" />
+        </span>
+      )}
+    </>
+  )
+  return href ? (
+    <a href={href} onClick={onClick} className={className}>
+      {inside}
+    </a>
+  ) : (
+    <button type="button" onClick={onClick} disabled={busy} className={className}>
+      {inside}
+    </button>
+  )
+}
+
+type ConnectedStatus = Extract<GithubStatus, { connected: true }>
+
+/** Whose account it is and where its repos are from, with a way to change them. */
+function Connected({ status, onLeave }: { status: ConnectedStatus; onLeave: () => void }) {
+  const { account, installations } = status
+  // One account: straight to its repo settings on GitHub. More: GitHub's account picker.
+  const changeUrl = installations.length === 1 ? installations[0]!.settingsUrl : status.installUrl
+  // Just their own account's: its name is right above.
+  const onlyOwn = installations.length === 1 && installations[0]!.account.toLowerCase() === account.login.toLowerCase()
+  const [noPicture, setNoPicture] = useState(!account.avatarUrl)
+  return (
+    <div className="flex flex-col gap-3">
+      <Bridge />
+      <div className="flex items-center gap-3 rounded-xl bg-surface px-4 py-3.5 shadow-hairline">
+        {noPicture ? (
+          <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-wash" aria-hidden>
+            <FaGithub className="size-[18px]" />
+          </span>
+        ) : (
+          <img src={account.avatarUrl!} alt="" onError={() => setNoPicture(true)} className="size-9 shrink-0 rounded-[8px]" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] leading-5 font-medium">@{account.login}</span>
+          <span className="block truncate text-[12.5px] leading-[18px] text-fg-muted">
+            {installations.every((installation) => installation.repositorySelection === 'all') ? 'All repos' : 'Picked repos'}
+            {!onlyOwn && ` from ${installations.map((installation) => installation.account).join(', ')}`}
+          </span>
+        </span>
+        <a href={changeUrl} onClick={onLeave} className={buttonClass({ size: 'sm', className: 'shrink-0' })}>
+          Change repos
+        </a>
+      </div>
+      <p className="flex items-center gap-2 px-1 text-[12.5px] text-fg-subtle">
+        <IconLock className="size-3.5 shrink-0" />
+        Change or remove access any time in your GitHub settings.
+      </p>
+    </div>
+  )
+}
+
+/** Lunal and GitHub side by side, joined by a green hairline fading out at both ends, with a small soft-green check in the middle. */
+function Bridge() {
+  const tile = 'grid size-14 shrink-0 place-items-center rounded-2xl bg-surface shadow-hairline'
   return (
     <div className="flex items-center justify-center py-1" aria-hidden>
       <span className={tile}>
         <LunalLogo size={36} />
       </span>
       <span className="relative mx-3 flex h-6 w-28 items-center">
-        {connected ? (
-          <span className="h-px w-full bg-linear-to-r from-transparent via-success/70 to-transparent" />
-        ) : (
-          <span className="h-px w-full animate-bridge-flow bg-[repeating-linear-gradient(90deg,var(--border-strong)_0_6px,transparent_6px_12px)] bg-[length:12px_1px] motion-reduce:animate-none" />
-        )}
+        <span className="h-px w-full bg-linear-to-r from-transparent via-success/70 to-transparent" />
         {/* On a solid disc of the card's color, so the line stops at its edge. */}
         <span className="absolute left-1/2 -translate-x-1/2 rounded-full bg-surface p-1">
           <span
             className={cx(
-              'grid size-5 place-items-center rounded-full transition-[background-color,color,box-shadow] duration-500',
-              connected
-                ? 'bg-success-soft text-success shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--success)_35%,transparent)]'
-                : 'text-fg-subtle shadow-[inset_0_0_0_var(--hairline)_var(--border-strong)]',
+              'grid size-5 place-items-center rounded-full bg-success-soft text-success',
+              'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--success)_35%,transparent)]',
             )}
           >
-            {connected ? <IconCheck className="size-3" /> : <span className="size-1 rounded-full bg-current" />}
+            <IconCheck className="size-3" />
           </span>
         </span>
       </span>
       <span className={tile}>
         <FaGithub className="size-8" />
       </span>
-    </div>
-  )
-}
-
-/** A thing to do: its mark (a check once done), what it is, and its button or result. */
-function Task({
-  icon,
-  done,
-  title,
-  description,
-  action,
-}: {
-  icon: React.ReactNode
-  done: boolean
-  title: string
-  description: React.ReactNode
-  action: React.ReactNode
-}) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-2.5">
-      <span
-        className={cx(
-          'grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-300 [&>svg]:size-4',
-          done ? 'bg-foreground text-background' : 'bg-wash text-foreground',
-        )}
-      >
-        {done ? <IconCheck /> : icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] leading-5 font-medium">{title}</span>
-        <span className="block text-[12.5px] leading-[18px] text-fg-muted sm:truncate">{description}</span>
-      </span>
-      <span className="shrink-0">{action}</span>
     </div>
   )
 }

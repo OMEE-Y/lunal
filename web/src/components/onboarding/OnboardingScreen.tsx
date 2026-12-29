@@ -20,9 +20,14 @@ import { useGithubStatus } from '@/hooks/useGithub'
 import { useSaveOnboarding, type MeUser } from '@/hooks/useMe'
 import { useAgentCatalog, useCredentials, useProviderCatalog } from '@/hooks/useProviders'
 import { useOnboardingSteps } from '@/hooks/useOnboarding'
-import type { OnboardingStep as StepId } from '@/lib/onboarding'
+import { githubConnected, type OnboardingStep as StepId } from '@/lib/onboarding'
 import { apiErrorMessage } from '@/lib/apiError'
 import { toast } from '@/lib/toast'
+
+/** The GitHub step's, once there's nothing left to pick. */
+const GITHUB_CONNECTED = { title: 'GitHub is connected', subtitle: 'Agents can clone these repos and open pull requests.' }
+/** The same on a server without the GitHub App. */
+const GITHUB_OFF = { title: 'Connect GitHub', subtitle: 'Agents clone your repos and open pull requests.' }
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
@@ -43,7 +48,7 @@ const SOURCE_ICONS: Record<string, { Icon: IconType; className?: string }> = {
 
 const COPY: Record<StepId, { title: string; subtitle: string }> = {
   heard: { title: 'Where did you hear about Lunal?', subtitle: 'It helps us know what’s working.' },
-  github: { title: 'Connect GitHub', subtitle: 'Agents clone your repos and open pull requests. You choose which repos.' },
+  github: { title: 'What will your agents work on?', subtitle: 'Your own repos, or something new. You can switch any time.' },
   agent: { title: 'Add a coding agent', subtitle: 'Your own subscription or API key: Claude Code, Codex and more.' },
   sandbox: { title: 'Choose a sandbox provider', subtitle: 'The machines your agents run in. They bill to your own account.' },
   environment: { title: 'Add an environment', subtitle: 'The repos a task starts from, with their setup script and variables.' },
@@ -121,7 +126,12 @@ export default function OnboardingScreen({
   }
 
   const canContinue = current === 'heard' ? !!heardFrom : current ? done[current] || current === 'star' : false
-  const copy = current ? COPY[current] : null
+  const copy =
+    current === 'github' && github.data?.configured === false
+      ? GITHUB_OFF
+      : current === 'github' && githubConnected(github.data)
+        ? GITHUB_CONNECTED
+        : current && COPY[current]
 
   // A press outside the card closes it. A native listener on the backdrop itself, so presses in
   // dialogs and menus the steps open (portaled to the body) never count as outside.
