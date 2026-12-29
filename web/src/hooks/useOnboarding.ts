@@ -13,10 +13,10 @@ export const ONBOARDING_STEP_LABELS: Record<OnboardingStep, string> = {
   agent: 'Add a coding agent',
   sandbox: 'Choose a sandbox provider',
   environment: 'Add an environment',
-  star: 'Star Lunal on GitHub',
+  star: 'Join the community',
 }
 
-/** Which onboarding steps are done. The star step is only ever done by finishing. */
+/** Which onboarding steps are done. The last one (`star`: the community links) is only ever done by finishing. */
 export function useOnboardingSteps(me: MeUser | null | undefined) {
   const credentials = useCredentials()
   const github = useGithubStatus()

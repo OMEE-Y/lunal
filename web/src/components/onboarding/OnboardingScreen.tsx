@@ -2,12 +2,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { IconType } from 'react-icons'
-import { FaGithub, FaReddit, FaStar, FaYoutube } from 'react-icons/fa'
+import { FaReddit, FaYoutube } from 'react-icons/fa'
 import { FaXTwitter } from 'react-icons/fa6'
 import { FcGoogle } from 'react-icons/fc'
 import { LuBot, LuEllipsis, LuUsers } from 'react-icons/lu'
 import { SiYcombinator } from 'react-icons/si'
 import { Link, useLocation } from 'react-router-dom'
+import Community from '@/components/onboarding/Community'
 import GithubConnect from '@/components/onboarding/GithubConnect'
 import ConnectorSelect from '@/components/onboarding/ConnectorSelect'
 import { Loading } from '@/components/ui/Spinner'
@@ -15,7 +16,6 @@ import { cx } from '@/components/ui/cx'
 import { IconAdd, IconCheck, IconClose, IconLayers } from '@/icons'
 import { useEnvironments } from '@/hooks/useEnvironments'
 import Button, { IconButton } from '@/components/ui/Button'
-import LunalLogo from '@/components/shared/LunalLogo'
 import { useGithubStatus } from '@/hooks/useGithub'
 import { useSaveOnboarding, type MeUser } from '@/hooks/useMe'
 import { useAgentCatalog, useCredentials, useProviderCatalog } from '@/hooks/useProviders'
@@ -24,9 +24,6 @@ import { apiErrorMessage } from '@/lib/apiError'
 import { toast } from '@/lib/toast'
 
 const EASE = [0.22, 1, 0.36, 1] as const
-
-const REPO = 'lunal-cloud/lunal'
-const REPO_URL = `https://github.com/${REPO}`
 
 const SOURCES = ['X (Twitter)', 'YouTube', 'Reddit', 'Hacker News', 'Google search', 'An AI assistant', 'A friend or colleague'] as const
 const OTHER = 'Other'
@@ -49,7 +46,7 @@ const COPY: Record<StepId, { title: string; subtitle: string }> = {
   agent: { title: 'Add a coding agent', subtitle: 'Your own subscription or API key: Claude Code, Codex and more.' },
   sandbox: { title: 'Choose a sandbox provider', subtitle: 'The machines your agents run in. They bill to your own account.' },
   environment: { title: 'Add an environment', subtitle: 'The repos a task starts from, with their setup script and variables.' },
-  star: { title: 'One last thing', subtitle: 'If Lunal looks useful, a star on GitHub helps more people find it.' },
+  star: { title: 'Join the community', subtitle: 'Star the repo, say hi on Discord, or follow along. All optional.' },
 }
 
 /**
@@ -197,7 +194,7 @@ export default function OnboardingScreen({
                         <ConnectorSelect kind="SANDBOX" catalog={providers.data ?? []} credentials={credentials.data ?? []} />
                       )}
                       {current === 'environment' && <AddEnvironment />}
-                      {current === 'star' && <StarRepo />}
+                      {current === 'star' && <Community />}
                     </div>
                   </motion.div>
                 </AnimatePresence>
@@ -306,34 +303,6 @@ function AddEnvironment() {
         <IconAdd className="size-4 text-fg-muted" />
         {list.length ? 'Add another environment' : 'New environment'}
       </Link>
-    </div>
-  )
-}
-
-/** The last step: Lunal's mark with a star on it, the repo, and a simple GitHub link. */
-function StarRepo() {
-  const [starred, setStarred] = useState(false)
-  return (
-    <div className="flex flex-col items-center pt-1 text-center">
-      <span className="relative grid size-20 place-items-center rounded-2xl bg-surface shadow-card">
-        <LunalLogo size={60} />
-        <span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-surface shadow-card">
-          <FaStar className="size-3.5 text-[#e3b341]" />
-        </span>
-      </span>
-      <p className="mt-3 text-[14px] font-medium">{REPO}</p>
-      <p className="mt-0.5 text-[12.5px] text-fg-muted">Run your coding agents in the cloud.</p>
-
-      <a
-        href={REPO_URL}
-        target="_blank"
-        rel="noreferrer"
-        onClick={() => setStarred(true)}
-        className="mt-5 inline-flex h-9 items-center gap-2 rounded-[9px] bg-brand px-4 text-[13px] font-medium text-on-brand shadow-card transition-[filter] hover:brightness-105"
-      >
-        <FaGithub className="size-4" />
-        {starred ? 'Thanks for the star!' : 'Star on GitHub'}
-      </a>
     </div>
   )
 }
