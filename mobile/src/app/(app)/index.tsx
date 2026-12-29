@@ -16,7 +16,7 @@ import Composer, { type ComposerCommand } from '@/components/tasks/Composer'
 import { connectChoices, openConnect, useAccessMenu, useAgentMenu } from '@/components/tasks/useAgentMenu'
 import { useBilling } from '@/hooks/useBilling'
 import { useNeedsPlan } from '@/hooks/useNeedsPlan'
-import { useEnvironments } from '@/hooks/useEnvironments'
+import { EMPTY_PROJECT, isEmptyProject, startsFrom, useEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
 import { useRepoBranches } from '@/hooks/useGithub'
 import { useGreeting } from '@/hooks/useGreeting'
 import { useHarnesses } from '@/hooks/useHarnesses'
@@ -87,6 +87,17 @@ export default function NewTask() {
   const agentKeys = keysOf('AGENT')
   const environment = environments.data?.find((e) => e.id === environmentId) ?? environments.data?.[0]
   const firstRepo = environment?.repos[0]
+  /** Its tasks start in an empty folder: no repo, no branch, and no need for GitHub. */
+  const fromEmpty = !!environment && isEmptyProject(environment)
+  const emptyProject = useEmptyProject()
+  const startEmpty = async () => {
+    try {
+      setEnvironmentId((await emptyProject.open()).id)
+    } catch (error) {
+      haptics.error()
+      notify("Couldn't set up an empty project", apiErrorMessage(error))
+    }
+  }
 
   // The branch it starts from (its first repo's): the environment's, or the repo's default, unless another is picked.
   const branches = useRepoBranches(firstRepo?.fullName ?? null)
@@ -210,11 +221,21 @@ export default function NewTask() {
         label: 'Environment',
         selected: environment?.id,
         choices: (environments.data ?? []).map((e) => {
-          const repos = e.repos.map((repo) => repo.fullName).join(', ')
-          return { id: e.id, label: e.name, detail: e.name === repos ? undefined : repos }
+          const from = startsFrom(e)
+          return { id: e.id, label: e.name, detail: e.name === from ? undefined : from }
         }),
         onPick: setEnvironmentId,
         actions: [
+          // Starting without a repo: made when it's first picked, then it's in the list like any other.
+          ...(emptyProject.none
+            ? [
+                {
+                  label: EMPTY_PROJECT,
+                  icon: <Icon ios="folder" md="folder" size={18} color={c.fgMuted} />,
+                  onPress: () => void startEmpty(),
+                },
+              ]
+            : []),
           {
             label: 'New environment',
             icon: <Icon ios="plus" md="add" size={18} color={c.fgMuted} />,
@@ -253,6 +274,8 @@ export default function NewTask() {
 
   const submit = async (text: string) => {
     if (needsSetup) return router.push('/onboarding')
+    // Started without GitHub, but this environment has repos.
+    if (firstRepo && setup.withoutGithub) return router.push({ pathname: '/onboarding', params: { step: 'github' } })
     if (!environment || !chosenSandbox || !chosenAgent)
       return notify("Couldn't start the task", "Your environments and keys haven't loaded. Check your connection, then try again.")
     if (billing.data?.enabled && !billing.data.licensed) return needsPlan()
@@ -327,7 +350,13 @@ export default function NewTask() {
             <Chip
               name="Environment"
               label={environment?.name ?? 'Environment'}
-              icon={<Icon ios="square.3.layers.3d" md="layers" size={15} color={c.fgSubtle} />}
+              icon={
+                fromEmpty ? (
+                  <Icon ios="folder" md="folder" size={15} color={c.fgSubtle} />
+                ) : (
+                  <Icon ios="square.3.layers.3d" md="layers" size={15} color={c.fgSubtle} />
+                )
+              }
               onPress={() => openEnvironment()}
             />
           </View>
@@ -336,7 +365,7 @@ export default function NewTask() {
         <Composer
           draftKey={DRAFT}
           onSubmit={(text) => void submit(text)}
-          placeholder="Describe a change, a bug or a question…"
+          placeholder={fromEmpty ? 'Describe what you want to build…' : 'Describe a change, a bug or a question…'}
           commands={chosenAgent?.commands?.length ? chosenAgent.commands : agent?.commands}
           own={own}
           attachments={attachments}

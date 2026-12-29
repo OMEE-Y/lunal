@@ -15,7 +15,7 @@ import Frame, { SETUP_PAGES, type SetupPage, Titles } from '@/components/onboard
 import { PlanBuy, PlanCard, PlanMore, usePlan } from '@/components/Plan'
 import { Text } from '@/components/Text'
 import { useBilling } from '@/hooks/useBilling'
-import { useEnvironments } from '@/hooks/useEnvironments'
+import { EMPTY_PROJECT, isEmptyProject, startsFrom, useEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
 import { useGithubStatus } from '@/hooks/useGithub'
 import { useGithubConnect } from '@/hooks/useGithubConnect'
 import { type MeUser, useGetMe, useSaveOnboarding } from '@/hooks/useMe'
@@ -48,19 +48,23 @@ const NEEDED: SetupPage[] = ['github', 'agent', 'sandbox', 'environment']
 export default function Onboarding() {
   const { data: me } = useGetMe()
   // From Settings' Testing: all of it, the intro too, as a new account sees it.
-  const trial = useLocalSearchParams<{ trial?: string }>().trial === '1'
+  const params = useLocalSearchParams<{ trial?: string; step?: string }>()
+  const trial = params.trial === '1'
   const [intro, setIntro] = useState(trial)
   if (intro) return <Intro onDone={() => setIntro(false)} onClose={() => router.back()} />
-  return me ? <Steps me={me} trial={trial} /> : <Loader />
+  return me ? <Steps me={me} trial={trial} start={SETUP_PAGES.find((id) => id === params.step)} /> : <Loader />
 }
 
-/** `trial`: every page from the first, and none of it is saved as this account's onboarding. */
-function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
+/**
+ * `trial`: every page from the first, and none of it is saved as this account's onboarding.
+ * `start`: the page it was opened for, instead of the first that isn't done.
+ */
+function Steps({ me, trial, start }: { me: MeUser; trial: boolean; start?: SetupPage }) {
   const c = useColors()
   const steps = useOnboardingSteps(me)
   const save = useSaveOnboarding()
   const { canBuy } = usePurchases()
-  const [step, setStep] = useState<SetupPage | null>(trial ? 'heard' : null)
+  const [step, setStep] = useState<SetupPage | null>(trial ? 'heard' : (start ?? null))
   // Been through it before, and only here for what's missing since.
   const [again] = useState(!trial && !!me.onboardedAt)
   const [canAsk, setCanAsk] = useState(false)
@@ -73,6 +77,8 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
   const current = step ?? (steps.loading ? null : steps.next)
   const pages = SETUP_PAGES.filter((id) => {
     if (trial || id === current) return true
+    // Without GitHub there are no repos to set up.
+    if (id === 'environment' && steps.withoutGithub) return false
     if (again) return NEEDED.includes(id)
     return id === 'notify' ? canAsk : id === 'plan' ? canBuy : true
   })
@@ -168,14 +174,14 @@ function Steps({ me, trial }: { me: MeUser; trial: boolean }) {
         ) : (
           <ScrollView contentContainerStyle={styles.body}>
             <View style={styles.head}>
-              {current === 'github' && <GithubLink done={steps.done.github} />}
+              {current === 'github' && <GithubLink done={steps.done.github && !steps.withoutGithub} />}
               {current === 'agent' && <Marks ids={['codex', 'claude-code', 'opencode']} />}
               {current === 'sandbox' && <Marks ids={['vercel', 'modal', 'sprites']} />}
               {current === 'environment' && <EnvironmentMark />}
               <Titles {...COPY[current]} />
             </View>
             {current === 'heard' && <Heard value={heard} onChange={setHeard} />}
-            {current === 'github' && <Github />}
+            {current === 'github' && <Github withoutGithub={steps.withoutGithub} onStartEmpty={go} />}
             {current === 'agent' && <Connect kind="AGENT" />}
             {current === 'sandbox' && <Connect kind="SANDBOX" />}
             {current === 'environment' && <Environments />}
@@ -256,8 +262,28 @@ function Heard({ value, onChange }: { value: string; onChange: (value: string) =
   )
 }
 
-function Github() {
+/** Makes the empty project, and says so if it can't. */
+const useStartEmpty = () => {
+  const project = useEmptyProject()
+  return {
+    ...project,
+    start: async (then?: () => void) => {
+      try {
+        await project.open()
+        haptics.success()
+        then?.()
+      } catch (error) {
+        haptics.error()
+        notify("Couldn't set up an empty project", apiErrorMessage(error))
+      }
+    },
+  }
+}
+
+/** Connects GitHub, or starts without it: `onStartEmpty` once the empty project is there. */
+function Github({ withoutGithub, onStartEmpty }: { withoutGithub: boolean; onStartEmpty: () => void }) {
   const c = useColors()
+  const empty = useStartEmpty()
   const status = useGithubStatus()
   const github = useGithubConnect()
   const data = status.data
@@ -316,6 +342,26 @@ function Github() {
           )
         }
       />
+      {!done && (
+        <Row
+          title={withoutGithub ? 'Starting without GitHub' : 'Start without GitHub'}
+          line="In an empty project."
+          tile={
+            <Tile>
+              {withoutGithub ? (
+                <Icon ios="checkmark" md="check" size={16} color={c.success} />
+              ) : (
+                <Icon ios="folder" md="folder" size={17} color={c.fgMuted} />
+              )}
+            </Tile>
+          }
+          right={
+            withoutGithub ? undefined : (
+              <Button small variant="secondary" label="Start" loading={empty.pending} onPress={() => void empty.start(onStartEmpty)} />
+            )
+          }
+        />
+      )}
     </Section>
   )
 }
@@ -369,6 +415,7 @@ function Connect({ kind }: { kind: CredentialKind }) {
 function Environments() {
   const c = useColors()
   const list = useEnvironments().data ?? []
+  const empty = useStartEmpty()
   return (
     <Section>
       {list.map((environment, i) => (
@@ -376,13 +423,15 @@ function Environments() {
           key={environment.id}
           first={i === 0}
           title={environment.name}
-          line={
-            environment.repos.length > 2 ? `${environment.repos.length} repos` : environment.repos.map((repo) => repo.fullName).join(', ')
-          }
+          line={environment.repos.length > 2 ? `${environment.repos.length} repos` : startsFrom(environment)}
           lines={1}
           tile={
             <Tile>
-              <Icon ios="square.3.layers.3d" md="layers" size={17} color={c.fgMuted} />
+              {isEmptyProject(environment) ? (
+                <Icon ios="folder" md="folder" size={17} color={c.fgMuted} />
+              ) : (
+                <Icon ios="square.3.layers.3d" md="layers" size={17} color={c.fgMuted} />
+              )}
             </Tile>
           }
           right={<Icon ios="checkmark.circle.fill" md="check_circle" size={18} color={c.success} />}
@@ -398,6 +447,18 @@ function Environments() {
         }
         onPress={() => router.push({ pathname: '/environment/[id]', params: { id: 'new' } })}
       />
+      {empty.none && (
+        <Row
+          title={EMPTY_PROJECT}
+          line="No repo needed."
+          tile={
+            <Tile>
+              <Icon ios="folder" md="folder" size={17} color={c.fgMuted} />
+            </Tile>
+          }
+          right={<Button small variant="secondary" label="Add" loading={empty.pending} onPress={() => void empty.start()} />}
+        />
+      )}
     </Section>
   )
 }

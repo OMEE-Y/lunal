@@ -1,4 +1,4 @@
-import { useEnvironments } from '@/hooks/useEnvironments'
+import { isEmptyProject, useEnvironments } from '@/hooks/useEnvironments'
 import { useGithubStatus, type GithubStatus } from '@/hooks/useGithub'
 import type { MeUser } from '@/hooks/useMe'
 import { useCredentials } from '@/hooks/useProviders'
@@ -23,10 +23,14 @@ export function useOnboardingSteps(me: MeUser | null | undefined) {
   // waits for this and asks again when it opens would go back and forth for good.
   const loading = [credentials, github, environments].some((query) => query.isLoading && !query.errorUpdateCount)
   const has = (kind: 'AGENT' | 'SANDBOX') => !!credentials.data?.some((c) => c.kind === kind && c.status === 'VALID')
+  // Starting without GitHub: an empty project is there, and GitHub isn't connected. No repos, so no environment step.
+  const nothingToConnect = github.data?.configured === false
+  const withoutGithub = !!github.data && !githubReady(github.data) && !nothingToConnect && !!environments.data?.some(isEmptyProject)
+  const steps = withoutGithub ? ONBOARDING_STEPS.filter((id) => id !== 'environment') : ONBOARDING_STEPS
   const done: Record<OnboardingStep, boolean> = {
     heard: !!me?.heardFrom,
     // A server without the GitHub App has nothing to connect.
-    github: githubReady(github.data) || github.data?.configured === false,
+    github: githubReady(github.data) || nothingToConnect || withoutGithub,
     agent: has('AGENT'),
     sandbox: has('SANDBOX'),
     environment: (environments.data?.length ?? 0) > 0,
@@ -41,8 +45,9 @@ export function useOnboardingSteps(me: MeUser | null | undefined) {
   return {
     loading,
     done,
-    missing: ONBOARDING_STEPS.filter((id) => known[id] && !done[id]),
-    next: ONBOARDING_STEPS.find((id) => !done[id]) ?? 'star',
+    withoutGithub,
+    missing: steps.filter((id) => known[id] && !done[id]),
+    next: steps.find((id) => !done[id]) ?? 'star',
   }
 }
 
