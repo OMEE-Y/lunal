@@ -5,7 +5,7 @@ import type { IconType } from 'react-icons'
 import { FaGithub, FaReddit, FaStar, FaYoutube } from 'react-icons/fa'
 import { FaXTwitter } from 'react-icons/fa6'
 import { FcGoogle } from 'react-icons/fc'
-import { LuEllipsis, LuSparkles, LuUsers } from 'react-icons/lu'
+import { LuBot, LuEllipsis, LuUsers } from 'react-icons/lu'
 import { SiYcombinator } from 'react-icons/si'
 import { Link, useLocation } from 'react-router-dom'
 import GithubConnect from '@/components/onboarding/GithubConnect'
@@ -38,7 +38,7 @@ const SOURCE_ICONS: Record<string, { Icon: IconType; className?: string }> = {
   Reddit: { Icon: FaReddit, className: 'text-[#ff4500]' },
   'Hacker News': { Icon: SiYcombinator, className: 'text-[#ff6600]' },
   'Google search': { Icon: FcGoogle },
-  'An AI assistant': { Icon: LuSparkles, className: 'text-fg-muted' },
+  'An AI assistant': { Icon: LuBot, className: 'text-fg-muted' },
   'A friend or colleague': { Icon: LuUsers, className: 'text-fg-muted' },
   [OTHER]: { Icon: LuEllipsis, className: 'text-fg-muted' },
 }
