@@ -8,11 +8,11 @@ import { cx } from '@/components/ui/cx'
 const REPO = 'lunal-cloud/lunal'
 const INVITE = '3jJSy3HWX9'
 
-const FOLLOW: { name: string; href: string; Icon: IconType }[] = [
-  { name: 'X (Twitter)', href: 'https://x.com/uselunal', Icon: FaXTwitter },
-  { name: 'LinkedIn', href: 'https://www.linkedin.com/company/uselunal/', Icon: FaLinkedin },
-  { name: 'Instagram', href: 'https://www.instagram.com/uselunal', Icon: FaInstagram },
-  { name: 'Facebook', href: 'https://www.facebook.com/profile.php?id=61597937787655', Icon: FaFacebook },
+const FOLLOW: { name: string; href: string; Icon: IconType; color: string }[] = [
+  { name: 'X (Twitter)', href: 'https://x.com/uselunal', Icon: FaXTwitter, color: 'text-foreground' },
+  { name: 'LinkedIn', href: 'https://www.linkedin.com/company/uselunal/', Icon: FaLinkedin, color: 'text-[#0a66c2]' },
+  { name: 'Instagram', href: 'https://www.instagram.com/uselunal', Icon: FaInstagram, color: 'text-[#e4405f]' },
+  { name: 'Facebook', href: 'https://www.facebook.com/profile.php?id=61597937787655', Icon: FaFacebook, color: 'text-[#1877f2]' },
 ]
 
 const NEW_TAB = { target: '_blank', rel: 'noreferrer' }
@@ -77,7 +77,7 @@ export default function Community() {
       <div className="flex h-11 items-center justify-between rounded-xl bg-surface pr-2 pl-4 shadow-hairline">
         <span className="text-[13px] text-fg-muted">Follow Lunal</span>
         <span className="flex items-center gap-1">
-          {FOLLOW.map(({ name, href, Icon }) => (
+          {FOLLOW.map(({ name, href, Icon, color }) => (
             <a
               key={name}
               href={href}
@@ -86,7 +86,7 @@ export default function Community() {
               aria-label={`Lunal on ${name}`}
               className={buttonClass({ variant: 'ghost', size: 'sm', iconOnly: true })}
             >
-              <Icon aria-hidden />
+              <Icon className={color} aria-hidden />
             </a>
           ))}
         </span>
