@@ -9,12 +9,17 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
-- GitHub is optional now: pick **Start without GitHub** in onboarding, or **Empty project** on a new task, and the agent builds in an empty project on your sandbox. It's saved whole when an unused sandbox is deleted, and comes back with your next message.
-- An environment can have no repositories: its tasks start in an empty project.
-- Setting up an environment is optional: pick a repo in one click during onboarding, or just continue and start in an empty project.
-- GitHub can be disconnected from onboarding too.
-- Christmas is over: the new task page is back to the dots, or to the background you'd picked. Christmas is still there in Settings → Appearance → Background.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
+
+## web 0.1.0-beta.38 - 2026-12-29
+
+### Start without GitHub
+
+- GitHub is optional now: pick **Start without GitHub** in onboarding, or **Empty project** on a new task, and the agent builds in an empty project on your sandbox. It's saved whole when an unused sandbox is deleted, and comes back with your next message.
+- Setting up an environment is optional too: pick a repo in one click during onboarding, or just continue and start in an empty project.
+- An environment can have no repositories: its tasks start in an empty project.
+- Onboarding is easier to follow, with one look for every step. You can disconnect GitHub and delete an environment right there, and it ends with where to find us: GitHub, Discord, X and more.
+- Christmas is over: the new task page is back to the dots, or to the background you'd picked. Christmas is still there in Settings → Appearance → Background.
 
 ## web 0.1.0-beta.37 - 2026-12-29
 
