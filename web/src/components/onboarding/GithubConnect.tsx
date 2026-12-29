@@ -55,8 +55,6 @@ export default function GithubConnect({
               : 'Agents open pull requests on the repos you pick.'
         }
         action={signedIn ? 'Choose repos' : status.connected ? 'Reconnect GitHub' : 'Connect GitHub'}
-        // Once the other is picked, Continue is the way on.
-        primary={!without.chosen}
       />
       <Choice
         onClick={without.onChoose}
@@ -82,7 +80,6 @@ function Choice({
   title,
   line,
   action,
-  primary = false,
   chosen = false,
   busy = false,
 }: {
@@ -93,7 +90,6 @@ function Choice({
   title: string
   line: string
   action: string
-  primary?: boolean
   /** Picked before: a check in its corner. */
   chosen?: boolean
   busy?: boolean
@@ -111,10 +107,7 @@ function Choice({
           <span className="block text-[12.5px] leading-[18px] text-fg-muted">{line}</span>
         </span>
       </span>
-      <span
-        className={buttonClass({ variant: primary ? 'primary' : 'secondary', size: 'sm', className: 'mt-3.5 w-full' })}
-        aria-busy={busy || undefined}
-      >
+      <span className={buttonClass({ size: 'sm', className: 'mt-3.5 w-full' })} aria-busy={busy || undefined}>
         {busy && <Spinner />}
         {action}
       </span>
