@@ -113,9 +113,7 @@ export const prepareRepos = async (
   const user = options.onBase ? null : await prisma.user.findUnique({ where: { id: userId }, select: { branchPrefix: true } })
   const newBranch = options.onBase ? null : workBranchName(user?.branchPrefix ?? null, options.firstMessage, sandbox.id)
   const folders = repoFolders(repos.map((repo) => repo.fullName))
-  const prepared: SandboxRepo[] = []
-
-  for (const [i, repo] of repos.entries()) {
+  const prepare = async (repo: RepoRef, i: number): Promise<SandboxRepo> => {
     if (repo.baseBranch && !BRANCH_PATTERN.test(repo.baseBranch)) throw badRequest('invalid_branch', 'Invalid branch name.')
     const access = await getRepoAccess(userId, repo.fullName, 'pull')
     const base = repo.baseBranch || access.defaultBranch
@@ -150,8 +148,16 @@ export const prepareRepos = async (
     if (result.exitCode !== 0 || !path) {
       throw new HttpError(422, 'clone_failed', `Couldn't clone ${access.fullName}: ${tail(result.stderr || result.stdout)}`)
     }
-    prepared.push({ fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null })
+    return { fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null }
   }
+
+  // Side by side, each in its own folder. All are waited for before one's failure is told: the next
+  // message tries again, and must not find a clone still being written.
+  const results = await Promise.allSettled(repos.map(prepare))
+  const prepared = results.map((result) => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  })
 
   return prisma.sandbox.update({
     where: { id: sandboxId },

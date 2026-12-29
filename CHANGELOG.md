@@ -9,6 +9,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- New tasks start faster: repositories are cloned side by side, and the agent is installed and git signed in meanwhile instead of afterwards.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
 ## web 0.1.0-beta.38 - 2026-12-29

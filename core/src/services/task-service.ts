@@ -20,6 +20,7 @@ import {
   chatHistory,
   closeAwaiting,
   dropHeldSteers,
+  installAgentAhead,
   replyToAgent,
   resumeAgentRun,
   startAgentRun,
@@ -639,8 +640,12 @@ const setPhase = async (messageId: string, phase: string) => {
 /** The task's live sandbox, made if it has none or the provider discarded the old one. */
 /** Says what setup is doing: on the message being answered, or nowhere when nobody's waiting on one. */
 type Phase = (phase: string) => Promise<unknown>
-/** Notes a setup step as done, for the message's timing line. */
-type Mark = (step: string) => void
+interface ReadyOptions {
+  /** Notes a setup step as done, for the message's timing line. */
+  mark?: (step: string) => void
+  /** The agent about to run there: installed beside the rest, not after it. */
+  agentCredentialId?: string
+}
 
 const ensureSandbox = async (userId: string, task: Task & { sandbox?: Sandbox | null }, phase: Phase): Promise<Sandbox> => {
   if (task.sandboxId) {
@@ -802,9 +807,10 @@ const readySandbox = async (userId: string, taskId: string) => {
 /**
  * Gets the task's sandbox ready to work in: made (or woken) if needed, its
  * work restored or cloned, git signed in, the environment's scripts run, and
- * what was running brought back. One at a time per task.
+ * what was running brought back. What doesn't need something before it goes
+ * side by side. One at a time per task.
  */
-const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, mark: Mark = () => {}) =>
+const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark = () => {}, agentCredentialId }: ReadyOptions = {}) =>
   oneAtATime(taskId, async () => {
     // Read inside the queue: a chat set up just before may have made the sandbox. One query for all three.
     const task = await prisma.task.findFirst({ where: { id: taskId, userId }, include: { sandbox: true, environment: true } })
@@ -815,12 +821,16 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, mark: Ma
     if (!daemonStatus(sandbox.id).connected) await phase('Connecting to the sandbox')
     await ensureDaemon(userId, sandbox.id)
     mark('daemon')
+    // Not waited for here: the run waits for what's left of it once the rest is ready.
+    if (agentCredentialId) void installAgentAhead(userId, sandbox, agentCredentialId)
     // A sandbox new to the task: its work comes back (or is cloned), and then its terminals.
     const fresh = !sandboxRepos(sandbox).length
-    const ready = fresh ? await prepareWork(userId, task, sandbox, phase) : sandbox
+    const [ready] = await Promise.all([
+      fresh ? prepareWork(userId, task, sandbox, phase) : sandbox,
+      // git logs in to GitHub by itself here (for a push from the terminal or by the agent).
+      ensureGitLogin(userId, sandbox),
+    ])
     mark('repos')
-    // git logs in to GitHub by itself here (for a push from the terminal or by the agent).
-    await ensureGitLogin(userId, ready)
     const environment = task.environment
     // Variables changed since its .env files were written.
     if (!fresh) await updateEnvFiles(userId, ready, environment)
@@ -941,14 +951,12 @@ const runSetup = async (
     // A follow-up in a sandbox that's up and set up goes straight to the agent; anything else
     // (or that send failing) gets the sandbox ready first, as a first message does.
     const quick = ready && chat.agentSessionId ? ready : null
-    const setUp = () =>
-      readyTaskSandbox(
-        userId,
-        taskId,
-        (phase) => setPhase(messageId, phase),
-        (step) => timeMark(messageId, step),
-      )
     const agentCredentialId = chat.agentCredentialId ?? task.agentCredentialId
+    const setUp = () =>
+      readyTaskSandbox(userId, taskId, (phase) => setPhase(messageId, phase), {
+        mark: (step) => timeMark(messageId, step),
+        agentCredentialId,
+      })
     const model = chat.agentCredentialId ? chat.model : (chat.model ?? task.model)
     // The task's first message: its title is still the prompt's first line, so let the agent name it.
     const autoTitle = titleFrom(prompt)

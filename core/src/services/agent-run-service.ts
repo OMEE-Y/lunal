@@ -16,14 +16,14 @@ import {
 } from '@lunal/shared'
 import { randomUUID } from 'node:crypto'
 import { OUTDATED, checkCommand, installCommand, presentCommand, updateCommand, updateEnv, weekOf } from '../agents/install.js'
-import type { Prisma, ProviderCredential } from '../generated/prisma/client.js'
+import type { Prisma, ProviderCredential, Sandbox } from '../generated/prisma/client.js'
 import { HttpError } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { agentSetup, getCredential, keepRefreshedLogin, requireAgent, revealCredentials } from './credential-service.js'
 import { callDaemon, followDaemon, notifyDaemon, waitForDaemon } from './daemon-gateway.js'
 import { callSandbox, ensureDaemon } from './daemon-service.js'
 import { sandboxToucher } from './sandbox-service.js'
-import { markSetup, setupKey, type SandboxSetup } from './sandbox-setup.js'
+import { markSetup, setupKey, setupOf, type SandboxSetup } from './sandbox-setup.js'
 import { liveSharedVars } from './sandbox-vars.js'
 import { timeEnd, timeMark } from '../lib/timing.js'
 
@@ -375,7 +375,7 @@ const installedIn = new Set<string>()
 /** The update each sandbox's agent is on, by "sandboxId:kind". Also on the sandbox's row. */
 const updatedIn = new Map<string, string>()
 /** Installs under way: two chats starting at once wait for the same one. */
-const installing = new Map<string, Promise<Record<string, string>>>()
+const installing = new Map<string, Installing>()
 
 interface InstallInput {
   userId: string
@@ -387,23 +387,56 @@ interface InstallInput {
   onInstall?: (phase: string) => Promise<unknown>
 }
 
+/** An install under way: what it's doing, once it's more than a check, and who to tell. */
+interface Installing {
+  job: Promise<Record<string, string>>
+  phase?: string
+  tell: NonNullable<InstallInput['onInstall']>[]
+}
+
 /**
  * Installs the key's agent in the sandbox unless it's there already, and
  * updates one that's old. Returns settings its runs need on top of the key's.
+ * One already under way is joined, and says what it's doing to everyone waiting.
  */
-export const ensureAgentInstalled = (input: InstallInput): Promise<Record<string, string>> => {
+export const ensureAgentInstalled = async (input: InstallInput): Promise<Record<string, string>> => {
   const { runtime } = requireAgent(input.credential.provider)
   // One at a time per agent; an ACP agent is the one its key names.
   const id = `${input.sandboxId}:${runtime.kind}:${runtime.latest ? '' : input.credential.id}`
-  let job = installing.get(id)
-  if (!job) {
-    job = install(input).finally(() => installing.delete(id))
-    installing.set(id, job)
+  const { onInstall } = input
+  const current = installing.get(id)
+  if (current) {
+    if (onInstall) current.tell.push(onInstall)
+    if (current.phase) await onInstall?.(current.phase)
+    return current.job
   }
-  return job
+  const tell = onInstall ? [onInstall] : []
+  const entry: Installing = {
+    tell,
+    job: install(input, async (phase) => {
+      entry.phase = phase
+      await Promise.all(tell.map((say) => say(phase)))
+    }).finally(() => installing.delete(id)),
+  }
+  installing.set(id, entry)
+  return entry.job
 }
 
-const install = async (input: InstallInput) => {
+/**
+ * Starts installing the key's agent while the rest of the sandbox is set up,
+ * for the run to find it there (or wait for what's left of it). Never fails:
+ * the run tries again, and says why it can't.
+ */
+export const installAgentAhead = async (userId: string, sandbox: Pick<Sandbox, 'id' | 'setup'>, agentCredentialId: string) => {
+  try {
+    const credential = await getCredential(userId, agentCredentialId, 'AGENT')
+    await ensureAgentInstalled({ userId, sandboxId: sandbox.id, credential, setup: setupOf(sandbox) })
+  } catch (error) {
+    console.warn('[agent] install ahead failed', sandbox.id, error instanceof Error ? error.message : error)
+  }
+}
+
+const install = async (input: InstallInput, say: (phase: string) => Promise<unknown>) => {
   const agent = requireAgent(input.credential.provider)
   const { runtime } = agent
   await runtime.prepare?.()
@@ -432,7 +465,7 @@ const install = async (input: InstallInput) => {
     // Not under an agent that's working in this sandbox: the next message asks again.
     const busy = !runtime.sdk && [...runs.values()].some((run) => run.sandboxId === input.sandboxId && !run.ended)
     if (busy) return updateEnv(runtime, update)
-    await input.onInstall?.(`Updating ${agent.info.name}`)
+    await say(`Updating ${agent.info.name}`)
     const updated = await exec(updateCommand(runtime, credentials, week), UPDATE_TIMEOUT_MS).catch((error: unknown) => ({
       exitCode: 1,
       stdout: '',
@@ -451,7 +484,7 @@ const install = async (input: InstallInput) => {
   } else await installFresh()
 
   async function installFresh() {
-    await input.onInstall?.(`Installing ${agent.info.name}`)
+    await say(`Installing ${agent.info.name}`)
     const fresh = await exec(installCommand(runtime, credentials), INSTALL_TIMEOUT_MS)
     if (fresh.exitCode !== 0)
       throw new HttpError(
