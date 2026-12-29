@@ -162,7 +162,10 @@ const build = (env = environment()) => refreshSavedMachine(env, machine, null)
 const start = async (env = environment()) => {
   const made = await startSandbox('u', { ...machine, environment: env, repos })
   const stale = vi.fn()
-  const sandbox = await prepareRepos('u', made.id, repos, { onBase: true, ...(made.template && { onStale: stale }) })
+  const sandbox = await prepareRepos('u', made.id, repos, {
+    onBase: true,
+    ...(made.template && { keep: (change) => change === 'stale' && stale() }),
+  })
   await updateEnvFiles('u', sandbox, env)
   await runEnvironmentScripts('u', sandbox, env, async () => {})
   const file = (name: string) => readFileSync(join(sandbox.repoPath!, name), 'utf8')

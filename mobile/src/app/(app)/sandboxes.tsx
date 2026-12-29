@@ -81,7 +81,7 @@ export default function Sandboxes() {
                 <PickRow
                   first
                   label="Get ready ahead"
-                  line="Saves each environment once it’s set up, so new tasks start with everything installed."
+                  line="Starts a sandbox while you type a new task, and lets it go if you don’t send it. Saves each environment once it’s set up."
                   value={draft.settings.prepareAhead ? 'on' : 'off'}
                   options={[
                     { id: 'on', label: 'On' },

@@ -19,6 +19,7 @@ export const GIT_AUTH = `git -c http.https://github.com/.extraheader="AUTHORIZAT
 const GIT_TIMEOUT_MS = 5 * 60_000
 const MARKER = '__LUNAL_RESULT__'
 const STALE = '__LUNAL_STALE__'
+const NEWER = '__LUNAL_NEWER__'
 /** Where clones go in a sandbox. */
 const WORKSPACE = '$HOME/workspace'
 
@@ -104,6 +105,9 @@ const histories = new Map<string, Promise<void>>()
 /** Ends once the sandbox's repos have their whole history, or it couldn't be fetched. */
 export const historyFetched = (sandboxId: string) => histories.get(sandboxId) ?? Promise.resolve()
 
+/** Whether it's still on its way. */
+export const historyUnderWay = (sandboxId: string) => histories.has(sandboxId)
+
 /**
  * Fetches what a clone of the latest commit left out: the commits before it,
  * the other branches and the tags. Then it's as a whole clone would be.
@@ -145,17 +149,17 @@ const fetchHistory = (userId: string, sandboxId: string, repos: { path: string; 
  * Records the repos on the sandbox. A clone starts with the latest commit
  * only, which is all the agent needs to begin; the rest follows on its own.
  *
- * In a saved machine (onStale) the clones are the environment's as it was set
- * up, maybe with files its setup changed: those stay. Where the latest commits
- * don't go with them, the repo is cloned anew, setup counts as not run, and
- * onStale is told.
+ * In a machine set up before (`keep`) the files its setup changed stay. Where
+ * the latest commits don't go with them, the repo is cloned anew and setup
+ * counts as not run. `keep` is told of each repo that isn't as it was: with
+ * newer commits, or cloned anew ("stale").
  */
 export const prepareRepos = async (
   userId: string,
   sandboxId: string,
   repos: RepoRef[],
   /** onBase: the agent works on each repo's base branch itself (pushes go straight to it); else a branch named from the first message. */
-  options: { onBase?: boolean; firstMessage?: string; onStale?: () => unknown } = {},
+  options: { onBase?: boolean; firstMessage?: string; keep?: (change: 'newer' | 'stale') => unknown } = {},
 ) => {
   const sandbox = await getSandbox(userId, sandboxId)
   const user = options.onBase ? null : await prisma.user.findUnique({ where: { id: userId }, select: { branchPrefix: true } })
@@ -172,17 +176,18 @@ export const prepareRepos = async (
       'set -e',
       `command -v git >/dev/null 2>&1 || { echo "git not found in this sandbox." >&2; exit 127; }`,
       `mkdir -p "${WORKSPACE}" && cd "${WORKSPACE}"`,
-      ...(options.onStale
+      ...(options.keep
         ? [
+            `was=$(git -C ${folder} rev-parse HEAD 2>/dev/null || true)`,
             `if [ -d ${folder}/.git ] && ! (cd ${folder} && ${GIT_AUTH} fetch --quiet origin ${quote(base)} && git checkout --quiet -B ${quote(workBranch)} FETCH_HEAD); then`,
             `  rm -rf ${folder} "$HOME/.lunal/setup"`,
             `  echo ${STALE}`,
-            'fi',
+            `elif [ "$was" != "$(git -C ${folder} rev-parse HEAD 2>/dev/null || true)" ]; then echo ${NEWER}; fi`,
           ]
         : []),
       `if [ -d ${folder}/.git ]; then`,
       `  cd ${folder}`,
-      ...(options.onStale
+      ...(options.keep
         ? []
         : [`  ${GIT_AUTH} fetch --quiet origin ${quote(base)}`, `  git checkout --quiet -f -B ${quote(workBranch)} FETCH_HEAD`]),
       'else',
@@ -208,7 +213,8 @@ export const prepareRepos = async (
     if (result.exitCode !== 0 || !path) {
       throw new HttpError(422, 'clone_failed', `Couldn't clone ${access.fullName}: ${tail(result.stderr || result.stdout)}`)
     }
-    if (options.onStale && result.stdout.includes(STALE)) options.onStale()
+    if (options.keep && result.stdout.includes(STALE)) options.keep('stale')
+    else if (options.keep && result.stdout.includes(NEWER)) options.keep('newer')
     const prepared: SandboxRepo = { fullName: access.fullName, baseBranch: base, branch: workBranch, path, pullRequestUrl: null }
     return { prepared, access }
   }
@@ -231,6 +237,17 @@ export const prepareRepos = async (
     where: { id: sandboxId },
     data: { repos: prepared as unknown as Prisma.InputJsonValue, repoPath: workPath(prepared.map((repo) => repo.path)) },
   })
+}
+
+/** Puts clones that are on their base branch on a work branch, where they are. */
+export const startWorkBranch = async (userId: string, sandbox: Sandbox, firstMessage: string) => {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { branchPrefix: true } })
+  const branch = workBranchName(user?.branchPrefix ?? null, firstMessage, sandbox.id)
+  const repos = sandboxRepos(sandbox).map((repo) => ({ ...repo, branch }))
+  const command = ['set -e', ...repos.map((repo) => `git -C ${quote(repo.path)} checkout --quiet -b ${quote(branch)}`)].join('\n')
+  const result = await callSandbox(userId, sandbox.id, 'exec', { command, timeoutMs: 30_000 }, { timeoutMs: 40_000 })
+  if (result.exitCode !== 0) throw new HttpError(422, 'branch_failed', `Couldn't start ${branch}: ${tail(result.stderr || result.stdout)}`)
+  return prisma.sandbox.update({ where: { id: sandbox.id }, data: { repos: repos as unknown as Prisma.InputJsonValue } })
 }
 
 /** What an empty project is called: its folder, and its name where a repo's would be. */

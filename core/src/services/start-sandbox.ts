@@ -3,11 +3,12 @@ import type { Environment, Sandbox } from '../generated/prisma/client.js'
 import { newId } from '../lib/id.js'
 import type { MachineSize, SandboxOs } from '../sandbox/types.js'
 import { ensureDaemon } from './daemon-service.js'
-import { dropSavedMachine, savedMachine } from './environment-snapshots.js'
-import { environmentVars } from './environment-service.js'
+import { dropSavedMachine, outdateSavedMachine, savedMachine } from './environment-snapshots.js'
+import { environmentVars, repoEnvironmentVars } from './environment-service.js'
 import type { RepoRef } from './github-service.js'
-import { createSandbox, destroySandbox } from './sandbox-service.js'
-import { noteSharedVars } from './sandbox-vars.js'
+import { prepareProject, prepareRepos, sandboxRepos, writeRepoEnvFiles } from './repo-service.js'
+import { createSandbox, destroySandbox, savedMachineOf } from './sandbox-service.js'
+import { noteFileVars, noteSharedVars, updateEnvFiles } from './sandbox-vars.js'
 import { releaseSpares } from './spare-sandboxes.js'
 
 /**
@@ -80,4 +81,35 @@ export const startSandbox = async (userId: string, input: StartSandboxInput): Pr
     void dropSavedMachine(userId, saved, error).catch(() => {})
     return sandbox
   }
+}
+
+/** Puts a task's repos in the sandbox just made for it (or an empty project), on their latest commits. */
+export const cloneWork = async (
+  userId: string,
+  sandbox: Sandbox,
+  repos: RepoRef[],
+  phase: (phase: string) => Promise<unknown>,
+  /** onBase: on each repo's base branch itself; else on a branch named from the first message. */
+  branch: { onBase: true } | { firstMessage?: string },
+) => {
+  if (!repos.length) {
+    await phase('Setting up your project')
+    return prepareProject(userId, sandbox.id)
+  }
+  await phase(repos.length === 1 ? `Cloning ${repos[0]!.fullName}` : `Cloning ${repos.length} repositories`)
+  const saved = savedMachineOf(sandbox)
+  return prepareRepos(userId, sandbox.id, repos, {
+    ...branch,
+    keep: saved ? (change) => change === 'stale' && void outdateSavedMachine(saved).catch(() => {}) : undefined,
+  })
+}
+
+/** Each repo's own variables, as .env files in its folder (the shared ones are set on the sandbox). */
+export const writeEnvFiles = async (userId: string, sandbox: Sandbox, environment: Environment | null) => {
+  if (!environment) return
+  // In a saved machine its setup may have written to those files too: ours go in beside that.
+  if (savedMachineOf(sandbox)) return updateEnvFiles(userId, sandbox, environment)
+  const files = repoEnvironmentVars(environment)
+  if (Object.keys(files).length) await writeRepoEnvFiles(userId, sandbox.id, sandboxRepos(sandbox), files)
+  await noteFileVars(sandbox.id, files)
 }

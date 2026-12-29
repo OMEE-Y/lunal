@@ -30,6 +30,7 @@ import {
   type ProviderInfo,
   type SandboxOs,
 } from '@/hooks/useProviders'
+import { usePrepareTask } from '@/hooks/usePrepareTask'
 import { newTaskId, useCreateTask } from '@/hooks/useTasks'
 import { useTabState } from '@/hooks/useTabState'
 import { newTaskDraft, saveNewTaskDraft } from '@/lib/newTaskDraft'
@@ -185,6 +186,28 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
   const { data: me } = useGetMe()
   const needsOnboarding = !backdrop && !loading && (!me?.onboardedAt || missing.length > 0)
 
+  /** Where and with what the task runs, in an environment. */
+  const picksIn = (environmentId: string) => ({
+    environmentId,
+    // Only when another branch than the environment's was picked.
+    branch: branch && branch !== environmentBranch ? branch : undefined,
+    sandboxCredentialId: chosenSandboxKey,
+    agentCredentialId: chosenAgentKey,
+    size: chosenSize || undefined,
+    os: chosenOs === 'linux' ? undefined : chosenOs,
+  })
+  // Its sandbox is got ready while it's typed, once everything it's picked from is here. A Mac is billed by the day: not ahead.
+  const canPrepare =
+    !backdrop &&
+    !loading &&
+    !!me &&
+    !needsOnboarding &&
+    !needsPlan &&
+    !keySizes.isLoading &&
+    settings.data?.prepareAhead &&
+    chosenOs === 'linux'
+  usePrepareTask(prompt, canPrepare && environment ? picksIn(environment.id) : null)
+
   const submit = async () => {
     if (needsOnboarding) {
       saveNewTaskDraft({ text: prompt, environmentId: environmentId || undefined, updatedAt: new Date().toISOString() })
@@ -204,21 +227,15 @@ export default function NewTaskPage({ backdrop = false }: { backdrop?: boolean }
       id,
       repoFullName: target.repos[0]?.fullName,
       attachmentInfo: files.info.length ? files.info : undefined,
-      environmentId: target.id,
-      // Only when another branch than the environment's was picked.
-      branch: branch && branch !== environmentBranch ? branch : undefined,
+      ...picksIn(target.id),
       prompt: text,
       attachments: files.payload.length ? files.payload : undefined,
-      sandboxCredentialId: chosenSandboxKey,
-      agentCredentialId: chosenAgentKey,
       // Sent as picked, so a task keeps what it started with.
       model: (agent?.models.some((m) => m.id === chosenModel) ? chosenModel : agent?.models[0]?.id) || undefined,
       effort: (() => {
         const { efforts, defaultEffort } = effortChoices(agent, chosenModel)
         return (efforts.includes(chosenEffort) ? chosenEffort : defaultEffort) || undefined
       })(),
-      size: chosenSize || undefined,
-      os: chosenOs === 'linux' ? undefined : chosenOs,
       access,
     })
     navigate(`/tasks/${id}`)

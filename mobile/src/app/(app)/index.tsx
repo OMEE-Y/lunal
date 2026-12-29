@@ -37,6 +37,7 @@ import {
 } from '@/hooks/useProviders'
 import { useSettings } from '@/hooks/useSettings'
 import { useStartEmpty } from '@/hooks/useStartEmpty'
+import { type TaskPicks, usePrepareTask } from '@/hooks/usePrepareTask'
 import { newTaskId, useCreateTask } from '@/hooks/useTasks'
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
 import { useAttachments } from '@/lib/attachments'
@@ -270,6 +271,28 @@ export default function NewTask() {
 
   const needsSetup = !setup.loading && !!me && (!me.onboardedAt || setup.missing.length > 0)
 
+  /** Where and with what the task runs, in an environment. */
+  const picksIn = (environmentId: string): TaskPicks => ({
+    environmentId,
+    branch: branch && branch !== environmentBranch ? branch : undefined,
+    sandboxCredentialId: chosenSandbox?.id,
+    agentCredentialId: chosenAgent?.id,
+    size: chosenSize?.id,
+    os: chosenOs === 'linux' ? undefined : chosenOs,
+  })
+  // Its sandbox is got ready while it's typed, once everything it's picked from is here. A Mac is billed by the day: not ahead.
+  const canPrepare =
+    !!me &&
+    !setup.loading &&
+    !needsSetup &&
+    !(firstRepo && setup.withoutGithub) &&
+    !!chosenSandbox &&
+    !!chosenAgent &&
+    !keySizes.isLoading &&
+    !(billing.data?.enabled && !billing.data.licensed) &&
+    settings.data?.prepareAhead &&
+    chosenOs === 'linux'
+
   const submit = async (text: string) => {
     if (needsSetup) return router.push('/onboarding')
     // Started without GitHub, but this environment has repos.
@@ -289,16 +312,11 @@ export default function NewTask() {
       id,
       repoFullName: firstRepo?.fullName,
       attachmentInfo: files.info.length ? files.info : undefined,
-      environmentId: target.id,
-      branch: branch && branch !== environmentBranch ? branch : undefined,
+      ...picksIn(target.id),
       prompt: text,
       attachments: files.payload.length ? files.payload : undefined,
-      sandboxCredentialId: chosenSandbox.id,
-      agentCredentialId: chosenAgent.id,
       model: (agent?.models.some((m) => m.id === chosenModel) ? chosenModel : agent?.models[0]?.id) || undefined,
       effort: (efforts.includes(chosenEffort) ? chosenEffort : defaultEffort) || undefined,
-      size: chosenSize?.id,
-      os: chosenOs === 'linux' ? undefined : chosenOs,
       access,
     })
     setPref(DRAFT, '')
@@ -335,6 +353,7 @@ export default function NewTask() {
 
   return (
     <AboveKeyboard slide rest={bottom} gap={8} style={{ backgroundColor: c.background }}>
+      <Prepare picks={canPrepare && environment ? picksIn(environment.id) : null} />
       <Middle>
         <Image
           source={isDark ? require('@/assets/images/logo-sticker-dark.webp') : require('@/assets/images/logo-sticker.webp')}
@@ -413,6 +432,13 @@ export default function NewTask() {
       </View>
     </AboveKeyboard>
   )
+}
+
+/** Follows the box's text on its own, so the screen isn't drawn again with every key. */
+function Prepare({ picks }: { picks: TaskPicks | null }) {
+  const [text] = usePref(DRAFT)
+  usePrepareTask(text, picks)
+  return null
 }
 
 /**

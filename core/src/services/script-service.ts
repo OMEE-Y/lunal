@@ -182,6 +182,13 @@ export const environmentScriptsDone = (sandbox: Sandbox, environment: Environmen
   return scriptsRan(sandbox, environment)
 }
 
+/** After its repos got newer code: the scripts count as not run (setup too, where there's no update script to catch up with). */
+export const forgetScripts = async (userId: string, sandboxId: string) => {
+  await callSandbox(userId, sandboxId, 'exec', { command: `rm -f "${MARKERS}"/done-*`, timeoutMs: 15_000 })
+  doneIn.delete(sandboxId)
+  await markSetup(sandboxId, { scripts: '' })
+}
+
 /** Scripts under way, by sandbox: one run at a time, which others wait for. */
 const underWay = new Map<string, Promise<void>>()
 
@@ -238,7 +245,7 @@ const runSteps = async (userId: string, sandbox: Sandbox, environment: Environme
     await exec(`mkdir -p "${MARKERS}" && touch "${all}"`)
   }
   doneIn.set(sandbox.id, hash)
-  void markSetup(sandbox.id, { scripts: hash })
+  await markSetup(sandbox.id, { scripts: hash })
 }
 
 const track = (sandboxId: string, job: Promise<void>) => {

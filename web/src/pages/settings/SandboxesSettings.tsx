@@ -134,9 +134,10 @@ export default function SandboxesSettings() {
             <SettingRow
               title="Get ready ahead"
               description={
-                <PhoneText phone="Saves each environment once it’s set up, so new tasks start with everything installed.">
-                  Saves each environment with a setup script once it's set up, where the provider can save a sandbox. New tasks start from
-                  that with everything installed, and only get the latest commits.
+                <PhoneText phone="Starts a sandbox while you type a new task, and saves each environment once it’s set up.">
+                  Starts a new task's sandbox while you're still typing it, and lets it go after 5 minutes if you don't send it.
+                  Environments with a setup script are saved once they're set up, where the provider can, so new tasks start with everything
+                  installed.
                 </PhoneText>
               }
             >

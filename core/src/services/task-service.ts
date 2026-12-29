@@ -32,11 +32,11 @@ import {
 import { agentSetup, getCredential } from './credential-service.js'
 import { callDaemon, daemonStatus } from './daemon-gateway.js'
 import { callSandbox, ensureDaemon } from './daemon-service.js'
-import { environmentRepos, getEnvironment, repoEnvironmentVars } from './environment-service.js'
-import { outdateSavedMachine, refreshSavedMachine } from './environment-snapshots.js'
+import { environmentRepos, getEnvironment } from './environment-service.js'
+import { refreshSavedMachine } from './environment-snapshots.js'
 import type { RepoRef } from './github-service.js'
 import { notifyRunEnded } from './push-service.js'
-import { prepareProject, prepareRepos, sandboxRepos, writeRepoEnvFiles } from './repo-service.js'
+import { sandboxRepos } from './repo-service.js'
 import {
   environmentScriptsDone,
   runEnvironmentScripts,
@@ -46,11 +46,12 @@ import {
   startEnvironmentScripts,
 } from './script-service.js'
 import { ensureGitLogin, freshenGitLogin } from './git-login.js'
-import { checkSandboxKey, destroySandbox, refreshSandbox, savedMachineOf, toSandboxDto } from './sandbox-service.js'
+import { checkSandboxKey, destroySandbox, refreshSandbox, toSandboxDto } from './sandbox-service.js'
 import { deleteTaskSnapshots, restoreSnapshot, snapshotsEnabled } from './snapshot-service.js'
 import { setupOf } from './sandbox-setup.js'
-import { envFilesCurrent, noteFileVars, updateEnvFiles } from './sandbox-vars.js'
-import { startSandbox } from './start-sandbox.js'
+import { envFilesCurrent, updateEnvFiles } from './sandbox-vars.js'
+import { cloneWork, startSandbox, writeEnvFiles } from './start-sandbox.js'
+import { takeWarm, warmUp } from './warm-sandboxes.js'
 import { toLayoutDto } from './task-layout.js'
 import { reopenTerminals, runStartScripts } from './terminal-resume.js'
 import { contentTypeFor } from '../lib/media-type.js'
@@ -295,16 +296,8 @@ export interface CreateTaskRequest {
   id?: string
 }
 
-export const createTask = async (
-  userId: string,
-  input: CreateTaskRequest,
-  user?: LicenseFields,
-  options?: {
-    preflight?: (repos: RepoRef[]) => Promise<void>
-    bind?: (tx: Prisma.TransactionClient, taskId: string, chatId: string) => Promise<void>
-  },
-) => {
-  const arrived = Date.now()
+/** What a new task runs on and in: the picks, checked, with the defaults where there's none. */
+const resolvePicks = async (userId: string, input: Omit<CreateTaskRequest, 'prompt'>, user?: LicenseFields) => {
   // The checks don't depend on each other: one wait, not five.
   const [, sandboxCredentialId, agentCredentialId, environment] = await Promise.all([
     requireLicense(userId, user),
@@ -323,6 +316,36 @@ export const createTask = async (
       : []
   // A branch given with an environment applies to its first repo.
   if (environment && input.branch && repos[0]) repos[0] = { ...repos[0], baseBranch: input.branch }
+  return { sandboxCredentialId, agentCredentialId, environment, repos }
+}
+
+/**
+ * Someone is typing a new task with these picks: its sandbox is got ready
+ * meanwhile (warm-sandboxes.ts), unless they've turned that off. Whether it is.
+ */
+export const prepareTask = async (
+  userId: string,
+  input: Omit<CreateTaskRequest, 'prompt'>,
+  user: LicenseFields & { prepareAhead: boolean },
+) => {
+  if (!user.prepareAhead) return false
+  const { sandboxCredentialId, agentCredentialId, environment, repos } = await resolvePicks(userId, input, user)
+  if (!environment) return false
+  const picks = { credentialId: sandboxCredentialId, size: input.size ?? null, os: input.os ?? null, environment, repos }
+  return warmUp(userId, picks, agentCredentialId)
+}
+
+export const createTask = async (
+  userId: string,
+  input: CreateTaskRequest,
+  user?: LicenseFields,
+  options?: {
+    preflight?: (repos: RepoRef[]) => Promise<void>
+    bind?: (tx: Prisma.TransactionClient, taskId: string, chatId: string) => Promise<void>
+  },
+) => {
+  const arrived = Date.now()
+  const { sandboxCredentialId, agentCredentialId, environment, repos } = await resolvePicks(userId, input, user)
   // An environment without repos: the task starts in an empty project.
   if (!repos.length && !environment) throw badRequest('no_environment', 'Pick an environment.')
   // Now, not when its sandbox starts: an OS the provider doesn't run, or an account that can't run Lunal's
@@ -663,8 +686,16 @@ const ensureSandbox = async (userId: string, task: Task & { sandbox?: Sandbox | 
     if (current && (current.status === 'RUNNING' || current.status === 'STOPPED')) return current
   }
 
-  await phase('Starting sandbox')
   const environment = task.environmentId ? await prisma.environment.findUnique({ where: { id: task.environmentId } }) : null
+  // A new task: the one got ready while it was typed, if there is one.
+  if (environment && !task.sandboxId && !task.snapshotId) {
+    const picks = { credentialId: task.sandboxCredentialId, size: task.size, os: task.os, environment, repos: taskRepos(task) }
+    const branchFor = environment.newBranchPerTask ? ((await firstMessage(task.id)) ?? '') : undefined
+    const taken = await takeWarm(userId, task.id, picks, phase, branchFor)
+    if (taken) return taken
+  }
+
+  await phase('Starting sandbox')
   const sandbox = await startSandbox(userId, {
     credentialId: task.sandboxCredentialId,
     size: task.size,
@@ -685,16 +716,8 @@ const ensureSandbox = async (userId: string, task: Task & { sandbox?: Sandbox | 
  */
 const prepareWork = async (userId: string, task: Task, sandbox: Sandbox, phase: Phase) => {
   const ready = await getWorkReady(userId, task, sandbox, phase)
-  // Each repo's own variables, as a .env in its folder (the shared ones are set on the sandbox).
   const environment = task.environmentId ? await prisma.environment.findUnique({ where: { id: task.environmentId } }) : null
-  if (savedMachineOf(sandbox)) {
-    // Its setup may have written to those files too: ours go in beside that.
-    await updateEnvFiles(userId, ready, environment)
-    return ready
-  }
-  const varsByRepo = environment ? repoEnvironmentVars(environment) : {}
-  if (Object.keys(varsByRepo).length) await writeRepoEnvFiles(userId, ready.id, sandboxRepos(ready), varsByRepo)
-  if (environment) await noteFileVars(ready.id, varsByRepo)
+  await writeEnvFiles(userId, ready, environment)
   return ready
 }
 
@@ -723,24 +746,27 @@ const getWorkReady = async (userId: string, task: Task, sandbox: Sandbox, phase:
   }
   // A fresh sandbox has none of the agent's sessions.
   await prisma.taskChat.updateMany({ where: { taskId: task.id }, data: { agentSessionId: null } })
-  if (!repos.length) {
-    await phase('Setting up your project')
-    return prepareProject(userId, sandbox.id)
-  }
-  await phase(repos.length === 1 ? `Cloning ${repos[0]!.fullName}` : `Cloning ${repos.length} repositories`)
   // On the base branch itself, unless its environment gives each task a branch (named from what it was first asked).
   const environment = task.environmentId
     ? await prisma.environment.findUnique({ where: { id: task.environmentId }, select: { newBranchPerTask: true } })
     : null
-  const saved = savedMachineOf(sandbox)
-  const onStale = saved ? () => void outdateSavedMachine(saved).catch(() => {}) : undefined
-  if (!environment?.newBranchPerTask) return prepareRepos(userId, sandbox.id, repos, { onBase: true, onStale })
+  return cloneWork(
+    userId,
+    sandbox,
+    repos,
+    phase,
+    environment?.newBranchPerTask ? { firstMessage: await firstMessage(task.id) } : { onBase: true },
+  )
+}
+
+/** What the task was first asked, for its branch's name. */
+const firstMessage = async (taskId: string) => {
   const first = await prisma.taskMessage.findFirst({
-    where: { taskId: task.id, role: 'USER' },
+    where: { taskId, role: 'USER' },
     orderBy: { createdAt: 'asc' },
     select: { content: true },
   })
-  return prepareRepos(userId, sandbox.id, repos, { firstMessage: first?.content, onStale })
+  return first?.content
 }
 
 /**
@@ -851,7 +877,7 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark =
       if (fresh) await reopenTerminals(userId, taskId, ready).catch((error: unknown) => console.warn('[task] terminals', taskId, error))
       if (!environmentScriptsDone(ready, environment)) return
       // The setup works: saved for the next task, unless it is already.
-      if (fresh && environment) {
+      if (sandbox.id !== task.sandboxId && environment) {
         void refreshSavedMachine(
           environment,
           { credentialId: task.sandboxCredentialId, size: task.size, os: task.os },

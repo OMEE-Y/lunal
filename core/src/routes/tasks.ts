@@ -19,6 +19,7 @@ import { openPreview } from '../services/preview-service.js'
 import { listTaskTerminals } from '../services/terminal-service.js'
 import { BRANCH_PATTERN, REPO_PATTERN } from '../services/github-service.js'
 import { MACHINE_SIZES, SANDBOX_OSES } from '../sandbox/types.js'
+import { HttpError } from '../lib/http-error.js'
 import { contentTypeFor, isMediaType, MEDIA_TYPE_MAX } from '../lib/media-type.js'
 import { watchChat } from '../services/agent-run-service.js'
 import {
@@ -31,6 +32,7 @@ import {
   deleteTask,
   getTask,
   listTasks,
+  prepareTask,
   sendMessage,
   stopChat,
   toTaskDto,
@@ -121,6 +123,29 @@ tasksRouter.post('/', async (req, res) => {
     .refine((body) => body.environmentId || body.repo, 'Pick an environment.')
     .parse(req.body)
   res.status(201).json({ data: toTaskDto(await createTask(req.user!.id, body, req.user)) })
+})
+
+/**
+ * A new task is being typed: starts getting its sandbox ready, for POST / with
+ * the same picks to take. Send it again now and then while they type. Only
+ * makes things quicker, so what's in the way of it isn't an error here.
+ */
+tasksRouter.post('/prepare', async (req, res) => {
+  const body = z
+    .object({
+      environmentId: z.string().min(1).max(64),
+      branch: z.string().regex(BRANCH_PATTERN, 'Invalid branch name.').optional(),
+      size: z.enum(MACHINE_SIZES).optional(),
+      os: z.enum(SANDBOX_OSES).optional(),
+      sandboxCredentialId: z.string().min(1).max(64).optional(),
+      agentCredentialId: z.string().min(1).max(64).optional(),
+    })
+    .parse(req.body)
+  const preparing = await prepareTask(req.user!.id, body, req.user!).catch((error: unknown) => {
+    if (error instanceof HttpError) return false
+    throw error
+  })
+  res.status(202).json({ data: { preparing } })
 })
 
 tasksRouter.get('/:id', async (req, res) => {

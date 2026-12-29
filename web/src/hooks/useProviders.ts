@@ -158,7 +158,7 @@ export interface ListedSandbox extends Sandbox {
 
 /** What a sandbox without a task is there for. */
 export const tasklessLabel = ({ purpose }: Pick<Sandbox, 'purpose'>) =>
-  purpose === 'snapshot' ? "Saving an environment's setup" : purpose === 'warm' ? 'Ready for your next task' : 'No task'
+  purpose === 'snapshot' ? "Saving an environment's setup" : purpose === 'warm' ? 'For your next task' : 'No task'
 
 const PROVIDERS_KEY = ['providers'] as const
 const AGENTS_KEY = ['agents'] as const

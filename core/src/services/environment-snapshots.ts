@@ -153,6 +153,8 @@ const build = async (environment: Environment, row: Row, hash: string, agentCred
       size: (row.size as MachineSize) || undefined,
       timeoutMs: BUILD_LIFETIME_MS,
     })
+    // Before it was there to be destroyed.
+    if (released) throw new Error('given up')
     await ensureDaemon(userId, id)
     const repos = environmentRepos(environment)
     const [sandbox] = await Promise.all([

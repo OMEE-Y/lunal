@@ -12,7 +12,8 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 - New tasks start faster: repositories are cloned side by side, and the agent is installed and git signed in meanwhile instead of afterwards.
 - Big repositories are ready much sooner: the agent starts on the latest commit, and the rest of the history, the other branches and the tags follow while it works.
 - Codex, OpenCode and Cursor come with Lunal's sandbox image, like Claude Code: a new sandbox no longer installs them first.
-- An environment with a setup script is set up once and saved in your own sandbox account; new tasks start from that, with everything installed, and only get the latest commits. It's made in the background and kept up to date on its own, on the providers that can save a sandbox (Daytona, Modal, Vercel, Morph and more). Settings → Sandboxes → **Get ready ahead** turns it off.
+- A new task's sandbox starts while you're still typing: it connects, clones and runs your setup meanwhile, so little is left to wait for when you send. Don't send it, and it's gone 5 minutes after you stop. Settings → Sandboxes → **Get ready ahead** turns it off.
+- An environment with a setup script is set up once and saved in your own sandbox account; new tasks start from that, with everything installed, and only get the latest commits. It's made in the background and kept up to date on its own, on the providers that can save a sandbox (Daytona, Modal, Vercel, Morph and more). **Get ready ahead** turns this off too.
 - An environment can have its agent start **right away** instead of after its setup scripts (Environments → Scripts → Agent starts). It reads the code meanwhile, and waits for setup before it builds or tests.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 

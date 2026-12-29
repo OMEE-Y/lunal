@@ -44,7 +44,7 @@ vi.mock('../src/services/github-service.js', () => ({
   BRANCH_PATTERN: /^[\w./-]+$/,
   getRepoAccess: async () => ({ fullName: 'org/app', defaultBranch: 'main', token: 't', author: { name: 'A', email: 'a@example.com' } }),
 }))
-const { historyFetched, prepareRepos } = await import('../src/services/repo-service.js')
+const { historyFetched, prepareRepos, startWorkBranch } = await import('../src/services/repo-service.js')
 
 const commit = (cwd: string, name: string) => {
   writeFileSync(join(cwd, name), name)
@@ -109,4 +109,38 @@ test('getting it again takes the latest base, and leaves a whole history alone',
   expect(existsSync(join(saved.repoPath, 'four'))).toBe(true)
   expect(git(saved.repoPath, 'branch', '--show-current')).toBe('main')
   expect(git(saved.repoPath, 'rev-list', '--count', 'HEAD')).toBe('4')
+})
+
+test('in a machine set up before, what its setup changed stays, and newer commits are told of', async () => {
+  const seed = join(root, 'seed')
+  const repos = [{ fullName: 'org/app', baseBranch: null }]
+  const again = async () => {
+    const changes: string[] = []
+    const saved = (await prepareRepos('u', 'sandbox-abc123', repos, {
+      onBase: true,
+      keep: (change) => changes.push(change),
+    })) as unknown as {
+      repoPath: string
+      repos: object[]
+    }
+    await historyFetched('sandbox-abc123')
+    return { ...saved, changes }
+  }
+  const { repoPath: clone } = await again()
+  writeFileSync(join(clone, 'one'), 'changed by setup')
+  expect((await again()).changes).toEqual([])
+  commit(seed, 'five')
+  git(seed, 'push', '-q', 'origin', 'main')
+  const newer = await again()
+  expect(newer.changes).toEqual(['newer'])
+  expect(existsSync(join(clone, 'five'))).toBe(true)
+  expect(git(clone, 'status', '--porcelain')).toBe('M one')
+
+  // The task's branch, right where they are.
+  const branched = (await startWorkBranch('u', { id: 'sandbox-abc123', ...newer } as never, 'Add search')) as unknown as {
+    repos: { branch: string }[]
+  }
+  expect(branched.repos[0]!.branch).toBe('lunal/add-search-abc123')
+  expect(git(clone, 'branch', '--show-current')).toBe('lunal/add-search-abc123')
+  expect(git(clone, 'rev-parse', 'HEAD')).toBe(git(seed, 'rev-parse', 'HEAD'))
 })
