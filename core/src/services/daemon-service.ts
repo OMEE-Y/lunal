@@ -1,6 +1,7 @@
 import { DAEMON_TERMINAL_PORT, type DaemonMethod, type DaemonMethods } from '@lunal/shared'
 import { LIGHT_DESKTOP } from './windows-desktop.js'
-import { SCREEN_SETUP, SCREEN_SETUP_TIMEOUT_MS } from './windows-screen.js'
+import { desktopAuthorization } from './desktop-access.js'
+import { AUTHORIZATION_VAR, SCREEN_SETUP, SCREEN_SETUP_TIMEOUT_MS, startScreen } from './windows-screen.js'
 import { env } from '../config/env.js'
 import { daemonToken } from '../lib/crypto.js'
 import { HttpError } from '../lib/http-error.js'
@@ -255,16 +256,36 @@ const connect = async (userId: string, sandboxId: string) => {
   )
 }
 
-/** Gets a Windows sandbox what its screen needs, so it's there when the desktop is opened. Not waited for. */
+/** Windows screens being started, by sandbox: a second start would stop the first one's. */
+const screens = new Map<string, Promise<DaemonMethods['exec']['result']>>()
+
+/** Starts a Windows sandbox's own screen streaming, unless it is. What it prints: windows-screen.ts. */
+export const runScreen = (userId: string, sandboxId: string) => {
+  const inflight = screens.get(sandboxId)
+  if (inflight) return inflight
+  const command = startScreen(`${INSTALL_DIR}/${BINARY}.exe`)
+  const env = { [AUTHORIZATION_VAR]: desktopAuthorization(sandboxId) }
+  const job = callSandbox(userId, sandboxId, 'exec', { command, timeoutMs: 30_000, env }, { timeoutMs: 40_000 }).finally(() =>
+    screens.delete(sandboxId),
+  )
+  screens.set(sandboxId, job)
+  return job
+}
+
+/**
+ * Gets a Windows sandbox what its screen needs, and starts it, so it's there
+ * when the desktop is opened: with nobody watching it only waits. Not waited for.
+ */
 export const prepareScreen = async (sandboxId: string) => {
-  const sandbox = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { os: true } })
+  const sandbox = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { os: true, userId: true } })
   if (sandbox?.os !== 'windows') return
-  await callDaemon(
+  const { exitCode } = await callDaemon(
     sandboxId,
     'exec',
     { command: SCREEN_SETUP, timeoutMs: SCREEN_SETUP_TIMEOUT_MS },
     { timeoutMs: SCREEN_SETUP_TIMEOUT_MS + 10_000 },
   )
+  if (exitCode === 0) await runScreen(sandbox.userId, sandboxId)
 }
 
 /** Connects in flight, by sandbox: concurrent callers share one. */
