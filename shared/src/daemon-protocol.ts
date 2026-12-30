@@ -620,6 +620,13 @@ export const DAEMON_TERMINAL_PATH = '/terminal'
  * provider has no URL for the port or the browser can't reach it.
  */
 export const DAEMON_DESKTOP_PATH = '/desktop'
+/**
+ * On that port too: a WebSocket that says back what it's sent, to time the way
+ * to the sandbox. The browser opens it straight, and through core
+ * (`<desktop link>/echo`), and shows the desktop by the quicker of the two.
+ * Older daemons don't have it.
+ */
+export const DAEMON_ECHO_PATH = `${DAEMON_DESKTOP_PATH}/echo`
 
 /** What a person does, among the messages the desktop's viewer sends: keys (4, 255), the mouse (5, 188) and the clipboard (6). */
 const DESKTOP_INPUT = [4, 5, 6, 188, 255]
