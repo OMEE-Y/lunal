@@ -10,6 +10,11 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 ## Unreleased
 
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
+
+## web 0.1.0-beta.42 - 2026-12-30
+
+### Checkout through Tiun or Polar
+
 - Buying the Self-host plan on the web: checkout is through Tiun in the countries it sells to, over the app, and through Polar everywhere else. If Tiun's doesn't work for you, **Use another checkout** opens Polar's.
 
 ## web 0.1.0-beta.41 - 2026-12-30
