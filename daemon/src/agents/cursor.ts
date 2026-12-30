@@ -208,11 +208,14 @@ export const cursorDriver: DriverFactory = (setup) => {
           emit({ type: 'notice', level: 'info', text: 'Cursor can’t ask before it acts: it works on its own, inside its sandbox.' })
         }
         const mode: 'agent' | 'plan' = (request.access as AccessMode) === 'plan' ? 'plan' : 'agent'
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         run = await agent!.send(promptText(request.parts), {
           mode,
           model: { id: request.model || DEFAULT_MODEL },
           onDelta: ({ update }) => onUpdate(update as unknown as Json),
         })
+        if (stopping) driver.stop()
         for await (const message of run.stream()) onMessage(message as unknown as Json)
         const result = await run.wait()
         outcome =

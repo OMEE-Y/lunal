@@ -215,7 +215,8 @@ function OpenTask({ task }: { task: Task }) {
     !task.archived &&
     !send.isPending
 
-  const submit = async (text: string) => {
+  /** `now`: the agent drops what it's doing for it, instead of getting to it at its next step. */
+  const submit = async (text: string, now = false) => {
     if (!chat) return
     const target = chat.id
     const key = draftKey(target)
@@ -242,6 +243,7 @@ function OpenTask({ task }: { task: Task }) {
         attachments: files.payload.length ? files.payload : undefined,
         attachmentInfo: files.info,
         steerId,
+        now: (now && !!steerId) || undefined,
       })
       settle(sent.steered)
     } catch (error) {
@@ -393,6 +395,7 @@ function OpenTask({ task }: { task: Task }) {
                   key={chat.id}
                   draftKey={draftKey(chat.id)}
                   onSubmit={(text) => void submit(text)}
+                  onSendNow={running ? (text) => void submit(text, true) : undefined}
                   onFocusChange={setTyping}
                   pending={send.isPending}
                   onStop={

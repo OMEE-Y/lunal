@@ -183,6 +183,7 @@ export const codexDriver: DriverFactory = (setup) => {
   let emit: Emit = () => {}
   let access: AccessMode = 'full'
   let turnId: string | null = null
+  let stopping = false
   /** Steers sent so far, to name their images. */
   let steers = 0
   /** MCP tools asked about so far, to name the requests. */
@@ -535,6 +536,7 @@ export const codexDriver: DriverFactory = (setup) => {
       steps = new Map()
       todoOpen = false
       turnId = null
+      stopping = false
       const outcome = new Promise<RunOutcome>((resolve) => {
         finish = (value) => {
           finish = null
@@ -548,17 +550,21 @@ export const codexDriver: DriverFactory = (setup) => {
         await thread(request)
         if (firstThread || threadId !== setup.sessionId) emit({ type: 'run.session', sessionId: threadId! })
         const policy = POLICY[request.access]
+        const input = [...(await textInputs(request.parts)), ...(await imageInputs(request.parts, request.runId))]
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         const started = await rpc!.request<{ turn: { id: string } }>('turn/start', {
           threadId,
-          input: [...(await textInputs(request.parts)), ...(await imageInputs(request.parts, request.runId))],
+          input,
           model: request.model,
           effort: request.effort,
           approvalPolicy: policy.approvalPolicy,
           sandboxPolicy: policy.sandboxPolicy,
         })
         turnId = started.turn.id
+        if (stopping) driver.stop()
       } catch (error) {
-        finish?.({ result: 'failed', error: reason(error) })
+        finish?.(stopping ? { result: 'stopped' } : { result: 'failed', error: reason(error) })
       }
       const result = await outcome
       requests.drop()
@@ -587,9 +593,10 @@ export const codexDriver: DriverFactory = (setup) => {
       }
     },
     stop() {
+      stopping = true
       requests.drop()
+      // Its turn may be on its way: stopped once it has a name (run).
       if (rpc && threadId && turnId) void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
-      else finish?.({ result: 'stopped' })
     },
     reply(requestId, reply) {
       requests.answer(requestId, reply)

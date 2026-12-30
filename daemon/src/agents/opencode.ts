@@ -509,7 +509,9 @@ export const opencodeDriver: DriverFactory = (setup) => {
         await readCommands()
         const text = request.parts.length === 1 && request.parts[0]!.kind === 'text' ? request.parts[0]!.text.trim() : ''
         const invoked = /^\/(\S+)\s*([\s\S]*)$/.exec(text)
-        if (invoked && commandNames.has(invoked[1]!)) {
+        // Stopped before there was a turn to stop.
+        if (stopping) finish?.({ result: 'stopped' })
+        else if (invoked && commandNames.has(invoked[1]!)) {
           void sdk()
             .session.command({
               sessionID: sessionId,
@@ -520,7 +522,7 @@ export const opencodeDriver: DriverFactory = (setup) => {
               ...(request.effort ? { variant: request.effort } : {}),
             })
             .catch((error: unknown) => finish?.({ result: 'failed', error: reason(error) }))
-        } else
+        } else {
           await sdk().session.promptAsync({
             sessionID: sessionId,
             parts,
@@ -528,6 +530,8 @@ export const opencodeDriver: DriverFactory = (setup) => {
             ...(model ? { model } : {}),
             ...(request.effort ? { variant: request.effort } : {}),
           })
+          if (stopping) driver.stop()
+        }
       } catch (error) {
         finish?.({ result: 'failed', error: reason(error) })
       }

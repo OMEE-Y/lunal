@@ -451,6 +451,8 @@ export const sendMessage = async (
     reuseAttachments?: string[]
     /** Picked by the client for a message that steers a running chat, so it can find it in the run. */
     steerId?: string
+    /** Sent to a running chat: cuts short what its agent is doing, instead of waiting for its next step. */
+    now?: boolean
   },
   user?: LicenseFields,
 ) => {
@@ -510,6 +512,7 @@ export const sendMessage = async (
     access: input.access ?? 'full',
     attachments: files.length ? files : undefined,
     steerId: input.steerId,
+    now: input.now,
     known: keepSession && !!chat.agentSessionId,
     arrived,
   })
@@ -538,6 +541,7 @@ interface Sending {
   access: AccessMode
   attachments?: PromptAttachment[]
   steerId?: string
+  now?: boolean
   /** The agent has the chat already: it just thinks, where a first message starts things. */
   known: boolean
   /** When it reached this server. */
@@ -552,11 +556,10 @@ interface Sending {
  * Whether it steered.
  */
 const startRun = async (userId: string, taskId: string, chatId: string, sending: Sending): Promise<boolean> => {
-  const { prompt, attachments, steerId = crypto.randomUUID() } = sending
+  const { steerId = crypto.randomUUID() } = sending
   // Its agent is at work, as far as this server sees: straight to it, with nothing to look up first.
   const live = liveRunForChat(chatId)
-  if (live?.started && !live.ended && (await steerRun(userId, chatId, live.messageId, steerId, prompt, attachments)) !== 'ended')
-    return true
+  if (live?.started && !live.ended && (await steerRun(userId, chatId, live.messageId, steerId, sending)) !== 'ended') return true
   for (let attempt = 0; ; attempt++) {
     const { count } = await prisma.taskChat.updateMany({
       where: { id: chatId, taskId, task: { userId }, status: { not: 'RUNNING' } },
@@ -572,21 +575,14 @@ const startRun = async (userId: string, taskId: string, chatId: string, sending:
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
-    if (reply && (await steerRun(userId, chatId, reply.id, steerId, prompt, attachments)) !== 'ended') return true
+    if (reply && (await steerRun(userId, chatId, reply.id, steerId, sending)) !== 'ended') return true
     if (attempt >= 100) throw conflict('chat_running', 'The agent is finishing up. Send it again in a moment.')
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
 
 /** Gives the chat's running reply the user's message. Its files are kept on the reply, and shown in its run. */
-const steerRun = async (
-  userId: string,
-  chatId: string,
-  replyId: string,
-  steerId: string,
-  prompt: string,
-  attachments?: PromptAttachment[],
-) => {
+const steerRun = async (userId: string, chatId: string, replyId: string, steerId: string, { prompt, attachments, now }: Sending) => {
   const saved = attachments?.length
     ? await prisma.$transaction(
         attachments.map((file) => {
@@ -601,6 +597,7 @@ const steerRun = async (
   const forget = () => (saved.length ? prisma.taskAttachment.deleteMany({ where: { id: { in: saved.map((file) => file.id) } } }) : null)
   const outcome = await steerChat(chatId, replyId, {
     steerId,
+    now,
     shown: { text: prompt, ...(saved.length && { files: saved }) },
     parts: async (sandboxId): Promise<PromptPart[]> => {
       const { images, paths } = saved.length

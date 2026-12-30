@@ -11,6 +11,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 - Follow-up messages reach the agent faster: the run is got ready while your message is being saved, and one sent while the agent works goes straight to it.
 - Typing in a task you already have wakes its sandbox and starts its agent, so both are up when you send. Settings → Sandboxes → **Get ready ahead** turns it off.
+- **Send now** (⌘Enter) while the agent works: it stops what it's doing and reads your message at once, instead of at its next step. Enter still waits for that.
 - A reply ends as soon as the agent is done: your usage limits are read afterwards, instead of holding it up for up to 5 seconds.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 

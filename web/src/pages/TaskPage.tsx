@@ -547,7 +547,8 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
   // The marks go with the chat they're in.
   useEffect(() => () => clearWordHighlights(), [chat?.id])
 
-  const submit = async () => {
+  /** `now`: the agent drops what it's doing for it, instead of getting to it at its next step. */
+  const submit = async (now = false) => {
     const text = prompt.trim()
     const target = chat?.id
     const files = await attachments.take()
@@ -567,6 +568,7 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
         attachments: files.payload.length ? files.payload : undefined,
         attachmentInfo: files.info,
         steerId,
+        now: (now && !!steerId) || undefined,
       })
       // It started a run of its own instead (the agent had just finished): the conversation has it.
       settle(sent.steered)
@@ -592,7 +594,13 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
 
   const sendPrompt = async (
     text: string,
-    files: { attachments?: AttachmentPayload[]; reuseAttachments?: string[]; attachmentInfo?: AttachmentInfo[]; steerId?: string },
+    files: {
+      attachments?: AttachmentPayload[]
+      reuseAttachments?: string[]
+      attachmentInfo?: AttachmentInfo[]
+      steerId?: string
+      now?: boolean
+    },
   ) => {
     nearBottom.current = true
     return send.mutateAsync({
@@ -771,7 +779,8 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
                         key={chat?.id}
                         value={prompt}
                         onChange={setPrompt}
-                        onSubmit={submit}
+                        onSubmit={() => void submit()}
+                        onSendNow={running ? () => void submit(true) : undefined}
                         pending={send.isPending}
                         onStop={running ? stopRun : undefined}
                         stopping={stop.isPending}

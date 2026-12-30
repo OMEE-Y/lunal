@@ -289,6 +289,8 @@ export const piDriver: DriverFactory = (setup) => {
           current.setThinkingLevel(request.effort as Parameters<AgentSession['setThinkingLevel']>[0])
         if (!current.model) throw new Error('No model is available: check the provider key.')
         const images = imagesOf(request.parts)
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         await current.prompt(promptText(request.parts), images.length ? { images } : {})
         outcome = stopping ? { result: 'stopped' } : failure ? { result: 'failed', error: `Pi: ${failure}` } : { result: 'done' }
       } catch (error) {

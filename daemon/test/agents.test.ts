@@ -38,6 +38,12 @@ class Agent implements Driver {
   }
 }
 
+/** The run's messages from the user, by whether the agent has them. */
+const steersShown = () =>
+  events.flatMap(({ event }) =>
+    event.type === 'step.close' && event.stepId.startsWith('steer-') ? [`${event.stepId.slice(6)} ${event.state}`] : [],
+  )
+
 let agents: Agent[] = []
 let warm: Agent['warm']
 let events: AgentEventEnvelope[] = []
@@ -155,5 +161,60 @@ describe('an agent started while its message is typed', () => {
     await settle()
     expect(agents[0]!.turns).toHaveLength(0)
     expect(events.at(-1)!.event).toMatchObject({ type: 'run.end', result: 'stopped' })
+  })
+})
+
+describe('a message sent now', () => {
+  const steer = (runId: string, steerId: string, now?: boolean) =>
+    call('agent.steer', { chatId, input: { type: 'steer', runId, steerId, parts: text(steerId), shown: { text: steerId }, now } })
+  const tool = (emit: Emit, stepId: string) => emit({ type: 'step.open', stepId, body: { kind: 'shell', command: 'ls', output: '' } })
+
+  test('stops the turn and starts the next in the same run, with what the agent hadn’t read before it', async () => {
+    await start('now-1')
+    await settle()
+    const [agent] = agents
+    const { emit } = agent!.turns[0]!.request
+    tool(emit, 'one')
+    await steer('now-1', 'read')
+    await settle()
+    emit({ type: 'step.close', stepId: 'one', state: 'ok' })
+    // On to something else after its tool came back: it has read the first. Not the second.
+    tool(emit, 'two')
+    await steer('now-1', 'unread')
+    await settle()
+    await steer('now-1', 'stop that', true)
+    await settle()
+    expect(agent!.turns).toHaveLength(2)
+    expect(agent!.turns[1]!.request.parts).toEqual([...text('unread'), ...text('stop that')])
+    // What was cut off shows so, and each message is taken in once.
+    expect(events.map(({ event }) => event)).toContainEqual(expect.objectContaining({ type: 'step.close', stepId: 'two', state: 'failed' }))
+    expect(steersShown()).toEqual(['read ok', 'unread ok', 'stop that ok'])
+    agent!.turns[1]!.end({ result: 'done' })
+    await settle()
+    expect(types().filter((type) => type === 'run.end')).toHaveLength(1)
+    expect(events.at(-1)!.event).toMatchObject({ type: 'run.end', result: 'done' })
+  })
+
+  test('is left to an agent that can be cut short without ending its turn', async () => {
+    await start('now-2')
+    await settle()
+    const cuts: unknown[] = []
+    Object.assign(agents[0]!, { interject: async (parts: unknown) => !!cuts.push(parts) })
+    await steer('now-2', 'this', true)
+    await settle()
+    expect(cuts).toEqual([text('this')])
+    expect(agents[0]!.turns).toHaveLength(1)
+    expect(steersShown()).toEqual(['this ok'])
+  })
+
+  test('while the agent is still starting goes with the first message', async () => {
+    let up = () => {}
+    warm = () => new Promise<void>((resolve) => (up = resolve))
+    await warmUp()
+    await start('now-3', 'first')
+    await steer('now-3', 'and this', true)
+    up()
+    await settle()
+    expect(agents[0]!.turns.map(({ request }) => request.parts)).toEqual([[...text('first'), ...text('and this')]])
   })
 })

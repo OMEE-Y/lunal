@@ -83,6 +83,13 @@ const MAX_CHATS = 20
 /** How long a discovery may take, a cold start included. */
 const DISCOVER_TIMEOUT_MS = 90_000
 
+/** A message sent while the run worked, for its next turn. */
+interface Later {
+  stepId: string
+  parts: PromptPart[]
+  order: number
+}
+
 interface Chat {
   agent: AgentKind
   cwd: string
@@ -101,7 +108,11 @@ interface Chat {
   /** The turn was stopped for a steer the agent couldn't take mid-turn: the run goes on with it. */
   restarting: boolean
   /** Steers the agent couldn't take mid-turn: the run's next turn. */
-  later: { stepId: string; parts: PromptPart[] }[]
+  later: Later[]
+  /** Steers the running turn took that its agent hasn't shown it read: a turn cut short may not have got to them. */
+  given: (Later & { read: boolean })[]
+  /** Counts the run's steers, for those left over to go in the order they came. */
+  steers: number
   /** Steers on their way to the agent: the run doesn't end before they land. */
   steering: Set<Promise<void>>
   /** The agent starting ahead of a message (agent.warm): whether it did. A run waits for it. */
@@ -159,7 +170,10 @@ const promptPicks = (prompt: Record<string, unknown>) => {
 }
 
 /** Steers left for the next turn, as its prompt: their parts in order. */
-const joined = (steers: { parts: PromptPart[] }[]) => steers.flatMap((steer) => steer.parts)
+const joined = (steers: Later[]) => steers.sort((a, b) => a.order - b.order).flatMap((steer) => steer.parts)
+
+/** What an agent says or keeps for itself; any other step is a tool at work. */
+const TALK = new Set<string>(['reply', 'thought', 'todo', 'steer'])
 
 const closeChat = (chatId: string) => {
   const chat = chats.get(chatId)
@@ -257,6 +271,8 @@ export const registerAgents = (rpc: Rpc) => {
         turning: false,
         restarting: false,
         later: [],
+        given: [],
+        steers: 0,
         steering: new Set(),
         warming: null,
         early: [],
@@ -285,8 +301,15 @@ export const registerAgents = (rpc: Rpc) => {
     /** Steps opened and not yet closed, by kind: a turn stopped for a steer closes those it left. */
     const open = new Map<string, string>()
     const emit = (event: StreamEvent) => {
-      if (event.type === 'step.open') open.set(event.stepId, event.body.kind)
-      else if (event.type === 'step.close') open.delete(event.stepId)
+      if (event.type === 'step.open') {
+        // Its tools came back and it's on to something else: it has read what was sent before they did.
+        if (event.body.kind !== 'steer') current.given = current.given.filter((steer) => !steer.read)
+        open.set(event.stepId, event.body.kind)
+      } else if (event.type === 'step.close') {
+        const tool = !TALK.has(open.get(event.stepId) ?? 'steer')
+        open.delete(event.stepId)
+        if (tool && [...open.values()].every((kind) => TALK.has(kind))) for (const steer of current.given) steer.read = true
+      }
       record(runId, runLog, event)
     }
     current.emit = emit
@@ -294,6 +317,8 @@ export const registerAgents = (rpc: Rpc) => {
     current.stopped = false
     current.restarting = false
     current.later = []
+    current.given = []
+    current.steers = 0
     emit({ type: 'run.start', agent, model })
     for (const event of current.early.splice(0)) emit(event)
     // The agent may refresh its login mid-run: each change goes back to core before the run ends.
@@ -308,6 +333,12 @@ export const registerAgents = (rpc: Rpc) => {
         current.turning = false
       }
     }
+    /** The steers left for a turn, as its parts: it has them now. */
+    const leftOver = () => {
+      const next = current.later.splice(0)
+      for (const { stepId } of next) if (open.has(stepId)) emit({ type: 'step.close', stepId, state: 'ok' })
+      return joined(next)
+    }
     const turns = async (): Promise<RunOutcome> => {
       if (current.warming) {
         // Being started for this message: up in a moment, or it couldn't be, and this one is.
@@ -321,8 +352,10 @@ export const registerAgents = (rpc: Rpc) => {
           current.ending = true
           return { result: 'stopped' }
         }
+        // Sent while it started: it goes with the message.
+        while (current.steering.size) await Promise.all(current.steering)
       }
-      let outcome = await turn(parts)
+      let outcome = await turn([...parts, ...leftOver()])
       for (;;) {
         // Steers still on their way land first: taken in, or left for the next turn.
         while (current.steering.size) await Promise.all(current.steering)
@@ -332,12 +365,12 @@ export const registerAgents = (rpc: Rpc) => {
             if (kind !== 'steer') emit({ type: 'step.close', stepId, state: kind === 'todo' ? 'ok' : 'failed' })
           }
           outcome = { result: 'done' }
+          current.later.push(...current.given)
         }
+        current.given = []
         current.restarting = false
         if (outcome.result !== 'done' || current.stopped || !current.later.length) break
-        const next = current.later.splice(0)
-        for (const steer of next) emit({ type: 'step.close', stepId: steer.stepId, state: 'ok' })
-        outcome = await turn(joined(next))
+        outcome = await turn(leftOver())
       }
       current.ending = true
       return outcome
@@ -454,11 +487,19 @@ export const registerAgents = (rpc: Rpc) => {
     const stepId = `steer-${steerId}`
     emit({ type: 'step.open', stepId, body: { kind: 'steer', ...shown } })
     const driver = chat.driver
+    const steer = { stepId, parts, order: ++chat.steers }
+    const give = async () => {
+      if (input.now !== true) return driver.steer ? driver.steer(parts) : false
+      return driver.interject ? driver.interject(parts) : 'restart'
+    }
     const landing = (async () => {
-      const taken = driver.steer ? await driver.steer(parts).catch(() => false) : false
-      if (taken === true) return emit({ type: 'step.close', stepId, state: 'ok' })
-      chat.later.push({ stepId, parts })
-      // The agent can't take it mid-turn: its turn stops now, and this starts the next (once is enough).
+      const taken = await give().catch(() => false)
+      if (taken === true) {
+        if (!driver.interject) chat.given.push({ ...steer, read: false })
+        return emit({ type: 'step.close', stepId, state: 'ok' })
+      }
+      chat.later.push(steer)
+      // The agent can't take it mid-turn, or isn't to finish it: its turn stops now, and this starts the next (once is enough).
       if (taken === 'restart' && chat.turning && !chat.stopped && !chat.restarting) {
         chat.restarting = true
         driver.stop()

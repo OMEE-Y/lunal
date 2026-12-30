@@ -311,5 +311,9 @@ describe('a message sent while the agent works', () => {
     // Whose it is, then the page's answer: no claim, no reply searched for.
     expect(state.calls.map(({ op }) => op).sort()).toEqual(['task.findFirst', 'task.update', 'taskChat.findFirst'])
     expect(Object.keys(ops('task.update')[0]!.args.data)).toEqual(['updatedAt'])
+    expect(state.daemon.at(-1)!.params.input.now).toBeUndefined()
+
+    await sendMessage('u', 't', { prompt: 'stop that', chatId, steerId: 'steer-0002', now: true }, licensed)
+    expect(state.daemon.at(-1)!.params.input).toMatchObject({ steerId: 'steer-0002', now: true })
   })
 })

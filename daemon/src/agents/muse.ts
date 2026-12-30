@@ -310,8 +310,11 @@ export const museDriver: DriverFactory = (setup) => {
         if (request.model) await current.setModel({ modelId: request.model }).catch(() => {})
         const input = inputOf(request.parts, lostHistory ? historyPreamble(lostHistory) : '')
         lostHistory = null
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         turn = await current.sendUserTurn({ input, ...(request.effort ? { reasoningEffort: request.effort as never } : {}) })
         const live = turn
+        if (stopping) driver.stop()
         const deltas = (async () => {
           for await (const delta of live.deltas()) onDelta(delta)
         })().catch(() => {})

@@ -697,6 +697,8 @@ export interface Steer {
   steerId: string
   shown: SteerShown
   parts: (sandboxId: string) => Promise<PromptPart[]>
+  /** Cuts short what the agent is doing, instead of waiting for its next step. */
+  now?: boolean
 }
 
 /** Steers sent while their reply was still being readied, by reply: they go when its run starts. */
@@ -713,7 +715,7 @@ const deliver = async (run: LiveRun, steer: Steer) => {
       'agent.steer',
       {
         chatId: run.chatId,
-        input: { type: 'steer', runId: run.runId, steerId: steer.steerId, parts, shown: steer.shown },
+        input: { type: 'steer', runId: run.runId, steerId: steer.steerId, parts, shown: steer.shown, now: steer.now },
       },
       { held: await run.holding },
     )

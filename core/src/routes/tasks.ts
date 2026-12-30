@@ -213,6 +213,8 @@ tasksRouter.post('/:id/messages', async (req, res) => {
         .string()
         .regex(/^[A-Za-z0-9-]{8,64}$/)
         .optional(),
+      /** While that chat runs: its agent drops what it's doing for this, instead of getting to it at its next step. */
+      now: z.boolean().optional(),
     })
     .parse(req.body)
   const { task, steered } = await sendMessage(req.user!.id, id, body, req.user)

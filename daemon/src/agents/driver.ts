@@ -47,6 +47,12 @@ export interface Driver {
    * turn at once. Never throws.
    */
   steer?(parts: PromptPart[]): Promise<boolean | 'restart'>
+  /**
+   * Cuts short what the running turn is doing and has it go on with this,
+   * keeping what it was sent before and hasn't read. False when no turn is
+   * running. Without it, the turn is stopped and this starts the next.
+   */
+  interject?(parts: PromptPart[]): Promise<boolean>
   /** Stops the current run as soon as the agent can. */
   stop(): void
   /** Answers a request the current run made. */

@@ -357,7 +357,9 @@ export const copilotDriver: DriverFactory = (setup) => {
         // "/name arguments" for one of Copilot's commands runs it: some answer at once, some become a prompt.
         const text = promptText(request.parts.filter((part) => part.kind === 'text')).trim()
         const invoked = /^\/(\S+)\s*([\s\S]*)$/.exec(text)
-        if (invoked && commandNames.has(invoked[1]!)) {
+        // Stopped before there was a turn to stop.
+        if (stopping) finish?.({ result: 'stopped' })
+        else if (invoked && commandNames.has(invoked[1]!)) {
           const result = (await session!.rpc.commands.invoke({ name: invoked[1]!, input: invoked[2] || undefined })) as {
             kind: string
             text?: string
@@ -378,11 +380,13 @@ export const copilotDriver: DriverFactory = (setup) => {
             emit({ type: 'step.close', stepId: id, state: 'ok' })
             finish?.({ result: 'done' })
           }
-        } else
+        } else {
           await session!.send({
             prompt: promptText(request.parts.filter((part) => part.kind === 'text')),
             ...(files.length ? { attachments: files } : {}),
           })
+          if (stopping) driver.stop()
+        }
       } catch (error) {
         finish?.({ result: 'failed', error: `Copilot: ${reason(error)}${stderr.last ? `\n${stderr.last}` : ''}` })
         end()
