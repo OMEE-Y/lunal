@@ -10,6 +10,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 ## Unreleased
 
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
+- Students get an email when their free year is approved, or when their document couldn't be verified.
 
 ## web 0.1.0-beta.40 - 2026-12-30
 

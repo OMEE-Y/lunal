@@ -163,6 +163,13 @@ const schema = z
     R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     R2_BUCKET: z.string().min(1).optional(),
     /**
+     * Resend, for the emails Lunal sends itself (a student's free year). Both
+     * or neither; without them none are sent. Sign-in codes come from Clerk.
+     */
+    RESEND_API_KEY: z.string().trim().startsWith('re_').optional(),
+    /** Who they're from, on a domain verified in Resend: `Lunal <students@example.com>`. */
+    EMAIL_FROM: z.string().trim().includes('@').optional(),
+    /**
      * For working on the daemon: a folder of binaries built here (daemon/dist), which sandboxes
      * then download from this server instead of the published ones.
      */
@@ -214,6 +221,10 @@ const schema = z
     },
     { message: 'Set all of R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET, or none.', path: ['R2_BUCKET'] },
   )
+  .refine((value) => Boolean(value.RESEND_API_KEY) === Boolean(value.EMAIL_FROM), {
+    message: 'Set both RESEND_API_KEY and EMAIL_FROM, or neither.',
+    path: ['EMAIL_FROM'],
+  })
   .refine(
     (value) => {
       const set = [value.SLACK_CLIENT_ID, value.SLACK_CLIENT_SECRET, value.SLACK_SIGNING_SECRET]
