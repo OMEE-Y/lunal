@@ -11,8 +11,8 @@ import type { AgentCommand, AgentEvent, AgentInput, AgentModel } from './agent-s
  *   daemon ◀── notify ── core      a call that needs no answer (keystrokes)
  *   daemon ── event ──▶ core       something that happened (terminal output)
  *
- * Every message is one JSON text frame. Anything that doesn't parse as one
- * of these is dropped.
+ * Control messages use JSON. After negotiation, terminal output and
+ * preview data can use binary frames on the same WebSocket.
  */
 
 /** Bumped on breaking changes. Core accepts this version and, once there is one, the one before. */
@@ -20,9 +20,19 @@ export const PROTOCOL_VERSION = 1
 
 /** The WebSocket path on core that daemons connect to. */
 export const DAEMON_PATH = '/api/daemon'
+/**
+ * Where the daemon opens a connection of its own for one busy socket (the
+ * desktop's stream), so it doesn't share the link with everything else. The
+ * token core gave for it (`ws.open`'s `link`) goes in the Authorization
+ * header; from there on the socket's messages pass as they are, both ways.
+ */
+export const DAEMON_SOCKET_PATH = `${DAEMON_PATH}/socket`
 
 /** Largest message either side accepts. */
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+
+/** Leave 32 KiB for the JSON and a 4096-character path (up to 6 bytes per escaped character). Base64 uses 4 bytes for every 3. */
+export const MAX_DAEMON_FILE_BYTES = Math.floor((MAX_MESSAGE_BYTES - 32 * 1024) / 4) * 3
 
 /** How long the daemon has after connecting to say hello. */
 export const HELLO_TIMEOUT_MS = 10_000
@@ -151,10 +161,27 @@ export interface DaemonMethods {
    * `http.data` events and an `http.end`.
    */
   'http.request': { params: HttpRequestParams; result: HttpResponseHead }
-  /** A WebSocket to localhost (a dev server's hot reload). Frames come back as `ws.message` events. */
-  'ws.open': { params: WsOpenParams; result: { protocol: string } }
+  /**
+   * A WebSocket to localhost (a dev server's hot reload). Frames come back as
+   * `ws.message` events, unless it's `linked`: then they pass over the
+   * connection the daemon opened for it (DAEMON_SOCKET_PATH), and none of the
+   * `ws.` messages are used.
+   */
+  'ws.open': { params: WsOpenParams; result: { protocol: string; linked?: boolean } }
+  /**
+   * A way to the desktop's stream straight from the daemon (DAEMON_DESKTOP_PATH):
+   * the path to open on its port, for `ttlMs`. The daemon adds `authorization`
+   * itself. Daemons older than this fail with `unknown_method`.
+   */
+  'desktop.link': { params: { port: number; authorization: string; ttlMs: number }; result: { path: string } }
   /** Starts a run of a coding agent. Its events come as `agent.event`. */
   'agent.start': { params: AgentStartParams; result: { started: true } }
+  /**
+   * Starts a chat's agent, on its session, without a message: one is being
+   * typed, and finds it up. Answers before the agent is. False when there's
+   * nothing to start (it's at work, or can't be started without a message).
+   */
+  'agent.warm': { params: AgentWarmParams; result: { warming: boolean } }
   /** A run's events after `after` (its seq), for catching up after a reconnect. */
   'agent.replay': { params: { runId: string; after: number }; result: { events: AgentEventEnvelope[]; ended: boolean } }
   /** Ends a conversation's agent process (the chat was closed). */
@@ -174,8 +201,26 @@ export interface DaemonMethods {
 
 export type AgentDiscoverParams = Pick<AgentStartParams, 'agent' | 'cwd' | 'env' | 'login'>
 
+/** As the message would start it, so the agent is the one the message needs. */
+export type AgentWarmParams = Omit<AgentStartParams, 'runId' | 'prompt'> & {
+  prompt: Pick<AgentStartParams['prompt'], 'model' | 'effort' | 'access'>
+}
+
 /** The agents the daemon has a driver for. */
-export type AgentKind = 'claude-code' | 'codex' | 'opencode' | 'gemini' | 'qwen' | 'copilot' | 'cursor' | 'goose' | 'kimi' | 'kiro' | 'pi' | 'muse' | 'acp'
+export type AgentKind =
+  | 'claude-code'
+  | 'codex'
+  | 'opencode'
+  | 'gemini'
+  | 'qwen'
+  | 'copilot'
+  | 'cursor'
+  | 'goose'
+  | 'kimi'
+  | 'kiro'
+  | 'pi'
+  | 'muse'
+  | 'acp'
 
 export interface AgentStartParams {
   /** The conversation: its agent process stays up between runs. */
@@ -243,6 +288,8 @@ export interface WsOpenParams {
   path: string
   headers: HeaderList
   protocols: string[]
+  /** A token to give the socket a connection of its own with. Older daemons don't look at it. */
+  link?: string
 }
 
 export type DaemonMethod = keyof DaemonMethods
@@ -257,6 +304,10 @@ export interface DaemonNotifications {
   'ws.close': { id: string; code?: number; reason?: string }
   /** Stop, or a reply to something the agent asked, for a conversation's current run. */
   'agent.input': { chatId: string; input: Exclude<AgentInput, { type: 'prompt' | 'steer' }> }
+  /** Answers `desktop.start`: the desktop is on, or why it isn't. */
+  'desktop.started': { id: string; error?: string }
+  /** Answers `preview.link`: the link, or why there's none. */
+  'preview.linked': { id: string; url?: string; error?: string }
 }
 
 export type DaemonNotification = keyof DaemonNotifications
@@ -274,16 +325,34 @@ export interface DaemonEvents {
   'terminal.direct': { id: string }
   /** Someone is typing in a shell connected straight to the daemon (at most every so often): the sandbox is in use. */
   'terminal.active': { id: string }
+  /** Someone is using the desktop on a stream straight from the daemon (at most every so often): the sandbox is in use. */
+  'desktop.active': Record<string, never>
   /** A piece of an `http.request` response's body, base64. */
   'http.data': { id: string; data: string }
   /** The body is done, or broke off (`error`). */
   'http.end': { id: string; error?: string }
-  /** A frame from a WebSocket opened with `ws.open`; text frames as UTF-8, base64 either way. */
+  /**
+   * A frame from a WebSocket opened with `ws.open`; text frames as UTF-8, base64
+   * either way. A core whose `welcome` says `binaryPreview` gets it as a binary
+   * frame instead (see encodeWsMessage).
+   */
   'ws.message': { id: string; data: string; binary: boolean }
   'ws.close': { id: string; code: number; reason: string }
   'agent.event': AgentEventEnvelope
   /** The agent refreshed its login: the new file, for core to keep (the old one stops working). */
   'agent.login': { id: string; content: string }
+  /**
+   * An agent wants the sandbox's desktop on. Core starts it (it has the
+   * install and start script, and the password) and answers with
+   * `desktop.started`. Only for a core whose `welcome` says `desktopStart`.
+   */
+  'desktop.start': { id: string }
+  /**
+   * An agent wants the public link to a port in the sandbox. Core signs those,
+   * and answers with `preview.linked`. Only for a core whose `welcome` says
+   * `previewLinks`.
+   */
+  'preview.link': { id: string; port: number }
 }
 
 export type DaemonEvent = keyof DaemonEvents
@@ -302,6 +371,8 @@ export interface HelloMessage {
   version: string
   /** The port it serves terminals on for browsers to connect to straight (DAEMON_TERMINAL_PORT). Older daemons leave it out. */
   terminalPort?: number
+  /** Daemon takes preview WebSocket messages (`ws.send`) as binary frames (see encodeWsMessage). Older daemons leave it out. */
+  binaryPreview?: boolean
 }
 
 export interface PingMessage {
@@ -330,6 +401,12 @@ export interface WelcomeMessage {
   heartbeatMs: number
   /** Core takes terminal output as binary frames (see encodeTerminalData). Older cores leave it out. */
   binaryTerminal?: boolean
+  /** Core takes preview HTTP response chunks and WebSocket frames as binary frames (see encodeHttpData / encodeWsMessage). */
+  binaryPreview?: boolean
+  /** Core starts the desktop when an agent asks (`desktop.start`). Older cores leave it out. */
+  desktopStart?: boolean
+  /** Core gives an agent links to its sandbox's ports (`preview.link`). Older cores leave it out. */
+  previewLinks?: boolean
 }
 
 export interface PongMessage {
@@ -387,6 +464,7 @@ export const parseDaemonMessage = (raw: string): DaemonMessage | null => {
             protocol: message.protocol,
             version: message.version,
             ...(isNumber(message.terminalPort) && { terminalPort: message.terminalPort }),
+            ...(message.binaryPreview === true && { binaryPreview: true }),
           }
         : null
     case 'ping':
@@ -411,7 +489,15 @@ export const parseCoreMessage = (raw: string): CoreMessage | null => {
   switch (message.type) {
     case 'welcome':
       return isString(message.sandboxId, 64) && isNumber(message.heartbeatMs) && message.heartbeatMs >= 1000
-        ? { type: 'welcome', sandboxId: message.sandboxId, heartbeatMs: message.heartbeatMs, binaryTerminal: message.binaryTerminal === true }
+        ? {
+            type: 'welcome',
+            sandboxId: message.sandboxId,
+            heartbeatMs: message.heartbeatMs,
+            binaryTerminal: message.binaryTerminal === true,
+            binaryPreview: message.binaryPreview === true,
+            desktopStart: message.desktopStart === true,
+            previewLinks: message.previewLinks === true,
+          }
         : null
     case 'pong':
       return isNumber(message.at) ? { type: 'pong', at: message.at } : null
@@ -426,29 +512,81 @@ export const parseCoreMessage = (raw: string): CoreMessage | null => {
   }
 }
 
-// Terminal output, the busiest stream, as binary frames: no base64, no JSON.
+/** A WebSocket close frame has 125 bytes, two of them for the status code. */
+export const previewClose = (code: unknown, reason: unknown, fallback: 1000 | 1011) => {
+  const valid =
+    typeof code === 'number' &&
+    Number.isInteger(code) &&
+    ((code >= 1000 && code <= 1014 && ![1004, 1005, 1006].includes(code)) || (code >= 3000 && code < 5000))
+  const text = typeof reason === 'string' ? reason : ''
+  // encodeInto stops before splitting a UTF-8 character.
+  const { read } = new TextEncoder().encodeInto(text, new Uint8Array(123))
+  return { code: valid ? code : fallback, reason: text.slice(0, read) }
+}
+
+// Busiest streams (terminal output, preview HTTP bodies, and preview/desktop
+// WebSocket frames) as raw binary frames: no base64, no JSON.
 
 /** A binary frame's first byte: what it carries. */
 const TERMINAL_DATA_FRAME = 1
+const HTTP_DATA_FRAME = 2
+const WS_MESSAGE_FRAME = 3
 
-/** Terminal output as a binary frame: the kind, the terminal id's length and id (ASCII), then the bytes. */
-export const encodeTerminalData = (id: string, data: Uint8Array): Uint8Array<ArrayBuffer> => {
-  const frame = new Uint8Array(2 + id.length + data.length)
-  frame[0] = TERMINAL_DATA_FRAME
-  frame[1] = id.length
-  for (let index = 0; index < id.length; index++) frame[2 + index] = id.charCodeAt(index) & 0x7f
-  frame.set(data, 2 + id.length)
+const MAX_FRAME_ID = 64
+export const isDaemonFrameId = (id: string) => id.length <= MAX_FRAME_ID && /^[\x20-\x7e]+$/.test(id)
+
+/** Reserve the header and ID, or the JSON envelope and base64 expansion on older links. */
+export const maxPreviewMessageBytes = (binaryPreview: boolean) =>
+  binaryPreview ? MAX_MESSAGE_BYTES - 3 - MAX_FRAME_ID : Math.floor((MAX_MESSAGE_BYTES - 256) / 4) * 3
+
+const encodeIdFrame = (kind: number, id: string, data: Uint8Array, binary = false): Uint8Array<ArrayBuffer> => {
+  if (!isDaemonFrameId(id)) throw new RangeError('Invalid daemon frame ID')
+  const offset = kind === WS_MESSAGE_FRAME ? 3 : 2
+  const size = offset + id.length + data.length
+  if (size > MAX_MESSAGE_BYTES) throw new RangeError('Daemon frame is too large')
+  const frame = new Uint8Array(size)
+  frame[0] = kind
+  if (kind === WS_MESSAGE_FRAME) frame[1] = binary ? 1 : 0
+  frame[offset - 1] = id.length
+  for (let index = 0; index < id.length; index++) frame[offset + index] = id.charCodeAt(index)
+  frame.set(data, offset + id.length)
   return frame
 }
 
-/** A binary frame from the daemon, or null if it isn't one we know. */
-export const decodeTerminalData = (frame: Uint8Array): { id: string; data: Uint8Array } | null => {
-  if (frame.length < 2 || frame[0] !== TERMINAL_DATA_FRAME) return null
-  const length = frame[1]!
-  if (!length || length > 64 || frame.length < 2 + length) return null
+/** Terminal output: kind, ASCII ID length, ID and bytes. */
+export const encodeTerminalData = (id: string, data: Uint8Array) => encodeIdFrame(TERMINAL_DATA_FRAME, id, data)
+
+/** Preview HTTP body chunk, with the same layout as terminal output. */
+export const encodeHttpData = (id: string, data: Uint8Array) => encodeIdFrame(HTTP_DATA_FRAME, id, data)
+
+/** Preview or desktop socket message, with a binary flag immediately after the kind. */
+export const encodeWsMessage = (id: string, data: Uint8Array, binary: boolean) => encodeIdFrame(WS_MESSAGE_FRAME, id, data, binary)
+
+export type DecodedDaemonFrame =
+  | { kind: 'terminal.data'; id: string; data: Uint8Array }
+  | { kind: 'http.data'; id: string; data: Uint8Array }
+  | { kind: 'ws.message'; id: string; data: Uint8Array; binary: boolean }
+
+/** Decodes any binary frame sent over the daemon WebSocket, or null if unrecognized. */
+export const decodeDaemonFrame = (frame: Uint8Array): DecodedDaemonFrame | null => {
+  const kind = frame[0]
+  if (kind !== TERMINAL_DATA_FRAME && kind !== HTTP_DATA_FRAME && kind !== WS_MESSAGE_FRAME) return null
+  const offset = kind === WS_MESSAGE_FRAME ? 3 : 2
+  if (frame.length < offset || frame.length > MAX_MESSAGE_BYTES || (kind === WS_MESSAGE_FRAME && frame[1]! > 1)) return null
+  const length = frame[offset - 1]!
+  if (!length || length > MAX_FRAME_ID || frame.length < offset + length) return null
   let id = ''
-  for (let index = 0; index < length; index++) id += String.fromCharCode(frame[2 + index]!)
-  return { id, data: frame.subarray(2 + length) }
+  for (let index = 0; index < length; index++) id += String.fromCharCode(frame[offset + index]!)
+  if (!isDaemonFrameId(id)) return null
+  const data = frame.subarray(offset + length)
+  if (kind === WS_MESSAGE_FRAME) return { kind: 'ws.message', id, data, binary: frame[1] === 1 }
+  return { kind: kind === HTTP_DATA_FRAME ? 'http.data' : 'terminal.data', id, data }
+}
+
+/** A terminal binary frame from the daemon, or null if it isn't one. */
+export const decodeTerminalData = (frame: Uint8Array): { id: string; data: Uint8Array } | null => {
+  const decoded = decodeDaemonFrame(frame)
+  return decoded?.kind === 'terminal.data' ? { id: decoded.id, data: decoded.data } : null
 }
 
 /*
@@ -474,3 +612,29 @@ export const decodeTerminalData = (frame: Uint8Array): { id: string; data: Uint8
 export const DAEMON_TERMINAL_PORT = 47680
 /** The path the daemon serves terminals at. */
 export const DAEMON_TERMINAL_PATH = '/terminal'
+/**
+ * Where the daemon serves the desktop's stream straight to the browser, on the
+ * same port: `/desktop/<token>`, a WebSocket whose bytes are the desktop
+ * server's own. Core asks for the token (`desktop.link`); the viewer page and
+ * everything else still come through core, as does the stream where the
+ * provider has no URL for the port or the browser can't reach it.
+ */
+export const DAEMON_DESKTOP_PATH = '/desktop'
+/**
+ * On that port too: a WebSocket that says back what it's sent, to time the way
+ * to the sandbox. The browser opens it straight, and through core
+ * (`<desktop link>/echo`), and shows the desktop by the quicker of the two.
+ * Older daemons don't have it.
+ */
+export const DAEMON_ECHO_PATH = `${DAEMON_DESKTOP_PATH}/echo`
+
+/** What a person does, among the messages the desktop's viewer sends: keys (4, 255), the mouse (5, 188) and the clipboard (6). */
+const DESKTOP_INPUT = [4, 5, 6, 188, 255]
+/** How often use of a desktop is passed on, at most. */
+export const DESKTOP_ACTIVE_EVERY_MS = 10_000
+/**
+ * Whether a message from the desktop's viewer is someone using it. The rest
+ * comes with nobody there: the viewer asks for the picture, and says it's
+ * still open every few seconds.
+ */
+export const isDesktopInput = (message: Uint8Array) => DESKTOP_INPUT.includes(message[0]!)

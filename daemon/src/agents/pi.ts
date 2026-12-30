@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import type { AgentSession, AgentSessionEvent, ExtensionFactory, ModelRegistry } from '@mariozechner/pi-coding-agent'
+import type { AgentSession, AgentSessionEvent, ExtensionFactory, ModelRegistry, ToolDefinition } from '@mariozechner/pi-coding-agent'
 import type { AccessMode, AgentCommand, AgentModel, PromptPart, StepBody, StepKind } from '@lunal/shared'
 import { promptText, reason, Requests, type Driver, type DriverFactory, type Emit, type RunOutcome } from './driver.ts'
+import { describeLunalTool, goesAhead, lunalStep, lunalTools } from './lunal-tools.ts'
+import { loadSdk } from './sdk.ts'
 
 /*
  * Pi through its SDK, which runs Pi's agent in the daemon's own process: a
@@ -18,18 +19,9 @@ type Json = Record<string, unknown>
 type PiSdk = typeof import('@mariozechner/pi-coding-agent')
 const str = (value: unknown) => (typeof value === 'string' ? value : '')
 
-let loaded: Promise<PiSdk> | null = null
-/** The SDK, from the sandbox's global npm packages. */
-const loadSdk = (env: Record<string, string | undefined>) =>
-  (loaded ??= (async () => {
-    const root = Bun.spawnSync(['npm', 'root', '-g'], { env }).stdout.toString().trim()
-    const entry = join(root, '@mariozechner/pi-coding-agent/dist/index.js')
-    if (!root || !(await Bun.file(entry).exists())) throw new Error('Pi isn’t installed in the sandbox.')
-    return (await import(entry)) as PiSdk
-  })().catch((error: unknown) => {
-    loaded = null
-    throw error
-  }))
+/** The SDK, from the sandbox's global npm packages, or its newest update. */
+const load = (env: Record<string, string | undefined>) =>
+  loadSdk<PiSdk>(env, '@mariozechner/pi-coding-agent/dist/index.js', 'Pi isn’t installed in the sandbox.')
 
 const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
 const READS = new Set(['read', 'grep', 'find', 'ls'])
@@ -54,7 +46,7 @@ const stepOf = (name: string, input: Json): StepBody => {
     case 'ls':
       return { kind: 'find', scope: 'files', query: path || '.' }
     default:
-      return { kind: 'tool', name, input, output: '' }
+      return lunalStep(name, input) ?? { kind: 'tool', name, input, output: '' }
   }
 }
 
@@ -107,7 +99,7 @@ export const piDriver: DriverFactory = (setup) => {
   const gate: ExtensionFactory = (pi) => {
     pi.on('tool_call', async (event) => {
       const name = event.toolName
-      if (READS.has(name) || access === 'full') return undefined
+      if (READS.has(name) || access === 'full' || goesAhead(name, access)) return undefined
       if (access === 'plan') return { block: true, reason: 'Plan mode: only reading is allowed. Describe the change instead of making it.' }
       const input = (event.input ?? {}) as Json
       const reply = await requests.ask({
@@ -115,7 +107,7 @@ export const piDriver: DriverFactory = (setup) => {
         stepId: event.toolCallId,
         kind: 'permission',
         action: name === 'bash' ? 'shell' : name === 'edit' || name === 'write' ? 'edit' : 'tool',
-        summary: name === 'bash' ? str(input.command) : str(input.path) || name,
+        summary: name === 'bash' ? str(input.command) : (describeLunalTool(name, input) ?? (str(input.path) || name)),
       })
       const decision = reply?.kind === 'permission' ? reply.decision : 'deny'
       if (decision === 'allow-always') {
@@ -126,6 +118,22 @@ export const piDriver: DriverFactory = (setup) => {
       return decision === 'allow' ? undefined : { block: true, reason: 'The user declined this.' }
     })
   }
+
+  /** The user's terminals and the desktop: Pi takes no MCP servers, so they go in as its own tools. */
+  const ours = lunalTools(() => access).map(({ name, description, schema, run }): ToolDefinition => ({
+    name,
+    label: name.replace(/_/g, ' '),
+    description,
+    promptSnippet: description,
+    // Pi's TypeBox schemas are JSON Schema, and it checks plain ones too.
+    parameters: schema as unknown as ToolDefinition['parameters'],
+    execute: async (_id, params) => {
+      const { content, isError } = await run(params)
+      // A tool of Pi's fails by throwing.
+      if (isError) throw new Error(content.map((part) => (part.type === 'text' ? part.text : '')).join('\n'))
+      return { content, details: undefined }
+    },
+  }))
 
   const onEvent = (event: AgentSessionEvent) => {
     switch (event.type) {
@@ -166,7 +174,11 @@ export const piDriver: DriverFactory = (setup) => {
         return
       }
       case 'auto_retry_start':
-        emit({ type: 'notice', level: 'warning', text: `The model failed (${event.errorMessage.slice(0, 200)}); retrying, attempt ${event.attempt} of ${event.maxAttempts}.` })
+        emit({
+          type: 'notice',
+          level: 'warning',
+          text: `The model failed (${event.errorMessage.slice(0, 200)}); retrying, attempt ${event.attempt} of ${event.maxAttempts}.`,
+        })
         return
       case 'compaction_start':
         emit({ type: 'notice', level: 'info', text: 'Compacting the conversation to free up context.' })
@@ -180,7 +192,7 @@ export const piDriver: DriverFactory = (setup) => {
     for (const [name, value] of Object.entries(setup.env)) process.env[name] = value
     // A plan login's folder, or Pi's own when this key is an API key (an earlier chat may have set one).
     if (!setup.env.PI_CODING_AGENT_DIR) delete process.env.PI_CODING_AGENT_DIR
-    const pi = await loadSdk(env)
+    const pi = await load(env)
     const agentDir = pi.getAgentDir()
     const authStorage = pi.AuthStorage.create()
     const modelRegistry = pi.ModelRegistry.create(authStorage)
@@ -193,7 +205,8 @@ export const piDriver: DriverFactory = (setup) => {
       authStorage,
       modelRegistry,
       resourceLoader,
-      tools: TOOLS,
+      tools: [...TOOLS, ...ours.map((tool) => tool.name)],
+      customTools: ours,
       sessionManager: resume ? pi.SessionManager.open(sessionFile!) : pi.SessionManager.create(setup.cwd),
       ...(model ? { model: findModel(modelRegistry, model) } : {}),
     })
@@ -211,7 +224,9 @@ export const piDriver: DriverFactory = (setup) => {
     if (modelsRead || !session) return
     modelsRead = true
     try {
-      const models: AgentModel[] = session.modelRegistry.getAvailable().map((model) => ({ id: `${model.provider}/${model.id}`, label: model.name || model.id, efforts: model.reasoning ? undefined : [] }))
+      const models: AgentModel[] = session.modelRegistry
+        .getAvailable()
+        .map((model) => ({ id: `${model.provider}/${model.id}`, label: model.name || model.id, efforts: model.reasoning ? undefined : [] }))
       if (models.length) emit({ type: 'models', models })
     } catch {
       // No list: the picker keeps its own.
@@ -225,8 +240,14 @@ export const piDriver: DriverFactory = (setup) => {
     commandsRead = true
     try {
       const commands: AgentCommand[] = [
-        ...session.promptTemplates.map((template) => ({ name: template.name, description: template.description || undefined, hint: template.argumentHint || undefined })),
-        ...session.resourceLoader.getSkills().skills.map((skill) => ({ name: `skill:${skill.name}`, description: skill.description || undefined })),
+        ...session.promptTemplates.map((template) => ({
+          name: template.name,
+          description: template.description || undefined,
+          hint: template.argumentHint || undefined,
+        })),
+        ...session.resourceLoader
+          .getSkills()
+          .skills.map((skill) => ({ name: `skill:${skill.name}`, description: skill.description || undefined })),
       ]
       if (commands.length) emit({ type: 'commands', commands })
     } catch {
@@ -238,12 +259,14 @@ export const piDriver: DriverFactory = (setup) => {
   const findModel = (registry: ModelRegistry, name: string) => {
     const slash = name.indexOf('/')
     const found =
-      (slash > 0 ? registry.find(name.slice(0, slash), name.slice(slash + 1)) : undefined) ?? registry.getAll().find((model) => model.id === name)
+      (slash > 0 ? registry.find(name.slice(0, slash), name.slice(slash + 1)) : undefined) ??
+      registry.getAll().find((model) => model.id === name)
     if (!found) throw new Error(`Pi doesn’t know the model “${name}”. Use provider/model, like anthropic/claude-sonnet-4-5.`)
     return found
   }
 
-  const imagesOf = (parts: PromptPart[]) => parts.flatMap((part) => (part.kind === 'image' ? [{ type: 'image' as const, data: part.base64, mimeType: part.mime }] : []))
+  const imagesOf = (parts: PromptPart[]) =>
+    parts.flatMap((part) => (part.kind === 'image' ? [{ type: 'image' as const, data: part.base64, mimeType: part.mime }] : []))
 
   const driver: Driver = {
     async run(request) {
@@ -262,9 +285,12 @@ export const piDriver: DriverFactory = (setup) => {
         if (request.model && `${current.model?.provider}/${current.model?.id}` !== request.model && current.model?.id !== request.model) {
           await current.setModel(findModel(current.modelRegistry, request.model))
         }
-        if (request.effort && EFFORTS.has(request.effort)) current.setThinkingLevel(request.effort as Parameters<AgentSession['setThinkingLevel']>[0])
+        if (request.effort && EFFORTS.has(request.effort))
+          current.setThinkingLevel(request.effort as Parameters<AgentSession['setThinkingLevel']>[0])
         if (!current.model) throw new Error('No model is available: check the provider key.')
         const images = imagesOf(request.parts)
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         await current.prompt(promptText(request.parts), images.length ? { images } : {})
         outcome = stopping ? { result: 'stopped' } : failure ? { result: 'failed', error: `Pi: ${failure}` } : { result: 'done' }
       } catch (error) {
@@ -276,6 +302,11 @@ export const piDriver: DriverFactory = (setup) => {
       readModels()
       readCommands()
       return outcome
+    },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!session) await open(request.model)
     },
     async steer(parts) {
       const current = session

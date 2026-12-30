@@ -17,12 +17,15 @@ export const github = `https://github.com/${repo}`
 export const discord = 'https://discord.gg/3jJSy3HWX9'
 export const x = 'https://x.com/uselunal'
 export const instagram = 'https://www.instagram.com/uselunal'
+export const facebook = 'https://www.facebook.com/profile.php?id=61597937787655'
 export const linkedin = 'https://www.linkedin.com/company/uselunal/'
 // The web app: app.lunal.cloud in production, localhost:3000 in dev (set by
 // PUBLIC_APP_URL in landing/.env). "Try on Web" goes here, and so does the
 // sign-in and dashboard hand-off for "Buy lifetime".
 export const appUrl = import.meta.env.PUBLIC_APP_URL || 'https://app.lunal.cloud'
 export const tryUrl = appUrl
+// Where the app checks who's a student: signs them in first, then Settings → Plan.
+export const studentUrl = `${appUrl}/students`
 
 // The landing page is at the site root. Section links include it so they also
 // work from other pages (the changelog).
@@ -30,20 +33,24 @@ export const home = '/'
 // With the trailing slash: that is where each page lives, so no redirect.
 export const changelog = '/changelog/'
 export const pricing = '/pricing/'
+export const students = '/students/'
 export const terms = '/terms/'
 export const privacy = '/privacy/'
 export const refund = '/refund/'
+export const deleteAccount = '/delete-account/'
 // The core API. The pricing page reads the live Self-host price from it.
 export const api = import.meta.env.PUBLIC_API_URL || 'https://api.lunal.cloud/api'
 
 // Buying: the button checks Clerk's session (the same instance as the app, so
 // the sign-in is shared across lunal.cloud). Signed out goes to the app's login
-// and back; signed in goes to the app's Plan settings, which open Tiun's checkout. The key is public, as
-// in web/.env.production.
+// and back; signed in goes to the checkout for their country (Tiun's or
+// Polar's). The key is public, as in web/.env.production.
 export const clerkKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsubHVuYWwuY2xvdWQk'
+// Set it when the app's VITE_CLERK_PROXY_URL is, to the same address, or the sign-in isn't shared.
+export const clerkProxyUrl = import.meta.env.PUBLIC_CLERK_PROXY_URL || ''
 
 // The Self-host price the page is built with, in cents: the charged price
-// (Tiun's) and the crossed-out one (the database's selfhost.originalCents).
+// (Polar's or Tiun's) and the crossed-out one (the database's selfhost.originalCents).
 // The page swaps in the live pair from the API when it answers.
 export const selfHostPrice = { amount: 499, currency: 'usd', original: 4999 }
 
@@ -73,11 +80,15 @@ export const faq = [
   },
   {
     q: 'Which agents and sandboxes can I use?',
-    a: '21 sandbox providers and 13+ coding agents, including Claude Code, Codex and Gemini. Nearly every other agent works too, through the ACP Registry.',
+    a: '22 sandbox providers and 13+ coding agents, including Claude Code, Codex and Gemini. Nearly every other agent works too, through the ACP Registry.',
   },
   {
     q: 'Do I pay Lunal for my agents and sandboxes?',
     a: 'No. Lunal charges nothing extra for them. Log in with the subscriptions you already have, even several at once, and your agents run on those. Your API keys are stored encrypted.',
+  },
+  {
+    q: 'Is Lunal free for students?',
+    a: 'Yes. Students get the Self-host plan free for a year, with a school email or a student ID, and can renew it while they study. See lunal.cloud/students.',
   },
   {
     q: 'What happens to my work when a sandbox stops?',
@@ -98,7 +109,10 @@ export const faq = [
 ]
 
 export const nav = [
+  { label: 'Agents', href: `${home}#agents` },
   { label: 'Features', href: `${home}#features` },
   { label: 'Pricing', href: pricing },
+  { label: 'Students', href: students },
   { label: 'Changelog', href: changelog },
+  { label: 'FAQ', href: `${home}#faq` },
 ]

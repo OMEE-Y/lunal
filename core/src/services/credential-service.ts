@@ -1,5 +1,7 @@
 import { mergeLimits, withFullName, type AgentLimits, type AgentLogin, type AgentModel } from '@lunal/shared'
 import { z } from 'zod'
+import { asListed } from '../agents/model-list.js'
+import { withNewer } from '../agents/models.js'
 import { getAgent } from '../agents/registry.js'
 import type { AgentDefinition } from '../agents/types.js'
 import { Prisma, type CredentialKind, type ProviderCredential } from '../generated/prisma/client.js'
@@ -25,8 +27,7 @@ import {
 const MAX_CREDENTIALS_PER_USER = 20
 const ACTIVE_STATUSES = ['STARTING', 'RUNNING', 'STOPPED'] as const
 
-const isUniqueViolation = (error: unknown) =>
-  typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
+const isUniqueViolation = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
 
 /** AAD for the encrypted secret: a row's ciphertext only decrypts for its own user + provider. */
 const secretContext = (userId: string, provider: string) => `provider-credential:${userId}:${provider}`
@@ -43,8 +44,7 @@ export const requireAgent = (id: string): AgentDefinition => {
   return agent
 }
 
-const requireConnector = (kind: CredentialKind, id: string): Connector =>
-  kind === 'AGENT' ? requireAgent(id) : requireProvider(id)
+const requireConnector = (kind: CredentialKind, id: string): Connector => (kind === 'AGENT' ? requireAgent(id) : requireProvider(id))
 
 /**
  * The form the fields were filled in: an agent's plan sign-in is its login
@@ -78,11 +78,13 @@ export const cleanSecret = (value: string) => {
       .trim()
       .replace(/['"`;]+$/, '')
   }
-  return trimmed
-    // Only names that look like environment variables (ANTHROPIC_API_KEY=), so a key with `=` in it stays whole.
-    .replace(/^(?:export\s+)?[A-Z][A-Z0-9]*_[A-Z0-9_]*\s*=\s*(?=\S)/, '')
-    .replace(/^(['"`])([\s\S]*)\1$/, '$2')
-    .replace(/[\s\u00a0\u200b-\u200d\u2060\ufeff]+/g, '')
+  return (
+    trimmed
+      // Only names that look like environment variables (ANTHROPIC_API_KEY=), so a key with `=` in it stays whole.
+      .replace(/^(?:export\s+)?[A-Z][A-Z0-9]*_[A-Z0-9_]*\s*=\s*(?=\S)/, '')
+      .replace(/^(['"`])([\s\S]*)\1$/, '$2')
+      .replace(/[\s\u00a0\u200b-\u200d\u2060\ufeff]+/g, '')
+  )
 }
 
 const parseFields = (provider: Connector, fields: unknown): Credentials => {
@@ -92,7 +94,10 @@ const parseFields = (provider: Connector, fields: unknown): Credentials => {
         ? z.enum(field.options.map((option) => option.value) as [string, ...string[]], {
             error: `Choose a ${field.label.toLowerCase()}.`,
           })
-        : z.string().trim().max(field.long ? 32_768 : 4096)
+        : z
+            .string()
+            .trim()
+            .max(field.long ? 32_768 : 4096)
       if (field.required) {
         return [field.key, field.options ? value : (value as z.ZodString).min(1, `${field.label} is required.`)]
       }
@@ -140,7 +145,9 @@ export const toCredentialDto = (credential: ProviderCredential) => ({
   lastError: credential.lastError,
   limits: credential.limits,
   // Full names ("Opus 5.5"), also on lists saved before they were named so.
-  models: Array.isArray(credential.models) ? (credential.models as unknown as AgentModel[]).map(withFullName) : credential.models,
+  models: Array.isArray(credential.models)
+    ? asListed(credential.provider, (credential.models as unknown as AgentModel[]).map(withFullName))
+    : credential.models,
   commands: credential.commands,
   /**
    * This account's models are being read: from its provider, or by starting its agent in a
@@ -201,8 +208,11 @@ const refreshLimits = (credential: ProviderCredential) => {
 const modelReads = new Map<string, Promise<void>>()
 const modelsTriedAt = new Map<string, number>()
 const MODELS_RETRY_MS = 60 * 60_000
+/** How often a key that has models is checked for ones that came out since. */
+const MODELS_FRESH_MS = 24 * 60 * 60_000
 
-const modelsOf = (credential: ProviderCredential) => (Array.isArray(credential.models) ? (credential.models as unknown as AgentModel[]) : [])
+const modelsOf = (credential: ProviderCredential) =>
+  Array.isArray(credential.models) ? (credential.models as unknown as AgentModel[]) : []
 
 /**
  * Reads the models an agent key can use from its provider, before the agent
@@ -227,7 +237,10 @@ const refreshModels = (credential: ProviderCredential, force = false) => {
     await prisma.providerCredential
       .updateMany({
         // Not over a list the agent reported in the meantime.
-        where: { id: credential.id, ...(!force && { models: previous.length ? { equals: previous as unknown as Prisma.InputJsonValue } : { equals: Prisma.DbNull } }) },
+        where: {
+          id: credential.id,
+          ...(!force && { models: previous.length ? { equals: previous as unknown as Prisma.InputJsonValue } : { equals: Prisma.DbNull } }),
+        },
         data: { models: models as unknown as Prisma.InputJsonValue },
       })
       .catch(() => {})
@@ -236,12 +249,38 @@ const refreshModels = (credential: ProviderCredential, force = false) => {
   return read
 }
 
-/** Agent keys with no models listed yet: read them in the background. */
-export const refreshMissingModels = (credentials: ProviderCredential[]) => {
+/**
+ * Adds the models a key's provider has brought out since its list was saved.
+ * Only asks the provider: a key only its agent can list for (some plan logins)
+ * waits for the agent's next run, as asking takes a sandbox. Never throws.
+ */
+const addNewModels = (credential: ProviderCredential) => {
+  const agent = credential.kind === 'AGENT' && credential.status === 'VALID' ? getAgent(credential.provider) : undefined
+  if (!agent?.models) return
+  modelsTriedAt.set(credential.id, Date.now())
+  void (async () => {
+    const listed = await agent.models!(revealCredentials(credential))
+    if (!listed?.length) return
+    const saved = modelsOf(credential)
+    const models = await withNewer(saved, listed)
+    if (models === saved) return
+    await prisma.providerCredential.updateMany({
+      // Not over a list the agent reported in the meantime.
+      where: { id: credential.id, models: { equals: saved as unknown as Prisma.InputJsonValue } },
+      data: { models: models as unknown as Prisma.InputJsonValue },
+    })
+  })().catch((error: unknown) =>
+    console.warn('[models] new ones not read', { credentialId: credential.id, error: error instanceof Error ? error.message : error }),
+  )
+}
+
+/** Reads models in the background: for agent keys with none listed yet, and once a day the new ones for the rest. */
+export const refreshStaleModels = (credentials: ProviderCredential[]) => {
   for (const credential of credentials) {
-    if (modelsOf(credential).length) continue
-    if (Date.now() - (modelsTriedAt.get(credential.id) ?? 0) < MODELS_RETRY_MS) continue
-    void refreshModels(credential)
+    const since = Date.now() - (modelsTriedAt.get(credential.id) ?? 0)
+    if (!modelsOf(credential).length) {
+      if (since >= MODELS_RETRY_MS) void refreshModels(credential)
+    } else if (since >= MODELS_FRESH_MS) addNewModels(credential)
   }
 }
 
@@ -292,15 +331,10 @@ export const createCredential = async (
 }
 
 /** Waits for `work`, but no longer than `ms`: it carries on in the background past that. */
-const withinMs = (work: Promise<unknown>, ms: number) =>
-  Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))])
+const withinMs = (work: Promise<unknown>, ms: number) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))])
 
 /** Renames and/or replaces the keys. New keys are verified before they're saved. */
-export const updateCredential = async (
-  userId: string,
-  id: string,
-  input: { label?: string; fields?: unknown },
-) => {
+export const updateCredential = async (userId: string, id: string, input: { label?: string; fields?: unknown }) => {
   const existing = await getCredential(userId, id)
   const provider = requireConnector(existing.kind, existing.provider)
 
@@ -434,18 +468,29 @@ export const deleteCredential = async (
   const credential = await getCredential(userId, id)
   const active = await prisma.sandbox.findMany({
     where: { credentialId: id, status: { in: [...ACTIVE_STATUSES] } },
-    select: { id: true },
+    select: { id: true, purpose: true },
   })
 
   if (active.length > 0) {
-    if (!options.destroySandboxes) {
-      throw conflict(
-        'credential_in_use',
-        `${active.length} sandbox${active.length === 1 ? ' is' : 'es are'} still running on this credential.`,
-      )
+    // Ones Lunal has going for no task aren't worth asking about.
+    const asked = active.filter((sandbox) => !sandbox.purpose).length
+    if (asked && !options.destroySandboxes) {
+      throw conflict('credential_in_use', `${asked} sandbox${asked === 1 ? ' is' : 'es are'} still running on this credential.`)
     }
     // Sequential keeps us well inside provider rate limits.
     for (const sandbox of active) await destroySandbox(userId, sandbox.id)
+  }
+
+  // What was saved in the account for the user's environments: without the key, nothing could delete it.
+  const saved = await prisma.environmentSnapshot.findMany({
+    where: { credentialId: id, externalId: { not: null } },
+    select: { externalId: true },
+  })
+  const provider = saved.length ? getProvider(credential.provider) : undefined
+  for (const { externalId } of saved) {
+    await provider
+      ?.deleteSnapshot?.(revealCredentials(credential), externalId!)
+      .catch((error: unknown) => console.warn('[credential] snapshot not deleted', id, error instanceof Error ? error.message : error))
   }
 
   await prisma.providerCredential.delete({ where: { id: credential.id } })
@@ -486,7 +531,9 @@ export const noteSizeRejected = async (credentialId: string, size: SizeOption, e
   if (current && current.cpus <= size.cpus && current.memoryGB <= size.memoryGB) return
   const cap: SizeCap = { cpus: size.cpus, memoryGB: size.memoryGB, reason, at: new Date().toISOString() }
   await prisma.providerCredential.update({ where: { id: credentialId }, data: { sizeCap: cap as unknown as Prisma.InputJsonValue } })
-  console.warn(`[sandbox:${credential.provider}] ${size.cpus} CPU / ${size.memoryGB} GB is too big for credential ${credentialId}: ${reason}`)
+  console.warn(
+    `[sandbox:${credential.provider}] ${size.cpus} CPU / ${size.memoryGB} GB is too big for credential ${credentialId}: ${reason}`,
+  )
 }
 
 /**
@@ -508,5 +555,5 @@ export const credentialSizes = async (userId: string, id: string) => {
     limits = await provider.sizeLimits(revealCredentials(credential)).catch(() => ({ maxCpus: null, maxMemoryGB: null }))
     limitsCache.set(key, { at: Date.now(), limits })
   }
-  return { sizes: withinLimits(sizes, limits), fixedSize }
+  return { sizes: withinLimits(sizes, limits), fixedSize, lockedPlatforms: limits.lockedPlatforms }
 }

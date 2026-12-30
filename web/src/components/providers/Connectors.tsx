@@ -1,26 +1,33 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { IconAdd, IconArrowUpRight, IconDelete, IconEye, IconKey, IconMore, IconSync } from '@/icons'
 import CopyButton from '@/components/ui/CopyButton'
 import Dialog from '@/components/ui/Dialog'
 import api from '@/lib/api'
-import Badge, { Dot } from '@/components/ui/Badge'
+import { Dot } from '@/components/ui/Badge'
 import Menu, { MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import Button, { IconButton } from '@/components/ui/Button'
+import SearchField, { NoMatches } from '@/components/ui/SearchField'
 import ProviderMark from '@/components/providers/ProviderMark'
 import {
+  tasklessLabel,
   useDeleteCredential,
   useDestroySandbox,
   useVerifyCredential,
   type ConnectorInfo,
   type Credential,
   type CredentialKind,
+  type ListedSandbox,
   type ProviderInfo,
   type Sandbox,
 } from '@/hooks/useProviders'
 import { apiErrorCode, apiErrorMessage } from '@/lib/apiError'
+import { shortAge } from '@/lib/time'
 import { toast } from '@/lib/toast'
 import AgentLimits, { limitsAge, planName } from '@/components/agents/AgentLimits'
-import { rowsClass } from '@/components/settings/SettingsFrame'
+import PhoneText from '@/components/ui/PhoneText'
+import { CONNECTOR_TAGLINES } from '@/lib/connectorTaglines'
+import { rowsClass, SettingsSection } from '@/components/settings/SettingsFrame'
 import { confirm } from '@/components/ui/ConfirmDialog'
 
 export type DialogState = {
@@ -31,7 +38,7 @@ export type DialogState = {
 
 /**
  * One row per thing you can connect, the connected ones first, each with its
- * keys right under it.
+ * keys right under it. The search finds them by name, or by a key's label.
  */
 export function ConnectorSection({
   kind,
@@ -46,17 +53,37 @@ export function ConnectorSection({
   sandboxes: Sandbox[]
   onOpen: (dialog: DialogState) => void
 }) {
+  const [query, setQuery] = useState('')
   const keysOf = (id: string) => credentials.filter((credential) => credential.provider === id)
   const connected = catalog.filter((connector) => keysOf(connector.id).length > 0)
   const rest = catalog.filter((connector) => keysOf(connector.id).length === 0)
+  const q = query.trim().toLowerCase()
+  const matches = [...connected, ...rest].filter((connector) =>
+    [connector.name, ...keysOf(connector.id).map((key) => key.label)].some((text) => text.toLowerCase().includes(q)),
+  )
+  const what = kind === 'AGENT' ? 'agents' : 'providers'
 
   return (
-    // One card for all: connected ones first, each with its keys under it.
-    <ul className={rowsClass}>
-      {[...connected, ...rest].map((connector) => (
-        <ConnectorRow key={connector.id} connector={connector} kind={kind} keys={keysOf(connector.id)} sandboxes={sandboxes} onOpen={onOpen} />
-      ))}
-    </ul>
+    <>
+      <SearchField value={query} onChange={setQuery} label={`Search ${what}`} count={matches.length} />
+      {matches.length === 0 ? (
+        <NoMatches>{`No ${what} match.`}</NoMatches>
+      ) : (
+        // One card for all: connected ones first, each with its keys under it.
+        <ul className={rowsClass}>
+          {matches.map((connector) => (
+            <ConnectorRow
+              key={connector.id}
+              connector={connector}
+              kind={kind}
+              keys={keysOf(connector.id)}
+              sandboxes={sandboxes}
+              onOpen={onOpen}
+            />
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -80,9 +107,6 @@ function ConnectorRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <h3 className="truncate text-sm font-medium tracking-[-0.01em]">{connector.name}</h3>
-            {connector.beta && (
-              <span className="shrink-0 rounded-[5px] bg-wash-strong px-1.5 py-px text-[11px] font-medium text-fg-muted">Beta</span>
-            )}
             <a
               href={connector.website}
               target="_blank"
@@ -95,12 +119,12 @@ function ConnectorRow({
             </a>
           </div>
           <p className="truncate text-[12.5px] leading-[18px] text-fg-subtle" title={connector.description}>
-            {connector.description}
+            <PhoneText phone={CONNECTOR_TAGLINES[connector.id] ?? connector.description}>{connector.description}</PhoneText>
           </p>
         </div>
         {keys.length > 0 ? (
-          <Button size="sm" variant="ghost" icon={<IconAdd />} onClick={() => onOpen({ kind, connector })}>
-            Add key
+          <Button size="sm" variant="ghost" icon={<IconAdd />} aria-label="Add key" onClick={() => onOpen({ kind, connector })}>
+            <PhoneText phone="Key">Add key</PhoneText>
           </Button>
         ) : (
           <Button size="sm" onClick={() => onOpen({ kind, connector })}>
@@ -208,7 +232,8 @@ function KeyRow({
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-2 text-[13px]">
             <span className="truncate font-medium">{credential.label}</span>
-            <span className="shrink-0 font-mono text-[12px] text-fg-subtle">••••{credential.hint}</span>
+            {/* Not on a phone: the label needs its room. */}
+            <span className="shrink-0 font-mono text-[12px] text-fg-subtle max-sm:hidden">••••{credential.hint}</span>
             {isSandbox && activeSandboxes > 0 && (
               <span className="shrink-0 rounded-[5px] bg-success-soft px-1.5 py-px text-[11.5px] font-medium text-success tabular-nums">
                 {activeSandboxes} running
@@ -287,31 +312,54 @@ function KeyRow({
   )
 }
 
-const STATUS_TONE = {
-  STARTING: 'info',
-  RUNNING: 'success',
-  STOPPED: 'warning',
-  TERMINATED: 'neutral',
-  ERROR: 'danger',
-} as const satisfies Record<Sandbox['status'], string>
+/** Each state in words, its dot, and its place in the list. */
+const STATES: Record<Sandbox['status'], { label: string; dot: string; order: number }> = {
+  STARTING: { label: 'Starting', dot: 'text-info', order: 0 },
+  RUNNING: { label: 'Running', dot: 'text-success', order: 1 },
+  STOPPED: { label: 'Paused', dot: 'text-fg-faint', order: 2 },
+  ERROR: { label: 'Failed', dot: 'text-danger', order: 3 },
+  TERMINATED: { label: 'Ended', dot: 'text-fg-faint', order: 4 },
+}
 
+/** The user's sandboxes, running first: what each is for, where, and when it was last used. */
 export function SandboxList({
   sandboxes,
   credentials,
   providersById,
-  className = 'mt-10',
+  checking,
+  onCheck,
+  className,
 }: {
-  sandboxes: Sandbox[]
+  sandboxes: ListedSandbox[]
   credentials: Credential[]
   providersById: Map<string, ProviderInfo>
+  /** The providers are being asked for their current state. */
+  checking: boolean
+  onCheck: () => void
   className?: string
 }) {
   const destroy = useDestroySandbox()
   if (sandboxes.length === 0) return null
 
-  const labels = new Map(credentials.map((c) => [c.id, c.label]))
+  const sorted = [...sandboxes].sort(
+    (a, b) => STATES[a.status].order - STATES[b.status].order || b.lastActiveAt.localeCompare(a.lastActiveAt),
+  )
+  const paused = sandboxes.filter((sandbox) => sandbox.status === 'STOPPED').length
+  const running = sandboxes.length - paused
+  const counts = [running > 0 && `${running} running`, paused > 0 && `${paused} paused`].filter(Boolean).join(', ')
+  /** The key's label, where its provider has several. */
+  const keyLabel = (sandbox: Sandbox) => {
+    const keys = credentials.filter((credential) => credential.provider === sandbox.provider)
+    return keys.length > 1 ? keys.find((key) => key.id === sandbox.credentialId)?.label : undefined
+  }
 
-  const onDestroy = async (sandbox: Sandbox) => {
+  const onDestroy = async (sandbox: ListedSandbox) => {
+    const ok = await confirm({
+      title: 'Terminate this sandbox?',
+      description: `It's deleted from ${providersById.get(sandbox.provider)?.name ?? sandbox.provider}, with any changes that weren't pushed.${sandbox.task ? ' The task stays: your next message starts a new sandbox.' : ''}`,
+      confirmLabel: 'Terminate',
+    })
+    if (!ok) return
     try {
       await destroy.mutateAsync(sandbox.id)
       toast.success('Sandbox terminated')
@@ -323,39 +371,60 @@ export function SandboxList({
   }
 
   return (
-    <section className={className}>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
-        Running sandboxes <span className="text-[12.5px] font-normal text-fg-subtle tabular-nums">{sandboxes.length}</span>
-      </h2>
+    <SettingsSection
+      title="Your sandboxes"
+      description={<PhoneText phone={`${counts}.`}>{counts}. Ones you delete at the provider leave this list too.</PhoneText>}
+      className={className}
+      action={
+        <IconButton label="Check with the providers now" onClick={onCheck} loading={checking}>
+          <IconSync />
+        </IconButton>
+      }
+    >
       <ul className={rowsClass}>
-        {sandboxes.map((sandbox) => (
-          <li key={sandbox.id} className="flex items-center gap-3 py-3">
-            <Badge tone={STATUS_TONE[sandbox.status]} dot live={sandbox.status === 'STARTING'} className="h-6 w-[84px] justify-center text-[11.5px]">
-              {sandbox.status.toLowerCase()}
-            </Badge>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-mono text-[12.5px]">{sandbox.externalId ?? sandbox.id}</p>
-              <p className="truncate text-[12.5px] leading-[18px] text-fg-subtle">
-                {providersById.get(sandbox.provider)?.name ?? sandbox.provider} · {labels.get(sandbox.credentialId)}
-                {sandbox.template && ` · ${sandbox.template}`} · started{' '}
-                {new Date(sandbox.createdAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="danger-ghost"
-              icon={<IconDelete />}
-              onClick={() => onDestroy(sandbox)}
-              loading={destroy.isPending && destroy.variables === sandbox.id}
-            >
-              Terminate
-            </Button>
-          </li>
-        ))}
+        {sorted.map((sandbox) => {
+          const state = STATES[sandbox.status]
+          const name = providersById.get(sandbox.provider)?.name ?? sandbox.provider
+          const age = shortAge(sandbox.lastActiveAt)
+          const id = sandbox.externalId ?? sandbox.id
+          return (
+            <li key={sandbox.id} className="flex items-center gap-3 py-3">
+              <ProviderMark id={sandbox.provider} name={name} />
+              <div className="min-w-0 flex-1">
+                {sandbox.task ? (
+                  <Link to={`/tasks/${sandbox.task.id}`} className="block truncate text-sm font-medium tracking-[-0.01em] hover:underline">
+                    {sandbox.task.title}
+                  </Link>
+                ) : (
+                  <p className="truncate text-sm font-medium tracking-[-0.01em] text-fg-muted">{tasklessLabel(sandbox)}</p>
+                )}
+                <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[18px] text-fg-subtle">
+                  <Dot live={sandbox.status === 'STARTING'} className={state.dot} />
+                  <span className="shrink-0" title={`Started ${new Date(sandbox.createdAt).toLocaleString()}`}>
+                    <PhoneText phone={`${state.label} · ${age === 'now' ? 'used just now' : `used ${age} ago`}`}>
+                      {[state.label, name, keyLabel(sandbox), age === 'now' ? 'used just now' : `used ${age} ago`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </PhoneText>
+                  </span>
+                  <span className="hidden truncate font-mono text-[11.5px] text-fg-faint sm:inline" title={id}>
+                    {id}
+                  </span>
+                </p>
+              </div>
+              <Button
+                size="sm"
+                icon={<IconDelete />}
+                aria-label="Terminate"
+                className="max-sm:w-9 max-sm:px-0! hover:border-transparent! hover:bg-danger-soft! hover:text-danger!"
+                onClick={() => void onDestroy(sandbox)}
+              >
+                <span className="max-sm:hidden">Terminate</span>
+              </Button>
+            </li>
+          )
+        })}
       </ul>
-    </section>
+    </SettingsSection>
   )
 }

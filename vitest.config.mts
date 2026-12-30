@@ -25,12 +25,20 @@ export default defineConfig({
           root: here('./core'),
           environment: 'node',
           setupFiles: ['./test/setup.ts'],
-          // vercel-source.test.mjs is a node:test file that CI runs on its own;
-          // vercel-source.test.ts covers the same cases here.
+          // The standalone node:test file has an equivalent Vitest suite.
           exclude: ['**/node_modules/**', 'test/**/*.test.mjs'],
         },
       },
       { resolve: { alias }, test: { name: 'web', root: here('./web'), environment: 'node' } },
+      {
+        resolve: { alias },
+        test: {
+          name: 'cli',
+          root: here('./cli'),
+          environment: 'node',
+          exclude: ['**/node_modules/**', 'test/**/*.test.mjs'],
+        },
+      },
       // The contributor scripts in scripts/ (pnpm dev:setup, pnpm dev:doctor).
       { test: { name: 'scripts', root: here('./scripts'), environment: 'node' } },
       // The daemon runs on Bun. Its tests run here under Node, so they cover

@@ -51,8 +51,10 @@ export type AgentInput =
    * More from the user while the run works: the agent takes it in as soon as
    * it can (at its next step), without stopping. One that can't steer has its
    * turn stopped, and gets it as the next turn of the same run at once.
+   * With `now` it isn't waited for: what the agent is doing is cut short, and
+   * it goes on with this. (An older daemon doesn't look at it.)
    */
-  | { type: 'steer'; runId: string; steerId: string; parts: PromptPart[]; shown: SteerShown }
+  | { type: 'steer'; runId: string; steerId: string; parts: PromptPart[]; shown: SteerShown; now?: boolean }
   /** Stops the run as soon as the agent can. */
   | { type: 'stop'; runId: string }
   /** Answers a request the agent made. */
@@ -178,6 +180,8 @@ export interface LimitWindow {
 export interface AgentModel {
   /** What the agent takes to pick it. */
   id: string
+  /** Other ids the same model goes by, so a choice saved under one still finds it. */
+  aliases?: string[]
   label: string
   description?: string
   /** The reasoning efforts this model takes, as the agent lists them: [] for none, absent when the agent doesn't say. */
@@ -256,7 +260,12 @@ export const claudePlanLimits = (windows: Record<string, unknown> | null | undef
     const window = windows?.[key] as { utilization?: unknown; resets_at?: unknown } | null | undefined
     if (typeof window?.utilization !== 'number') continue
     const resetsAt = typeof window.resets_at === 'string' ? Date.parse(window.resets_at) : NaN
-    found.push({ id, label, usedPercent: Math.max(0, Math.min(100, window.utilization)), resetsAt: Number.isFinite(resetsAt) ? resetsAt : undefined })
+    found.push({
+      id,
+      label,
+      usedPercent: Math.max(0, Math.min(100, window.utilization)),
+      resetsAt: Number.isFinite(resetsAt) ? resetsAt : undefined,
+    })
   }
   return found.length ? { plan: plan ?? undefined, windows: found, at: Date.now() } : null
 }
@@ -313,8 +322,7 @@ export const MAX_STEP_OUTPUT = 64 * 1024
 /** Notices kept per run (the newest). */
 const MAX_NOTICES = 50
 
-const keepTail = (text: string) =>
-  text.length > MAX_STEP_OUTPUT ? `…\n${text.slice(text.length - MAX_STEP_OUTPUT)}` : text
+const keepTail = (text: string) => (text.length > MAX_STEP_OUTPUT ? `…\n${text.slice(text.length - MAX_STEP_OUTPUT)}` : text)
 
 export const emptyRun = (id: string, at: number, agent = ''): RunState => ({
   id,

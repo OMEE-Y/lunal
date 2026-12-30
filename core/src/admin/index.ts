@@ -5,14 +5,17 @@ import { env } from '../config/env.js'
 import { HttpError } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { pricing, setPrices } from '../services/billing-service.js'
+import { reviewStudent, studentDocument } from '../services/student-service.js'
 import { auditLog, requireAdminKey } from './auth.js'
-import { changeUser, deleteUserCompletely, disconnectUserGitHub, type UserChange } from './users.js'
+import { deleteUserCompletely } from '../services/account-service.js'
+import { changeUser, disconnectUserGitHub, type UserChange } from './users.js'
 
 /**
  * Admin API, mounted at /admin/v1 and consumed only by the admin dashboard's
  * server. Accounts (and managing them: license, role, block, onboarding,
  * GitHub, delete), usage counts, the feedback and bug reports people send
- * from the app, and the Self-host plan's prices. Agent runs and sandboxes are
+ * from the app, students' requests for a free year (with the document they
+ * sent to be checked), and the Self-host plan's prices. Agent runs and sandboxes are
  * anonymous: each person is a stable pseudonym (never an email or name),
  * errors are a fixed category (never their text, which can quote repos, paths
  * or output), and no free text is passed on. Nothing else users store: no
@@ -72,6 +75,8 @@ adminRoutes.get('/stats/overview', async (_req, res) => {
     keysByProvider,
     liveByProvider,
     byCountry,
+    students,
+    studentsPending,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: since(1) }),
@@ -91,13 +96,18 @@ adminRoutes.get('/stats/overview', async (_req, res) => {
     perDay('TaskMessage', 30),
     prisma.taskMessage.count({ where: { role: 'AGENT', ...since(7) } }),
     prisma.taskMessage.count({ where: { role: 'AGENT', status: 'FAILED', ...since(7) } }),
-    prisma.taskMessage.aggregate({ where: { role: 'AGENT', status: 'DONE', durationMs: { not: null }, ...since(7) }, _avg: { durationMs: true } }),
+    prisma.taskMessage.aggregate({
+      where: { role: 'AGENT', status: 'DONE', durationMs: { not: null }, ...since(7) },
+      _avg: { durationMs: true },
+    }),
     prisma.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(DISTINCT t."userId") AS n FROM "TaskMessage" m JOIN "Task" t ON t.id = m."taskId"
       WHERE m."role" = 'USER' AND m."createdAt" >= ${new Date(now - 7 * DAY)}`,
     prisma.providerCredential.groupBy({ by: ['kind', 'provider'], _count: { _all: true } }),
     prisma.sandbox.groupBy({ by: ['provider'], where: { status: { in: ['STARTING', 'RUNNING'] } }, _count: { _all: true } }),
     prisma.user.groupBy({ by: ['country'], where: { country: { not: null } }, _count: { _all: true } }),
+    prisma.user.count({ where: { studentUntil: { gt: new Date(now) } } }),
+    prisma.studentVerification.count({ where: { status: 'PENDING' } }),
   ])
   const keys = (kind: 'SANDBOX' | 'AGENT') =>
     keysByProvider
@@ -116,6 +126,9 @@ adminRoutes.get('/stats/overview', async (_req, res) => {
       feedbackNew,
       licensed,
       onboarded,
+      /** On a free student year now, and documents waiting to be checked. */
+      students,
+      studentsPending,
     },
     growth: {
       usersToday,
@@ -137,7 +150,7 @@ adminRoutes.get('/stats/overview', async (_req, res) => {
   })
 })
 
-/** ?q=&filter=all|blocked|admin|licensed|unverified&limit=&cursor= : newest first. */
+/** ?q=&filter=all|blocked|admin|licensed|student|unverified&limit=&cursor= : newest first. */
 adminRoutes.get('/users', async (req, res) => {
   const q = str(req.query.q)
   const filter = str(req.query.filter)
@@ -161,9 +174,11 @@ adminRoutes.get('/users', async (req, res) => {
         ? { role: 'ADMIN' }
         : filter === 'licensed'
           ? { selfHostLicensedAt: { not: null } }
-          : filter === 'unverified'
-            ? { emailVerified: false }
-            : {}),
+          : filter === 'student'
+            ? { studentUntil: { gt: new Date() } }
+            : filter === 'unverified'
+              ? { emailVerified: false }
+              : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.user.findMany({
@@ -184,6 +199,9 @@ adminRoutes.get('/users', async (req, res) => {
         onboardedAt: true,
         selfHostLicensedAt: true,
         selfHostOrderId: true,
+        appleTransactionId: true,
+        googlePurchaseToken: true,
+        studentUntil: true,
         polarCustomerId: true,
         tiunUserId: true,
         country: true,
@@ -196,10 +214,10 @@ adminRoutes.get('/users', async (req, res) => {
   ])
   const page = rows.slice(0, limit)
   res.json({
-    users: page.map(({ github, _count, selfHostOrderId, ...u }) => ({
+    users: page.map(({ github, _count, selfHostOrderId, appleTransactionId, googlePurchaseToken, ...u }) => ({
       ...u,
-      /** Bought through Tiun, or earlier Polar (else granted here, or none). */
-      licensePaid: u.selfHostLicensedAt !== null && (selfHostOrderId !== null || u.tiunUserId !== null),
+      /** Bought through Polar, Tiun, the App Store or Google Play (else granted here, or none). */
+      licensePaid: selfHostOrderId !== null || u.tiunUserId !== null || appleTransactionId !== null || googlePurchaseToken !== null,
       githubLogin: github?.login ?? null,
       tasks: _count.tasks,
       credentials: _count.credentials,
@@ -273,10 +291,7 @@ adminRoutes.get('/feedback', async (req, res) => {
     ...(type === 'bug' ? { kind: 'BUG' } : type === 'feedback' ? { kind: 'FEEDBACK' } : {}),
     ...(q
       ? {
-          OR: [
-            { message: { contains: q, mode: 'insensitive' } },
-            { user: { email: { contains: q, mode: 'insensitive' } } },
-          ],
+          OR: [{ message: { contains: q, mode: 'insensitive' } }, { user: { email: { contains: q, mode: 'insensitive' } } }],
         }
       : {}),
   }
@@ -318,6 +333,75 @@ adminRoutes.delete('/feedback/:id', async (req, res) => {
   res.json({ ok: true })
 })
 
+// --- Students ---
+
+const STUDENT_STATUS = { pending: 'PENDING', approved: 'APPROVED', rejected: 'REJECTED', revoked: 'REVOKED' } as const
+
+/** ?q=&status=pending|approved|rejected|revoked|all&limit=&cursor= : every request, newest first. */
+adminRoutes.get('/students', async (req, res) => {
+  const q = str(req.query.q)
+  const status = STUDENT_STATUS[str(req.query.status) as keyof typeof STUDENT_STATUS]
+  const cursor = str(req.query.cursor)
+  const limit = limitOf(req.query.limit)
+  const contains = { contains: q, mode: 'insensitive' } as const
+  const where: Prisma.StudentVerificationWhereInput = {
+    ...(status && { status }),
+    ...(q && {
+      OR: [
+        { school: contains },
+        { schoolEmail: contains },
+        { user: { OR: [{ email: contains }, { firstName: contains }, { lastName: contains }] } },
+      ],
+    }),
+  }
+  const [rows, total] = await Promise.all([
+    prisma.studentVerification.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        method: true,
+        status: true,
+        school: true,
+        schoolEmail: true,
+        documentType: true,
+        reason: true,
+        reviewedAt: true,
+        expiresAt: true,
+        createdAt: true,
+        user: { select: { id: true, email: true, firstName: true, lastName: true, imageUrl: true, studentUntil: true } },
+      },
+    }),
+    prisma.studentVerification.count({ where }),
+  ])
+  const page = rows.slice(0, limit)
+  res.json({ students: page, total, nextCursor: rows.length > limit ? page[page.length - 1]!.id : null })
+})
+
+/** { status: 'APPROVED' | 'REJECTED' | 'REVOKED', reason?: string }: the reason is shown to them. */
+adminRoutes.patch('/students/:id', async (req, res) => {
+  const body = (req.body ?? {}) as { status?: unknown; reason?: unknown }
+  if (body.status !== 'APPROVED' && body.status !== 'REJECTED' && body.status !== 'REVOKED') {
+    return void res.status(400).json({ error: 'status must be APPROVED, REJECTED or REVOKED' })
+  }
+  try {
+    const row = await reviewStudent(String(req.params.id), { status: body.status, reason: str(body.reason).slice(0, 500) || null })
+    res.json({ ok: true, status: row.status, reviewedAt: row.reviewedAt, expiresAt: row.expiresAt })
+  } catch (error) {
+    send(res, error)
+  }
+})
+
+/** The ID or letter they sent. */
+adminRoutes.get('/students/:id/document', async (req, res) => {
+  const document = await studentDocument(String(req.params.id))
+  if (!document) return void res.status(404).json({ error: 'No document' })
+  res.set({ 'Content-Type': document.type, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' })
+  res.send(document.bytes)
+})
+
 // --- Agent runs ---
 
 /**
@@ -353,7 +437,13 @@ adminRoutes.get('/runs', async (req, res) => {
   const limit = limitOf(req.query.limit)
   const where: Prisma.TaskMessageWhereInput = {
     role: 'AGENT',
-    ...(status === 'failed' ? { status: 'FAILED' } : status === 'running' ? { status: 'RUNNING' } : status === 'done' ? { status: 'DONE' } : {}),
+    ...(status === 'failed'
+      ? { status: 'FAILED' }
+      : status === 'running'
+        ? { status: 'RUNNING' }
+        : status === 'done'
+          ? { status: 'DONE' }
+          : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.taskMessage.findMany({
@@ -377,7 +467,10 @@ adminRoutes.get('/runs', async (req, res) => {
   // Which agent and sandbox provider each ran on (the keys' providers, never the keys).
   const ids = [...new Set(page.flatMap((row) => [row.chat.agentCredentialId ?? row.task.agentCredentialId, row.task.sandboxCredentialId]))]
   const providers = new Map(
-    (await prisma.providerCredential.findMany({ where: { id: { in: ids } }, select: { id: true, provider: true } })).map((c) => [c.id, c.provider]),
+    (await prisma.providerCredential.findMany({ where: { id: { in: ids } }, select: { id: true, provider: true } })).map((c) => [
+      c.id,
+      c.provider,
+    ]),
   )
   res.json({
     runs: page.map((row) => ({
@@ -443,7 +536,12 @@ adminRoutes.get('/sandboxes', async (req, res) => {
   ])
   const page = rows.slice(0, limit)
   res.json({
-    sandboxes: page.map(({ _count, lastError, userId, ...row }) => ({ ...row, errorKind: errorKind(lastError), tasks: _count.tasks, user: pseudonym(userId) })),
+    sandboxes: page.map(({ _count, lastError, userId, ...row }) => ({
+      ...row,
+      errorKind: errorKind(lastError),
+      tasks: _count.tasks,
+      user: pseudonym(userId),
+    })),
     total,
     providers: byProvider.map((row) => ({ provider: row.provider, count: row._count._all })).sort((a, b) => b.count - a.count),
     nextCursor: rows.length > limit ? page[page.length - 1]!.id : null,
@@ -469,14 +567,15 @@ adminRoutes.get('/onboarding/source-stats', async (_req, res) => {
 
 // --- Pricing: the Self-host plan ---
 
-const cents = (value: unknown) => (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 1_000_000 ? (value as number) : null)
+const cents = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 1_000_000 ? (value as number) : null
 
-/** { pricing: { enabled, currency, licenseCents, originalCents } }: the charged price (Tiun's) and the crossed-out one. */
+/** { pricing: { enabled, currency, licenseCents, originalCents, tiun } }: the charged price (Polar's), the crossed-out one, and Tiun's own price. */
 adminRoutes.get('/pricing', async (_req, res) => {
   res.json({ pricing: await pricing() })
 })
 
-/** { licenseCents, originalCents }: originalCents 0 for no crossed-out price. licenseCents must be Tiun's current price (it's changed in Tiun's dashboard). */
+/** { licenseCents, originalCents }: originalCents 0 for no crossed-out price. Tiun's price is changed in Tiun's dashboard. */
 adminRoutes.put('/pricing', async (req, res) => {
   const body = (req.body ?? {}) as { licenseCents?: unknown; originalCents?: unknown }
   const licenseCents = cents(body.licenseCents)

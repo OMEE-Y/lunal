@@ -10,56 +10,76 @@ export interface Billing {
   /** May start tasks. */
   licensed: boolean
   licensedAt: string | null
+  /** They have it free as a student, until then. Null when not. */
+  studentUntil: string | null
   /** In the currency's smallest unit (cents), or null if it couldn't be read. */
   price: { amount: number; currency: string } | null
   /** The crossed-out price, in cents; 0 for none. */
   originalPrice: number
-  /** What Tiun's checkout opens with; null when payments are off. */
+  /** What Tiun's checkout opens with, for buyers in a country Tiun sells to. Null: checkout is Polar's page. */
   checkout: TiunCheckout | null
+  /** Polar can take the payment too, when Tiun's checkout doesn't work for them. */
+  otherCheckout: boolean
+  /** Who has the receipt. Null when it wasn't bought on the web. */
+  paidWith: 'tiun' | 'polar' | null
 }
 
 export const BILLING_KEY = ['billing'] as const
 
-export const useBilling = () =>
+/** While `waiting` (back from checkout, before Polar's webhook lands), it checks every 2s. */
+export const useBilling = (waiting = false) =>
   useQuery({
     queryKey: BILLING_KEY,
     queryFn: async () => (await api.get('/billing')).data.data as Billing,
+    refetchInterval: (query) => (waiting && !query.state.data?.licensed ? 2000 : false),
   })
 
 /** The app's theme, for Tiun's overlay. */
 export const useTiunAppearance = () => (useTheme().resolvedTheme === 'dark' ? 'dark' : 'light')
 
 /**
- * Opens Tiun's checkout for the Self-host plan, over the page. Once Tiun shows
- * the purchase, TiunLicenseSync claims it for this account.
+ * Opens checkout for the Self-host plan: Tiun's over the page where Tiun sells
+ * (TiunLicenseSync then claims the purchase), else Polar's in this tab.
+ * Pass 'polar' for Polar's whatever the country. Gives Polar's address, or null for Tiun's.
  */
 export const useCheckout = () => {
   const billing = useBilling()
   const appearance = useTiunAppearance()
   return useMutation({
-    mutationFn: async () => {
-      const config = billing.data?.checkout
-      if (!config) throw new Error('Payments are not set up on this server.')
-      initTiun(config, appearance)
-      await tiun.checkout({ productId: config.productId })
+    mutationFn: async (provider?: 'polar') => {
+      const config = provider ? null : billing.data?.checkout
+      if (config) {
+        initTiun(config, appearance)
+        await tiun.checkout({ productId: config.productId })
+        return null
+      }
+      return (await api.post('/billing/checkout', { provider: 'polar' })).data.data.url as string
+    },
+    onSuccess: (url) => {
+      if (url) window.location.assign(url)
     },
   })
 }
 
-/** Sends the Tiun session to the API, which grants the license if that Tiun account bought it. */
-export const useClaimLicense = () => {
+/** Sends the Tiun session to the API, which gives the plan if that Tiun account bought it. */
+export const useClaimTiun = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => {
       const token = await tiun.getUserVerificationToken()
       if (!token) throw new Error('Your checkout session ended. Open checkout again to sign in.')
-      return (await api.post('/billing/claim', { token })).data.data as Billing
+      await api.post('/billing/tiun', { token })
     },
-    onSuccess: (data) => queryClient.setQueryData(BILLING_KEY, data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: BILLING_KEY }),
   })
 }
 
+/** Opens the receipts, on the site of whoever sold the plan, in a new tab. */
+export const usePortal = () =>
+  useMutation({
+    mutationFn: async () => (await api.post('/billing/portal')).data.data.url as string,
+    onSuccess: (url) => window.open(url, '_blank', 'noopener'),
+  })
+
 export const formatPrice = (price: Billing['price']) =>
-  price
-    ? new Intl.NumberFormat(undefined, { style: 'currency', currency: price.currency.toUpperCase() }).format(price.amount / 100)
-    : null
+  price ? new Intl.NumberFormat(undefined, { style: 'currency', currency: price.currency.toUpperCase() }).format(price.amount / 100) : null

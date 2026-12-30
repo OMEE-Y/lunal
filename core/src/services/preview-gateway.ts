@@ -2,14 +2,32 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { HeaderList, HttpResponseHead } from '@lunal/shared'
+import {
+  DAEMON_ECHO_PATH,
+  DAEMON_TERMINAL_PORT,
+  DESKTOP_ACTIVE_EVERY_MS,
+  isDesktopInput,
+  previewClose,
+  type HeaderList,
+  type HttpResponseHead,
+} from '@lunal/shared'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
-import { env } from '../config/env.js'
 import { devtoolsToken, previewSignature } from '../lib/crypto.js'
+import { localLocation, previewBase as base } from '../lib/preview-url.js'
 import { prisma } from '../lib/prisma.js'
-import { callDaemon, daemonStatus, followDaemon, notifyDaemon } from './daemon-gateway.js'
+import { callDaemon, daemonStatus, followDaemon, notifyDaemon, offerLink, onDaemonEvent, sendDaemonWsMessage } from './daemon-gateway.js'
 import { ensureDaemon } from './daemon-service.js'
-import { authorizeDesktopRequest, DESKTOP_PORT } from './desktop-access.js'
+import { authorizeDesktopRequest, desktopAuthorization, DESKTOP_PORT, ECHO_PATH } from './desktop-access.js'
+import {
+  isSharedViewerFile,
+  keepViewerFile,
+  keptViewerFile,
+  MAX_VIEWER_FILE_BYTES,
+  pathInSandbox,
+  viewerFileName,
+  viewerResponse,
+  type ViewerFile,
+} from './desktop-viewer.js'
 import { CHII_TARGET_JS, type createDevtoolsServer } from './devtools-service.js'
 import { sandboxToucher, withSandboxAwake } from './sandbox-service.js'
 
@@ -28,10 +46,10 @@ import { sandboxToucher, withSandboxAwake } from './sandbox-service.js'
  *
  * The desktop's port (KasmVNC) is the exception: it only answers under a
  * ticket from our API (/_desktop/<ticket>/…, see desktop-access), gets its
- * password added here, and its pages are passed on untouched.
+ * password added here, and its pages are passed on untouched. The files of its
+ * viewer come from here once a sandbox has served them (desktop-viewer).
  */
 
-const base = new URL(env.PREVIEW_BASE_URL)
 const SUFFIX = `.${base.hostname}`
 const LABEL = /^([a-z0-9]{8,40})-(\d{1,5})-([0-9a-f]{24})$/
 const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'host']
@@ -41,10 +59,6 @@ const MAX_INJECT_BYTES = 5 * 1024 * 1024
 const RESPONSE_HEAD_TIMEOUT_MS = 120_000
 /** Sandbox owner and keep-awake, looked up once a minute per sandbox. */
 const CACHE_MS = 60_000
-
-/** The preview origin for a sandbox's port. */
-export const previewOrigin = (sandboxId: string, port: number) =>
-  `${base.protocol}//${sandboxId}-${port}-${previewSignature(sandboxId, port)}${SUFFIX}${base.port ? `:${base.port}` : ''}`
 
 type Preview = { label: string; sandboxId: string; port: number }
 
@@ -80,6 +94,9 @@ const reach = async (sandboxId: string) => {
   sandboxes.set(sandboxId, { touch, expires: Date.now() + CACHE_MS })
   return true
 }
+
+/** Using a desktop keeps its sandbox up: these are the streams that don't come through here (see below for the ones that do). */
+export const serveDesktopActivity = () => onDaemonEvent('desktop.active', (sandboxId) => void reach(sandboxId).catch(() => {}))
 
 /*
  * The daemon's events for preview traffic, routed by stream id: one listener
@@ -136,17 +153,6 @@ const localHeaders = (incoming: IncomingMessage['headers'], port: number): Heade
   return list
 }
 
-/** Redirects to localhost stay on the preview origin. */
-const localLocation = (location: string, port: number) => {
-  try {
-    const target = new URL(location, `http://localhost:${port}`)
-    const local = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(target.hostname) && Number(target.port || 80) === port
-    return local ? `${target.pathname}${target.search}${target.hash}` : location
-  } catch {
-    return location
-  }
-}
-
 const readBody = (req: IncomingMessage) =>
   new Promise<Buffer | null>((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -162,6 +168,12 @@ const readBody = (req: IncomingMessage) =>
     req.on('end', () => resolve(Buffer.concat(chunks)))
     req.on('error', reject)
   })
+
+/** Raw bytes from a binary daemon frame, or base64 from an older daemon. */
+const payloadBytes = (value: unknown): Buffer | null => {
+  if (value instanceof Uint8Array) return Buffer.isBuffer(value) ? value : Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+  return typeof value === 'string' ? Buffer.from(value, 'base64') : null
+}
 
 /**
  * An HTTP request to localhost:<port> in the sandbox. Calls back with the
@@ -187,8 +199,10 @@ const requestLocal = (
   const handle: StreamHandler = (event, data) => {
     if (finished) return
     if (!started) return void early.push([event, data])
-    if (event === 'http.data' && typeof data?.data === 'string') on.data(Buffer.from(data.data, 'base64'))
-    else if (event === 'http.end') finish(typeof data?.error === 'string' ? data.error : undefined)
+    if (event === 'http.data') {
+      const bytes = payloadBytes(data?.data)
+      if (bytes) on.data(bytes)
+    } else if (event === 'http.end') finish(typeof data?.error === 'string' ? data.error : undefined)
     else if (event === 'disconnect') finish('The sandbox disconnected.')
   }
   const unsubscribe = subscribe(preview.sandboxId, id, handle)
@@ -277,7 +291,7 @@ const page = (res: ServerResponse, status: number, title: string, detail: string
   if (res.headersSent) return void res.destroy()
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(
-    `<!doctype html><meta charset="utf-8"><title>${title}</title>${retry ? '<meta http-equiv="refresh" content="3">' : ''}` +
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>${retry ? '<meta http-equiv="refresh" content="3">' : ''}` +
       `<body style="font:14px system-ui;padding:32px;color:#555"><h2 style="color:#111">${title}</h2><p>${detail}</p></body>`,
   )
 }
@@ -309,7 +323,14 @@ const serveDevtoolsProxy = (preview: Preview, req: IncomingMessage, res: ServerR
   let head: HttpResponseHead | null = null
   requestLocal(
     preview,
-    { method: 'GET', path, headers: [['host', `localhost:${preview.port}`], ['accept-encoding', 'identity']] },
+    {
+      method: 'GET',
+      path,
+      headers: [
+        ['host', `localhost:${preview.port}`],
+        ['accept-encoding', 'identity'],
+      ],
+    },
     {
       head: (value) => void (head = value),
       data: (chunk) => void chunks.push(chunk),
@@ -323,6 +344,46 @@ const serveDevtoolsProxy = (preview: Preview, req: IncomingMessage, res: ServerR
   )
 }
 
+/** The desktop's viewer's files being fetched from a sandbox: whoever asks for one meanwhile waits for it too. */
+const fetching = new Map<string, Promise<ViewerFile | null>>()
+
+/** A file of the desktop's viewer from a sandbox, to keep. Null when it has another one, or can't be asked. */
+const fetchViewerFile = (preview: Preview, name: string) => {
+  const key = `${preview.sandboxId}/${name}`
+  const inflight = fetching.get(key)
+  if (inflight) return inflight
+  const job = new Promise<Buffer | null>((resolve) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    let ok = false
+    const request = requestLocal(
+      preview,
+      {
+        method: 'GET',
+        path: `/${name}`,
+        headers: [
+          ['host', `localhost:${preview.port}`],
+          ['authorization', desktopAuthorization(preview.sandboxId)],
+        ],
+      },
+      {
+        head: ({ status }) => (ok = status === 200),
+        data: (chunk) => {
+          size += chunk.length
+          if (size <= MAX_VIEWER_FILE_BYTES) return void chunks.push(chunk)
+          request.cancel()
+          resolve(null)
+        },
+        end: (error) => resolve(ok && !error ? Buffer.concat(chunks) : null),
+      },
+    )
+  })
+    .then((body) => body && keepViewerFile(name, body))
+    .finally(() => fetching.delete(key))
+  fetching.set(key, job)
+  return job
+}
+
 /** Handles a request if it's for a preview host. Returns false otherwise. */
 export const handlePreviewRequest = (req: IncomingMessage, res: ServerResponse) => {
   const preview = previewLabel(req.headers.host)
@@ -333,10 +394,20 @@ export const handlePreviewRequest = (req: IncomingMessage, res: ServerResponse) 
     const desktop = preview.port === DESKTOP_PORT
     let authorization: string | undefined
     if (desktop) {
-      const access = authorizeDesktopRequest(preview.sandboxId, req.url)
+      const access = isSharedViewerFile(path) ? { path, authorization: '' } : authorizeDesktopRequest(preview.sandboxId, req.url)
       if (!access) return page(res, 403, 'Link expired', 'Open the desktop again from the task.')
       path = access.path
       authorization = access.authorization
+      const name = viewerFileName(path)
+      if (name) {
+        const file =
+          keptViewerFile(name) ?? ((await reach(preview.sandboxId).catch(() => false)) ? await fetchViewerFile(preview, name) : null)
+        if (!file) return page(res, 502, 'Desktop unavailable', 'The desktop’s viewer didn’t load. Open the desktop again from the task.')
+        const { headers, body } = viewerResponse(name, file, req.headers['accept-encoding'])
+        res.writeHead(200, headers)
+        return void res.end(req.method === 'HEAD' ? undefined : body)
+      }
+      path = pathInSandbox(path)
     }
     const bare = path.split('?')[0]!
     if (!desktop && req.method === 'GET' && bare === '/__lunal/tab.js') {
@@ -392,8 +463,14 @@ export const handlePreviewRequest = (req: IncomingMessage, res: ServerResponse) 
           outHeaders = outgoingHeaders(head, preview.port)
           const type = String(outHeaders['content-type'] ?? '').toLowerCase()
           const encoding = String(outHeaders['content-encoding'] ?? 'identity').toLowerCase()
+          // Keep the original length for bodyless responses and the exact byte range for partial pages.
+          const canInject = status >= 200 && ![204, 205, 206, 304].includes(status)
           inject =
-            document && type.startsWith('text/html') && encoding === 'identity' && Number(outHeaders['content-length'] ?? 0) <= MAX_INJECT_BYTES
+            document &&
+            canInject &&
+            type.startsWith('text/html') &&
+            encoding === 'identity' &&
+            Number(outHeaders['content-length'] ?? 0) <= MAX_INJECT_BYTES
           if (!inject) res.writeHead(head.status, head.statusText || undefined, outHeaders)
         },
         data: (chunk) => {
@@ -452,12 +529,39 @@ export const usePreviewDevtools = (server: ReturnType<typeof createDevtoolsServe
   devtoolsServer = server
 }
 
+/** Waiting to go out to a slow browser, before its sandbox is held back too. */
+const MAX_WAITING_BYTES = 1024 * 1024
+
+/** Joins a browser's socket to the connection its sandbox opened for it: each message as it is, and one's end is the other's. */
+const join = (browser: WebSocket, link: WebSocket) => {
+  const caughtUp = () => {
+    if (link.isPaused && browser.bufferedAmount < MAX_WAITING_BYTES / 2) link.resume()
+  }
+  link.on('message', (data: RawData, binary) => {
+    if (browser.readyState !== browser.OPEN) return
+    browser.send(data, { binary }, caughtUp)
+    if (browser.bufferedAmount > MAX_WAITING_BYTES) link.pause()
+  })
+  link.on('close', (code, reason) => {
+    const end = previewClose(code, reason.toString(), 1011)
+    browser.close(end.code, end.reason)
+  })
+  browser.on('message', (data: RawData, binary) => link.readyState === link.OPEN && link.send(data, { binary }))
+  browser.on('close', () => {
+    // A paused one would never read the other side's goodbye.
+    link.resume()
+    link.close()
+  })
+  link.resume()
+}
+
 /** Forwards a WebSocket if it's for a preview host. Returns false otherwise. */
 export const handlePreviewUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
   const preview = previewLabel(req.headers.host)
   if (!preview) return false
   let path = req.url ?? '/'
   const desktop = preview.port === DESKTOP_PORT
+  let { port } = preview
   let authorization: string | undefined
   if (desktop) {
     const access = authorizeDesktopRequest(preview.sandboxId, req.url)
@@ -465,8 +569,14 @@ export const handlePreviewUpgrade = (req: IncomingMessage, socket: Duplex, head:
       reject(socket, '403 Forbidden')
       return true
     }
-    path = access.path
-    authorization = access.authorization
+    if (access.path === ECHO_PATH) {
+      // The way the desktop's stream takes, to its other end and back.
+      port = DAEMON_TERMINAL_PORT
+      path = DAEMON_ECHO_PATH
+    } else {
+      path = access.path
+      authorization = access.authorization
+    }
   }
 
   const devtools = desktop ? null : DEVTOOLS_PATH.exec(path.split('?')[0]!)
@@ -476,27 +586,30 @@ export const handlePreviewUpgrade = (req: IncomingMessage, socket: Duplex, head:
     return true
   }
 
+  // Until the upgrade succeeds, ws has no listeners on the browser connection.
+  const abandon = () => socket.destroy()
+  socket.once('end', abandon).once('error', abandon)
   void (async () => {
     try {
       if (!(await reach(preview.sandboxId))) return reject(socket, '404 Not Found')
     } catch {
       return reject(socket, '502 Bad Gateway')
     }
+    if (socket.destroyed) return
     const id = randomUUID()
     let browser: WebSocket | null = null
     let closed: { code: number; reason?: string } | null = null
-    const pending: { bytes: Buffer; binary: boolean }[] = []
+    const pending: { bytes: Uint8Array; binary: boolean }[] = []
     const unsubscribe = subscribe(preview.sandboxId, id, (event, data) => {
-      if (event === 'ws.message' && typeof data?.data === 'string') {
-        const bytes = Buffer.from(data.data, 'base64')
-        const binary = data.binary === true
+      if (event === 'ws.message') {
+        const bytes = payloadBytes(data?.data)
+        if (!bytes) return
+        const binary = data?.binary === true
         if (!browser) return void pending.push({ bytes, binary })
-        if (browser.readyState === browser.OPEN) browser.send(binary ? bytes : bytes.toString('utf8'))
+        if (browser.readyState === browser.OPEN) browser.send(bytes, { binary })
       } else if (event === 'ws.close' || event === 'disconnect') {
         unsubscribe()
-        const raw = typeof data?.code === 'number' ? data.code : 1011
-        const code = raw >= 1000 && raw < 5000 && ![1005, 1006, 1015].includes(raw) ? raw : 1011
-        closed = { code, reason: typeof data?.reason === 'string' ? data.reason.slice(0, 120) : undefined }
+        closed = previewClose(data?.code, data?.reason, 1011)
         browser?.close(closed.code, closed.reason)
       }
     })
@@ -504,42 +617,72 @@ export const handlePreviewUpgrade = (req: IncomingMessage, socket: Duplex, head:
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean)
-    let opened: { protocol: string }
+    // The desktop's picture gets a connection of its own: on the shared one, it and everything else wait for each other.
+    const offer = desktop ? offerLink(preview.sandboxId) : null
+    const cancelOpen = () => {
+      unsubscribe()
+      if (!closed) notifyDaemon(preview.sandboxId, 'ws.close', { id, code: 1000 })
+    }
+    socket.once('close', cancelOpen)
+    let opened: { protocol: string; linked?: boolean }
     try {
       opened = await callDaemon(
         preview.sandboxId,
         'ws.open',
         {
           id,
-          port: preview.port,
+          port,
           path,
           headers: [
-            ...localHeaders(req.headers, preview.port).filter(([name]) => !name.startsWith('sec-websocket') && name !== 'authorization'),
+            ...localHeaders(req.headers, port).filter(([name]) => !name.startsWith('sec-websocket') && name !== 'authorization'),
             ...(authorization ? ([['authorization', authorization]] as HeaderList) : []),
           ],
           protocols,
+          ...(offer && { link: offer.token }),
         },
         { timeoutMs: 15_000 },
       )
     } catch {
-      unsubscribe()
-      return reject(socket, '502 Bad Gateway')
+      offer?.take(false)
+      if (!socket.destroyed) reject(socket, '502 Bad Gateway')
+      return
     }
+    const linked = opened.linked === true
+    const link = offer?.take(linked && !socket.destroyed) ?? null
+    if (socket.destroyed) return
+    if (linked) unsubscribe()
+    if (linked && !link) return reject(socket, '502 Bad Gateway')
     if (opened.protocol) chosenProtocol.set(req, opened.protocol)
+    let accepted = false
     sockets.handleUpgrade(req, socket, head, (ws) => {
+      accepted = true
+      socket.off('close', cancelOpen).off('end', abandon).off('error', abandon)
       browser = ws
-      for (const { bytes, binary } of pending.splice(0)) ws.send(binary ? bytes : bytes.toString('utf8'))
-      if (closed) return ws.close(closed.code, closed.reason)
+      ws.on('error', () => ws.terminate())
+      for (const { bytes, binary } of pending.splice(0)) ws.send(bytes, { binary })
+      if (closed && !link) return ws.close(closed.code, closed.reason)
+      let activeAt = Date.now()
+      if (link) join(ws, link)
       ws.on('message', (data: RawData, isBinary) => {
         const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)
-        notifyDaemon(preview.sandboxId, 'ws.send', { id, data: bytes.toString('base64'), binary: isBinary })
+        // Opening the socket counted as use; so does working on the desktop through it.
+        if (desktop && isDesktopInput(bytes) && Date.now() - activeAt >= DESKTOP_ACTIVE_EVERY_MS) {
+          activeAt = Date.now()
+          void reach(preview.sandboxId).catch(() => {})
+        }
+        if (link) return
+        const result = sendDaemonWsMessage(preview.sandboxId, id, bytes, isBinary)
+        if (result === 'too_large') ws.close(1009, 'Preview message too large')
+        if (result === 'disconnected') ws.close(1011, 'The sandbox disconnected')
       })
+      if (link) return
       ws.on('close', (code, reason) => {
         unsubscribe()
-        if (!closed) notifyDaemon(preview.sandboxId, 'ws.close', { id, code, reason: reason.toString().slice(0, 120) })
+        if (!closed) notifyDaemon(preview.sandboxId, 'ws.close', { id, ...previewClose(code, reason.toString(), 1000) })
       })
-      ws.on('error', () => ws.terminate())
     })
+    // Not a WebSocket after all, or gone: the rest ends with its connection.
+    if (!accepted) link?.terminate()
   })()
   return true
 }

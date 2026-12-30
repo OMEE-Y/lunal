@@ -1,11 +1,4 @@
-import {
-  type ContainerProcess,
-  InvalidError,
-  ModalClient,
-  NotFoundError,
-  ResourceExhaustedError,
-  TimeoutError,
-} from 'modal'
+import { type ContainerProcess, InvalidError, ModalClient, NotFoundError, ResourceExhaustedError, TimeoutError } from 'modal'
 import { env } from '../../config/env.js'
 import { MACHINE_SPECS, sizeOptions, type Credentials, type MachineSize, type SandboxProvider } from '../types.js'
 import { truncateOutput, withProviderErrors } from '../util.js'
@@ -86,6 +79,19 @@ export const modalProvider: SandboxProvider = {
         placeholder: 'main',
         help: 'Optional. Defaults to your workspace’s default environment.',
       },
+      {
+        key: 'region',
+        label: 'Region',
+        secret: false,
+        required: false,
+        options: [
+          { value: '', label: 'Any' },
+          { value: 'us', label: 'United States' },
+          { value: 'eu', label: 'Europe' },
+          { value: 'ap', label: 'Asia Pacific' },
+        ],
+        help: 'The one nearest you keeps the desktop and terminal quick. Modal charges 1.15× for picking one.',
+      },
     ],
     primaryField: 'tokenSecret',
     templateLabel: 'Container image',
@@ -105,14 +111,13 @@ export const modalProvider: SandboxProvider = {
     withClient(credentials, async (modal) => {
       const app = await modal.apps.fromName(APP_NAME, { createIfMissing: true })
       // A snapshot is an image of a sandbox's filesystem.
-      const image = input.snapshot
-        ? await modal.images.fromId(input.snapshot)
-        : modal.images.fromRegistry(input.template || DEFAULT_IMAGE)
+      const image = input.snapshot ? await modal.images.fromId(input.snapshot) : modal.images.fromRegistry(input.template || DEFAULT_IMAGE)
       // No `command`: the sandbox idles until `timeoutMs`, waiting for execs.
       const sandbox = await modal.sandboxes.create(app, image, {
         env: input.env,
         timeoutMs: input.timeoutMs,
         encryptedPorts: input.ports,
+        ...(credentials.region && { regions: [credentials.region] }),
         ...resources(input.size),
         tags: input.labels,
       })
@@ -149,11 +154,7 @@ export const modalProvider: SandboxProvider = {
           stderr: 'pipe',
         }),
       )
-      const [stdout, stderr, exitCode] = await Promise.all([
-        process.stdout.readText(),
-        process.stderr.readText(),
-        process.wait(),
-      ])
+      const [stdout, stderr, exitCode] = await Promise.all([process.stdout.readText(), process.stderr.readText(), process.wait()])
       return { exitCode, stdout: truncateOutput(stdout), stderr: truncateOutput(stderr) }
     }),
 

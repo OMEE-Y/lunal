@@ -198,13 +198,7 @@
   --animate-spin-arc: spin 750ms linear infinite;
   --animate-dot-bounce: dot-bounce 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   --animate-coin-spin: coin-spin 2.4s linear infinite;
-  --animate-bridge-flow: bridge-flow 0.8s linear infinite;
 
-  /* Dashes running from Lunal toward GitHub (onboarding, before they're connected). */
-  @keyframes bridge-flow {
-    from { background-position: 0 0; }
-    to { background-position: 12px 0; }
-  }
   @keyframes coin-spin {
     from { transform: rotateY(0deg); }
     to { transform: rotateY(360deg); }
@@ -430,6 +424,16 @@
       linear-gradient(var(--btn-hover-top), var(--btn-hover-bottom)) padding-box,
       linear-gradient(var(--btn-edge-top), var(--btn-edge-mid), var(--btn-edge-bottom)) border-box;
   }
+  /* Lunal's own offers (the plan, the student year), and saving a page's changes. */
+  .btn-brand {
+    --shine: var(--on-brand);
+    --dim: color-mix(in srgb, var(--on-brand) 55%, transparent);
+    color: var(--on-brand);
+    background: var(--brand);
+  }
+  .btn-brand:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--brand) 92%, white);
+  }
   .btn-secondary {
     color: var(--foreground);
     background: var(--surface);
@@ -559,6 +563,13 @@
     .field:not(.field-sm) {
       font-size: 16px;
     }
+  }
+
+  /* Settings pages and dialogs on a phone: controls tall enough for a thumb. */
+  @media (max-width: 639px) and (pointer: coarse) {
+    .roomy .btn-sm { --h: 36px; }
+    .roomy .field-sm { height: 40px; }
+    .roomy [data-chip] { height: 36px; }
   }
 
   /* A quiet select that looks like text until hovered (composer chips). */

@@ -14,6 +14,7 @@ const EASE = [0.22, 1, 0.36, 1] as const
 export default function Dialog({
   open,
   onClose,
+  icon,
   title,
   description,
   locked = false,
@@ -23,6 +24,8 @@ export default function Dialog({
 }: {
   open: boolean
   onClose: () => void
+  /** Above the title, on the left (a 40px tile). */
+  icon?: ReactNode
   title: ReactNode
   description?: ReactNode
   locked?: boolean
@@ -33,14 +36,7 @@ export default function Dialog({
   return createPortal(
     <AnimatePresence>
       {open && (
-        <DialogPanel
-          onClose={onClose}
-          title={title}
-          description={description}
-          locked={locked}
-          width={width}
-          footer={footer}
-        >
+        <DialogPanel onClose={onClose} icon={icon} title={title} description={description} locked={locked} width={width} footer={footer}>
           {children}
         </DialogPanel>
       )}
@@ -51,6 +47,7 @@ export default function Dialog({
 
 function DialogPanel({
   onClose,
+  icon,
   title,
   description,
   locked,
@@ -59,6 +56,8 @@ function DialogPanel({
   children,
 }: {
   onClose: () => void
+  /** Above the title, on the left (a 40px tile). */
+  icon?: ReactNode
   title: ReactNode
   description?: ReactNode
   locked: boolean
@@ -98,7 +97,7 @@ function DialogPanel({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cx(
-          'flex max-h-[calc(100dvh-1rem)] w-full flex-col rounded-[16px] bg-tray p-1 shadow-popover outline-none sm:max-h-[calc(100dvh-4rem)]',
+          'roomy flex max-h-[calc(100dvh-1rem)] w-full flex-col rounded-[16px] bg-tray p-1 shadow-popover outline-none sm:max-h-[calc(100dvh-4rem)]',
           width === 'sm' ? 'max-w-[400px]' : width === 'md' ? 'max-w-[480px]' : 'max-w-[720px]',
         )}
         initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
@@ -109,6 +108,7 @@ function DialogPanel({
         <div className="flex min-h-0 flex-1 flex-col rounded-2xl bg-surface shadow-card">
           <header className="flex shrink-0 items-start gap-3 px-5 pt-4 pb-1">
             <div className="min-w-0 flex-1 pt-1">
+              {icon && <div className="mb-3">{icon}</div>}
               <h2 id={titleId} className="text-base leading-[22px] font-semibold tracking-[-0.01em]">
                 {title}
               </h2>
@@ -118,14 +118,8 @@ function DialogPanel({
               <IconClose />
             </IconButton>
           </header>
-          {children ? (
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-5">{children}</div>
-          ) : (
-            <div className="h-4" />
-          )}
-          {footer && (
-            <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3">{footer}</footer>
-          )}
+          {children ? <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-5">{children}</div> : <div className="h-4" />}
+          {footer && <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3">{footer}</footer>}
         </div>
       </motion.div>
     </motion.div>

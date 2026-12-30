@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { daemonManifest } from '../../services/daemon-binary.js'
-import { DEFAULT_RUNTIME, vercelSource } from './vercel-source.js'
+import { DEFAULT_RUNTIME, VERCEL_REGIONS, vercelRegion, vercelSource } from './vercel-source.js'
 import { env } from '../../config/env.js'
 import { sizeOptions, type Credentials, type MachineSize, type SandboxProvider, type SandboxState } from '../types.js'
 import { statusToKind, truncateOutput, withProviderErrors } from '../util.js'
@@ -20,8 +20,9 @@ async function prepareDaemon() {
   try {
     const binary = await readFile(localDaemon).catch(async (error) => {
       if (error.code !== 'ENOENT' || env.NODE_ENV !== 'development') throw error
-      building ??= promisify(execFile)('pnpm', ['run', 'compile:linux-x64'], { cwd: daemonDir })
-        .finally(() => { building = undefined })
+      building ??= promisify(execFile)('pnpm', ['run', 'compile:linux-x64'], { cwd: daemonDir }).finally(() => {
+        building = undefined
+      })
       await building
       return readFile(localDaemon)
     })
@@ -34,8 +35,7 @@ async function prepareDaemon() {
 /** Vercel's cap on a single session; longer requests are clamped. */
 const MAX_TIMEOUT_MS = 5 * 60 * 60_000
 
-const classify = (error: unknown) =>
-  error instanceof APIError ? statusToKind(error.response.status) : undefined
+const classify = (error: unknown) => (error instanceof APIError ? statusToKind(error.response.status) : undefined)
 
 const call = <T>(fn: () => Promise<T>) => withProviderErrors(ID, classify, fn)
 
@@ -76,8 +76,7 @@ const PLAN_LIMITS: Record<string, { maxCpus: number; maxMemoryGB: number }> = {
   enterprise: { maxCpus: 32, maxMemoryGB: 64 },
 }
 
-const get = (credentials: Credentials, externalId: string, resume = true) =>
-  Sandbox.get({ ...auth(credentials), name: externalId, resume })
+const get = (credentials: Credentials, externalId: string, resume = true) => Sandbox.get({ ...auth(credentials), name: externalId, resume })
 
 export const vercelProvider: SandboxProvider = {
   info: {
@@ -96,6 +95,14 @@ export const vercelProvider: SandboxProvider = {
         required: true,
         placeholder: 'prj_…',
         help: 'Sandboxes are billed to this project.',
+      },
+      {
+        key: 'region',
+        label: 'Region',
+        secret: false,
+        required: false,
+        options: VERCEL_REGIONS,
+        help: 'The one nearest you keeps the desktop and terminal quick. Vercel’s prices vary a little by region.',
       },
     ],
     primaryField: 'token',
@@ -128,9 +135,18 @@ export const vercelProvider: SandboxProvider = {
     call(async () => {
       const source = vercelSource(input.template, input.snapshot)
       const content = source.runtime === DEFAULT_RUNTIME ? await prepareDaemon() : undefined
+      const { snapshot } = input
+      const snapshotRegions = snapshot
+        ? await Snapshot.get({ ...auth(credentials), snapshotId: snapshot }).then(
+            ({ regions }) => regions,
+            () => undefined,
+          )
+        : undefined
+      const region = vercelRegion(credentials.region, snapshotRegions)
       const sandbox = await Sandbox.create({
         ...auth(credentials),
         ...source,
+        ...(region && { region }),
         ...(input.size && VCPUS[input.size] && { resources: { vcpus: VCPUS[input.size]! } }),
         // Our id makes the name unique within the project and traceable back to us.
         name: `lunal-${input.sandboxId}`,
@@ -142,7 +158,10 @@ export const vercelProvider: SandboxProvider = {
       if (content) {
         try {
           await sandbox.writeFiles([{ path: '/tmp/lunal-daemon.gz', content }])
-          const install = await sandbox.runCommand('bash', ['-ec', 'mkdir -p "$HOME/.lunal/bin"; gzip -dc /tmp/lunal-daemon.gz > "$HOME/.lunal/bin/lunal-daemon"; chmod 755 "$HOME/.lunal/bin/lunal-daemon"; rm /tmp/lunal-daemon.gz'])
+          const install = await sandbox.runCommand('bash', [
+            '-ec',
+            'mkdir -p "$HOME/.lunal/bin"; gzip -dc /tmp/lunal-daemon.gz > "$HOME/.lunal/bin/lunal-daemon"; chmod 755 "$HOME/.lunal/bin/lunal-daemon"; rm /tmp/lunal-daemon.gz',
+          ])
           if (install.exitCode) throw new Error(await install.stderr())
         } catch (error) {
           await sandbox.stop().catch(() => {})

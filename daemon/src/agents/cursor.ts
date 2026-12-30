@@ -1,7 +1,8 @@
-import { join } from 'node:path'
-import type { SDKAgent, Run } from '@cursor/sdk'
+import type { SDKAgent, SDKCustomTool, Run } from '@cursor/sdk'
 import type { AccessMode, AgentModel, StepBody, StepKind, TodoItem } from '@lunal/shared'
-import { promptText, reason, type Driver, type DriverFactory, type Emit, type RunOutcome } from './driver.ts'
+import { afterwards, promptText, reason, type Driver, type DriverFactory, type Emit, type RunOutcome } from './driver.ts'
+import { lunalStep, lunalTools } from './lunal-tools.ts'
+import { loadSdk } from './sdk.ts'
 
 /*
  * Cursor through its SDK, which runs Cursor's agent itself (no CLI): a local
@@ -9,7 +10,8 @@ import { promptText, reason, type Driver, type DriverFactory, type Emit, type Ru
  * stream the reply and thinking; its messages report tool calls and usage.
  * The SDK needs its own native helpers (sandbox, ripgrep) beside it on disk,
  * so it isn't built into the daemon: it's installed in the sandbox with npm
- * and loaded from there. It has no permission prompts.
+ * and loaded from there. It has no permission prompts. The user's terminals and
+ * the desktop go in as its custom tools, which run here.
  */
 
 type Json = Record<string, unknown>
@@ -19,18 +21,9 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '')
 /** Local agents need a model named; this when the chat leaves it to the default. */
 const DEFAULT_MODEL = 'composer-2'
 
-let loaded: Promise<CursorSdk> | null = null
-/** The SDK, from the sandbox's global npm packages. */
-const loadSdk = (env: Record<string, string | undefined>) =>
-  (loaded ??= (async () => {
-    const root = Bun.spawnSync(['npm', 'root', '-g'], { env }).stdout.toString().trim()
-    const entry = join(root, '@cursor/sdk/dist/esm/index.js')
-    if (!root || !(await Bun.file(entry).exists())) throw new Error('Cursor’s SDK isn’t installed in the sandbox.')
-    return (await import(entry)) as CursorSdk
-  })().catch((error: unknown) => {
-    loaded = null
-    throw error
-  }))
+/** The SDK, from the sandbox's global npm packages, or its newest update. */
+const load = (env: Record<string, string | undefined>) =>
+  loadSdk<CursorSdk>(env, '@cursor/sdk/dist/esm/index.js', 'Cursor’s SDK isn’t installed in the sandbox.')
 
 const todos = (raw: unknown): TodoItem[] =>
   (Array.isArray(raw) ? (raw as Json[]) : []).map((todo) => ({
@@ -63,8 +56,11 @@ const stepOf = (name: string, input: Json): StepBody => {
       return { kind: 'todo', items: todos(input.todos) }
     case 'task':
       return { kind: 'delegate', task: str(input.description) || str(input.prompt), output: '' }
-    default:
-      return { kind: 'tool', name, input, output: '' }
+    default: {
+      // A custom tool comes as an MCP call, which names it in its arguments.
+      const called = str(input.toolName) || str(input.name) || name
+      return lunalStep(called, input.args ?? input.arguments ?? {}) ?? { kind: 'tool', name, input, output: '' }
+    }
   }
 }
 
@@ -83,11 +79,24 @@ export const cursorDriver: DriverFactory = (setup) => {
 
   // The current run.
   let emit: Emit = () => {}
+  let access: AccessMode = 'full'
   let stopping = false
   let steps = new Map<string, StepKind>()
   let closed = new Set<string>()
   let writing: { id: string; kind: 'reply' | 'thought' } | null = null
   let warned = false
+
+  const customTools = Object.fromEntries(
+    lunalTools(() => access).map(({ name, description, schema, looks, run }): [string, SDKCustomTool] => [
+      name,
+      {
+        description,
+        inputSchema: schema as SDKCustomTool['inputSchema'],
+        annotations: { readOnlyHint: looks },
+        execute: (args) => run(args),
+      },
+    ]),
+  )
 
   const closeStep = (id: string, state: 'ok' | 'failed' | 'refused', error?: string) => {
     if (closed.has(id) || !steps.has(id)) return
@@ -126,8 +135,13 @@ export const cursorDriver: DriverFactory = (setup) => {
         const kind = steps.get(id)!
         if (message.status === 'running') return
         const output = resultText(message.result)
-        if (output && (kind === 'shell' || kind === 'tool' || kind === 'delegate')) emit({ type: 'step.update', stepId: id, body: { kind, output } })
-        closeStep(id, message.status === 'completed' ? 'ok' : 'failed', message.status === 'error' ? output.slice(0, 500) || undefined : undefined)
+        if (output && (kind === 'shell' || kind === 'tool' || kind === 'delegate'))
+          emit({ type: 'step.update', stepId: id, body: { kind, output } })
+        closeStep(
+          id,
+          message.status === 'completed' ? 'ok' : 'failed',
+          message.status === 'error' ? output.slice(0, 500) || undefined : undefined,
+        )
         return
       }
       case 'usage': {
@@ -150,19 +164,26 @@ export const cursorDriver: DriverFactory = (setup) => {
   const readModels = async () => {
     if (modelsRead) return
     modelsRead = true
-    const { Cursor } = await loadSdk({ ...process.env, ...setup.env })
-    const listed = await Promise.race([Cursor.models.list({ apiKey: setup.env.CURSOR_API_KEY }).catch(() => null), Bun.sleep(5_000).then(() => null)])
-    const models: AgentModel[] = (listed ?? []).map((model) => ({ id: model.id, label: model.displayName || model.id, description: model.description || undefined }))
+    const { Cursor } = await load({ ...process.env, ...setup.env })
+    const listed = await Promise.race([
+      Cursor.models.list({ apiKey: setup.env.CURSOR_API_KEY }).catch(() => null),
+      Bun.sleep(5_000).then(() => null),
+    ])
+    const models: AgentModel[] = (listed ?? []).map((model) => ({
+      id: model.id,
+      label: model.displayName || model.id,
+      description: model.description || undefined,
+    }))
     if (models.length) emit({ type: 'models', models })
   }
 
   const open = async (model: string | undefined) => {
     const env = { ...process.env, ...setup.env }
-    const { Agent } = await loadSdk(env)
+    const { Agent } = await load(env)
     const options = {
       apiKey: setup.env.CURSOR_API_KEY,
       model: { id: model || DEFAULT_MODEL },
-      local: { cwd: setup.cwd },
+      local: { cwd: setup.cwd, customTools },
     }
     agent = agentId ? await Agent.resume(agentId, options).catch(() => Agent.create(options)) : await Agent.create(options)
     if (agent.agentId !== agentId) {
@@ -174,6 +195,7 @@ export const cursorDriver: DriverFactory = (setup) => {
   const driver: Driver = {
     async run(request) {
       emit = request.emit
+      access = request.access
       stopping = false
       steps = new Map()
       closed = new Set()
@@ -186,11 +208,14 @@ export const cursorDriver: DriverFactory = (setup) => {
           emit({ type: 'notice', level: 'info', text: 'Cursor can’t ask before it acts: it works on its own, inside its sandbox.' })
         }
         const mode: 'agent' | 'plan' = (request.access as AccessMode) === 'plan' ? 'plan' : 'agent'
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         run = await agent!.send(promptText(request.parts), {
           mode,
           model: { id: request.model || DEFAULT_MODEL },
           onDelta: ({ update }) => onUpdate(update as unknown as Json),
         })
+        if (stopping) driver.stop()
         for await (const message of run.stream()) onMessage(message as unknown as Json)
         const result = await run.wait()
         outcome =
@@ -204,8 +229,13 @@ export const cursorDriver: DriverFactory = (setup) => {
       }
       run = null
       for (const id of steps.keys()) closeStep(id, outcome.result === 'done' ? 'ok' : 'failed')
-      await readModels().catch(() => {})
+      afterwards(readModels())
       return outcome
+    },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!agent) await open(request.model)
     },
     async steer(parts) {
       const current = run

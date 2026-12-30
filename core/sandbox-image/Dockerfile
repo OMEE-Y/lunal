@@ -40,6 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # and Chromium. Installed, not running: the daemon starts it the first time
 # someone opens the Desktop view or an agent asks for the screen. Debian, not
 # Ubuntu: Ubuntu only ships Chromium as a snap, which can't run in a sandbox.
+# FFmpeg's libraries (libav*, libswscale) are what KasmVNC sends H.264 video with.
 ARG KASMVNC_VERSION=1.5.2
 RUN . /etc/os-release \
     && curl -fsSL -o /tmp/kasmvnc.deb \
@@ -50,6 +51,7 @@ RUN . /etc/os-release \
       xfce4 xfce4-terminal thunar mousepad dbus-x11 adwaita-icon-theme gnome-themes-extra fonts-dejavu-core \
       fonts-liberation fonts-noto-color-emoji \
       chromium \
+      libavcodec61 libavformat61 libavutil59 libswscale8 \
     && rm -f /tmp/kasmvnc.deb \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /etc/chromium.d \
@@ -72,9 +74,11 @@ RUN ARCH="$(dpkg --print-architecture | sed -e s/amd64/x64/)" \
       --exclude='*/share/doc' --exclude='*/share/man' --exclude='*/CHANGELOG.md' --exclude='*/README.md' \
     && node --version
 
-# Package managers: a repo's lockfile decides which one it uses. And the
-# coding agents' CLIs (core installs one a sandbox lacks, but that's slow).
-RUN npm install -g --no-fund --no-audit --loglevel=error pnpm yarn @anthropic-ai/claude-code \
+# Package managers: a repo's lockfile decides which one it uses. And Claude
+# Code, the first of the coding agents (the others are further down). Its version is named so that raising it rebuilds this layer: unnamed,
+# the build cache kept an old one, without the newest models.
+ARG CLAUDE_CODE_VERSION=2.1.356
+RUN npm install -g --no-fund --no-audit --loglevel=error pnpm yarn "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash \
     && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
     && rm -rf /root/.npm /root/.cache /root/.bun /tmp/*
@@ -103,6 +107,21 @@ RUN printf '%s\n' \
       'unset dir' \
       'export PATH' \
       > /etc/profile.d/lunal-path.sh
+
+# The other agents most tasks run with, where an install in the sandbox itself
+# would put them: core installs one a sandbox lacks, but that can take minutes.
+# They're kept new, so core also looks at when each was installed, a marker in
+# ~/.lunal/agents (core/src/agents/install.ts), and updates one over a week old
+# before its first run. AGENTS_OF, which the workflow changes twice a week,
+# rebuilds this layer before that. Markers for root too (Modal runs as root).
+ARG AGENTS_OF=
+RUN echo "agents of ${AGENTS_OF:-today}" \
+    && npm install -g --no-fund --no-audit --loglevel=error @openai/codex opencode-ai @cursor/sdk \
+    && for home in /root /home/user; do \
+         mkdir -p "$home/.lunal/agents" && (cd "$home/.lunal/agents" && touch codex opencode cursor) || exit 1; \
+       done \
+    && chown -R user:user /home/user/.npm-global /home/user/.lunal \
+    && rm -rf /root/.npm /root/.cache /tmp/*
 
 # The daemon: core starts it in each sandbox, and it dials back to core. Last,
 # so a new daemon changes only this one small layer.

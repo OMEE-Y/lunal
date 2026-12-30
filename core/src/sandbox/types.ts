@@ -19,9 +19,12 @@ export interface CredentialField {
   placeholder?: string
   help?: string
   /** Renders a select instead of a text input. */
-  options?: { value: string; label: string }[]
+  /** `keysUrl`: where to get a key when this option is picked (a provider), in place of the connector's. */
+  options?: { value: string; label: string; keysUrl?: string }[]
   /** Something long pasted whole, like a login file: a text box, up to 32 KB. */
   long?: boolean
+  /** Shown (and sent) only while another field has one of these values: the base URL of a custom provider. */
+  showWhen?: { field: string; values: string[] }
 }
 
 /** What the credential layer needs from anything users connect keys for (sandbox providers, agents). */
@@ -41,11 +44,21 @@ export interface Connector {
   hint?(credentials: Credentials): string
   /** The biggest sandbox this account may start, where the provider says (null: no limit given). */
   sizeLimits?(credentials: Credentials): Promise<SizeLimits>
+  /**
+   * Before a sandbox is made: throws a ProviderError when this account can't
+   * run Lunal's at all (Daytona's lower tiers cut the internet the daemon needs).
+   * Says nothing when it can't tell: only a known problem stops a start.
+   */
+  preflight?(credentials: Credentials): Promise<void>
 }
 
 export interface SizeLimits {
   maxCpus: number | null
   maxMemoryGB: number | null
+  /** The only machines this account may start, where the provider lists them (Instabox's free plan: 4 CPU / 8 GB). */
+  allowed?: Machine[]
+  /** Operating systems the provider runs but this account's plan doesn't, each with why, short ("Needs Pro plan"). */
+  lockedPlatforms?: Partial<Record<Exclude<SandboxOs, 'linux'>, string>>
 }
 
 /** Machine sizes users pick per task, smallest first; each provider maps them to its own resources. */
@@ -92,9 +105,12 @@ export const sizeOptions = (
 export const withinLimits = (sizes: SizeOption[], limits: SizeLimits): SizeOption[] =>
   sizes.map((size) => {
     if (size.unavailable) return size
+    // Short: it's shown as a badge beside the size.
+    if (limits.allowed && !limits.allowed.some((machine) => machine.cpus === size.cpus && machine.memoryGB === size.memoryGB)) {
+      return { ...size, unavailable: 'Not on your plan' }
+    }
     const tooBig =
-      (limits.maxCpus !== null && size.cpus > limits.maxCpus) ||
-      (limits.maxMemoryGB !== null && size.memoryGB > limits.maxMemoryGB)
+      (limits.maxCpus !== null && size.cpus > limits.maxCpus) || (limits.maxMemoryGB !== null && size.memoryGB > limits.maxMemoryGB)
     if (!tooBig) return size
     const max = [limits.maxCpus !== null && `${limits.maxCpus} CPU`, limits.maxMemoryGB !== null && `${limits.maxMemoryGB} GB`]
       .filter(Boolean)
@@ -126,6 +142,23 @@ export const withinCap = (sizes: SizeOption[], cap: SizeCap | null): SizeOption[
       )
     : sizes
 
+/** The operating systems a sandbox can run. Every provider runs Linux; some also offer others (`ProviderInfo.platforms`). */
+export const SANDBOX_OSES = ['linux', 'macos', 'windows'] as const
+export type SandboxOs = (typeof SANDBOX_OSES)[number]
+
+/** An operating system besides Linux that a provider's sandboxes can run, and how it differs. */
+export interface PlatformInfo {
+  os: Exclude<SandboxOs, 'linux'>
+  /** The sizes it runs, of the provider's `sizes`. Absent: one fixed machine (`fixedLabel`). */
+  sizes?: MachineSize[]
+  /** The one machine it runs when the size is fixed, as the size menu shows it ("Mac, 24 GB"). */
+  fixedLabel?: string
+  /** False where it can't pause when idle, though the provider's Linux sandboxes can: Lunal saves its work and removes it instead. */
+  pauseWhenIdle?: boolean
+  /** What to know before picking it, short: its plan and price ("Pro plan · $0.50/hour, 24-hour minimum"). */
+  note: string
+}
+
 export interface ProviderInfo extends ConnectorInfo {
   description: string
   website: string
@@ -146,8 +179,8 @@ export interface ProviderInfo extends ConnectorInfo {
   sizes: SizeOption[]
   /** The one machine every sandbox gets, when the size is fixed (an E2B template). */
   fixedSize?: Machine
-  /** Not yet run against a real account: shown as Beta. */
-  beta?: boolean
+  /** Operating systems besides Linux its sandboxes can run. */
+  platforms?: PlatformInfo[]
   /**
    * The longest a sandbox can live, for one with a fixed lifetime (no
    * `keepAwake`, can't pause): task sandboxes get all of it, and Lunal saves
@@ -166,6 +199,8 @@ export interface CreateSandboxInput {
   snapshot?: string
   /** One of the provider's `sizes`; its default size when left out. */
   size?: MachineSize
+  /** The operating system, one of the provider's `platforms`; Linux when left out. */
+  os?: Exclude<SandboxOs, 'linux'>
   env?: Record<string, string>
   /**
    * How long the provider keeps it alive before stopping/killing it. With
@@ -224,10 +259,21 @@ export interface SandboxProvider extends Connector {
   getPreviewUrl?(credentials: Credentials, externalId: string, port: number): Promise<PreviewUrl>
   /**
    * A URL for a port a browser can open with nothing more (no header), for
-   * terminals straight from the daemon. Null when this sandbox has none (a
-   * private one, or the port wasn't opened when it was made). Optional.
+   * terminals and the desktop straight from the daemon. Opens the port if it
+   * isn't, and gives the same URL when asked again; never opens or changes any
+   * other. Null when this sandbox has none (a private one, or the port wasn't
+   * opened when it was made). Core checks that it carries WebSockets. Optional.
    */
   getBrowserUrl?(credentials: Credentials, externalId: string, port: number): Promise<BrowserUrl | null>
+  /**
+   * A link to the machine's own screen, for a browser to frame and control
+   * with nothing more, working for `ttlMs`: for Windows and macOS sandboxes,
+   * which Lunal's own desktop (Linux) can't run on. Null when this key can't
+   * make one.
+   */
+  screenLink?(credentials: Credentials, externalId: string, ttlMs: number): Promise<string | null>
+  /** Ends every link to the screen, and what's connected through them. */
+  endScreenLinks?(credentials: Credentials, externalId: string): Promise<void>
   /** Permanently destroys the sandbox. Must succeed if it is already gone. */
   destroy(credentials: Credentials, externalId: string): Promise<void>
   /**
@@ -262,6 +308,8 @@ export type ProviderErrorKind =
   | 'unavailable'
   /** This machine couldn't look up the provider's address (DNS). */
   | 'dns'
+  /** The account's sandboxes can't reach the internet, which Lunal's daemon needs to connect. */
+  | 'network_limited'
   | 'unknown'
 
 /** Normalized error every adapter throws, whatever its SDK throws. */

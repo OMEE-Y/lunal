@@ -1,7 +1,7 @@
 {
   "name": "core",
   "private": true,
-  "version": "0.1.0-beta.21",
+  "version": "0.1.0-beta.41",
   "description": "Backend API (Express + Prisma + Postgres)",
   "type": "module",
   "main": "dist/index.js",
@@ -23,10 +23,12 @@
     "postinstall": "PRISMA_GENERATE_ONLY=1 prisma generate",
     "template:e2b": "tsx src/scripts/build-e2b-template.ts",
     "registry:snapshot": "tsx src/scripts/acp-registry-snapshot.ts",
+    "schools:update": "tsx src/scripts/school-domains.ts",
     "daemon:run": "tsx src/scripts/run-daemon.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.11.0",
+    "@apple/app-store-server-library": "3.1.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@boatdev/sdk": "1.16.2",
     "@clerk/express": "^2.1.89",

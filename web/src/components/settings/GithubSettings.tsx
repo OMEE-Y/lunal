@@ -1,20 +1,20 @@
 import { useMemo, useState } from 'react'
 import { FaGithub } from 'react-icons/fa'
 import { Link } from 'react-router-dom'
-import { IconAdd, IconArrowUpRight, IconChevronRight, IconCheckCircle, IconError, IconLock, IconMore, IconSearch, IconUnlink } from '@/icons'
+import { IconAdd, IconArrowUpRight, IconChevronRight, IconCheckCircle, IconError, IconLock, IconMore, IconUnlink } from '@/icons'
 import { rowsClass, SettingsSection } from '@/components/settings/SettingsFrame'
 import Badge from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import Menu, { MenuItem } from '@/components/ui/Menu'
+import PhoneText from '@/components/ui/PhoneText'
+import SearchField from '@/components/ui/SearchField'
 import { Loading } from '@/components/ui/Spinner'
 import { buttonClass } from '@/components/ui/classes'
-import { useDisconnectGithub, useGithubRepos, useGithubStatus, type GithubInstallation } from '@/hooks/useGithub'
-import { apiErrorMessage } from '@/lib/apiError'
+import { useAskDisconnectGithub } from '@/hooks/useAskDisconnectGithub'
+import { useGithubRepos, useGithubStatus, type GithubInstallation } from '@/hooks/useGithub'
 import { setGithubReturnTo } from '@/lib/githubReturn'
 import { shortAge } from '@/lib/time'
-import { toast } from '@/lib/toast'
-import { confirm } from '@/components/ui/ConfirmDialog'
 
 const RETURN_TO = '/settings/integrations/github'
 const back = () => setGithubReturnTo(RETURN_TO)
@@ -62,23 +62,8 @@ const Text = ({ title, line }: { title: React.ReactNode; line?: React.ReactNode 
 /** The GitHub page: your account, where the app is installed, and the repositories it reaches. */
 export default function GithubSettings() {
   const status = useGithubStatus()
-  const disconnect = useDisconnectGithub()
+  const disconnect = useAskDisconnectGithub()
   const data = status.data
-
-  const onDisconnect = async () => {
-    const ok = await confirm({
-      title: 'Disconnect GitHub?',
-      description: 'Running sandboxes keep their clones, but agents can’t push or open pull requests until you reconnect.',
-      confirmLabel: 'Disconnect',
-    })
-    if (!ok) return
-    try {
-      await disconnect.mutateAsync()
-      toast.success('GitHub disconnected')
-    } catch (error) {
-      toast.error("Couldn't disconnect GitHub", { description: apiErrorMessage(error) })
-    }
-  }
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-3 pb-8 md:py-8">
@@ -93,7 +78,9 @@ export default function GithubSettings() {
         <Avatar className="size-11" />
         <div className="min-w-0">
           <h1 className="text-[20px] font-semibold tracking-[-0.02em]">GitHub</h1>
-          <p className="text-[13px] text-fg-muted">Repositories the agent clones, and where its pull requests go.</p>
+          <p className="text-[13px] text-fg-muted">
+            <PhoneText phone="Repos to clone, and pull requests.">Repositories the agent clones, and where its pull requests go.</PhoneText>
+          </p>
         </div>
       </header>
 
@@ -107,9 +94,12 @@ export default function GithubSettings() {
         <SettingsSection>
           <ul className={rowsClass}>
             <Row>
-              <Text title="Your account" line="Connect GitHub to pick repositories and open pull requests as you." />
+              <Text
+                title="Your account"
+                line={<PhoneText phone="Not connected">Connect GitHub to pick repositories and open pull requests as you.</PhoneText>}
+              />
               <a href={data.connectUrl} onClick={back} className={buttonClass({ variant: 'primary', size: 'sm' })}>
-                <FaGithub /> Connect GitHub
+                <FaGithub /> <PhoneText phone="Connect">Connect GitHub</PhoneText>
               </a>
             </Row>
           </ul>
@@ -124,9 +114,13 @@ export default function GithubSettings() {
                   title="Your account"
                   line={
                     data.needsReconnect ? (
-                      <span className="text-danger">@{data.account.login}: access expired, reconnect to keep pushing.</span>
+                      <span className="text-danger">
+                        <PhoneText phone="Access expired">@{data.account.login}: access expired, reconnect to keep pushing.</PhoneText>
+                      </span>
                     ) : (
-                      <>Connected as @{data.account.login} to clone, push, and open pull requests as you</>
+                      <PhoneText phone={`@${data.account.login}`}>
+                        Connected as @{data.account.login} to clone, push, and open pull requests as you
+                      </PhoneText>
                     )
                   }
                 />
@@ -135,16 +129,18 @@ export default function GithubSettings() {
                     Reconnect
                   </a>
                 ) : (
-                  <GithubState />
+                  <span className="flex max-[359px]:hidden">
+                    <GithubState />
+                  </span>
                 )}
                 <Menu
                   trigger={(props) => (
-                    <IconButton {...props} label="GitHub options" loading={disconnect.isPending}>
+                    <IconButton {...props} label="GitHub options" loading={disconnect.pending}>
                       <IconMore />
                     </IconButton>
                   )}
                 >
-                  <MenuItem icon={<IconUnlink />} danger onSelect={onDisconnect}>
+                  <MenuItem icon={<IconUnlink />} danger onSelect={() => void disconnect.ask()}>
                     Disconnect
                   </MenuItem>
                 </Menu>
@@ -152,7 +148,12 @@ export default function GithubSettings() {
             </ul>
           </SettingsSection>
 
-          <SettingsSection title="Connections" description="Accounts and organizations the Lunal app is installed on.">
+          <SettingsSection
+            title="Connections"
+            description={
+              <PhoneText phone="Where the Lunal app is installed.">Accounts and organizations the Lunal app is installed on.</PhoneText>
+            }
+          >
             <ul className={rowsClass}>
               {data.installations.map((installation) => (
                 <InstallationRow key={installation.id} installation={installation} />
@@ -162,8 +163,14 @@ export default function GithubSettings() {
                   <IconAdd className="size-4" />
                 </span>
                 <Text
-                  title="Add an account or organization"
-                  line={data.installations.length ? 'Or change which repositories the app can reach.' : 'Install the app to give it repositories.'}
+                  title={<PhoneText phone="Add an account">Add an account or organization</PhoneText>}
+                  line={
+                    data.installations.length ? (
+                      <PhoneText phone="Or change its repositories.">Or change which repositories the app can reach.</PhoneText>
+                    ) : (
+                      <PhoneText phone="To give it repositories.">Install the app to give it repositories.</PhoneText>
+                    )
+                  }
                 />
                 <a href={data.installUrl} onClick={back} className={buttonClass({ size: 'sm' })}>
                   Install
@@ -185,9 +192,14 @@ function InstallationRow({ installation }: { installation: GithubInstallation })
       <Avatar src={installation.avatarUrl} />
       <Text
         title={installation.account}
-        line={`${installation.type === 'Organization' ? 'Organization' : 'User'} · ${installation.repositorySelection === 'all' ? 'all repositories' : 'selected repositories'}`}
+        line={
+          <PhoneText phone={installation.repositorySelection === 'all' ? 'All repositories' : 'Selected repositories'}>
+            {installation.type === 'Organization' ? 'Organization' : 'User'} ·{' '}
+            {installation.repositorySelection === 'all' ? 'all repositories' : 'selected repositories'}
+          </PhoneText>
+        }
       />
-      <Badge tone="success" icon={<IconCheckCircle />}>
+      <Badge tone="success" icon={<IconCheckCircle />} className="max-[359px]:hidden">
         Active
       </Badge>
       <a
@@ -219,21 +231,21 @@ function Repositories({ installations }: { installations: GithubInstallation[] }
 
   if (!installations.length) return null
   return (
-    <SettingsSection title="Repositories" description="What the agent can clone, and push to where you have write access.">
-      <label className="mb-2 flex h-9 items-center gap-2 rounded-[8px] bg-surface px-3 text-fg-subtle shadow-card focus-within:shadow-control-focus">
-        <IconSearch className="size-4 shrink-0" />
-        <input
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setShown(PAGE)
-          }}
-          placeholder="Search repositories"
-          aria-label="Search repositories"
-          className="min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-fg-faint focus-visible:outline-none"
-        />
-        {repos.data && <span className="text-[12px] tabular-nums">{matches.length}</span>}
-      </label>
+    <SettingsSection
+      title="Repositories"
+      description={
+        <PhoneText phone="What the agent can clone.">What the agent can clone, and push to where you have write access.</PhoneText>
+      }
+    >
+      <SearchField
+        value={query}
+        onChange={(value) => {
+          setQuery(value)
+          setShown(PAGE)
+        }}
+        label="Search repositories"
+        count={repos.data && matches.length}
+      />
       {repos.isLoading ? (
         <Loading className="py-10" />
       ) : repos.isError ? (
@@ -247,12 +259,17 @@ function Repositories({ installations }: { installations: GithubInstallation[] }
               <Avatar src={avatars.get(repo.fullName.split('/')[0]!.toLowerCase())} className="size-8" />
               <Text
                 title={repo.fullName}
-                line={[repo.private ? 'Private' : 'Public', repo.defaultBranch, repo.pushedAt && (shortAge(repo.pushedAt) === 'now' ? 'pushed just now' : `pushed ${shortAge(repo.pushedAt)} ago`)]
+                line={[
+                  repo.private ? 'Private' : 'Public',
+                  repo.defaultBranch,
+                  repo.pushedAt && (shortAge(repo.pushedAt) === 'now' ? 'pushed just now' : `pushed ${shortAge(repo.pushedAt)} ago`),
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               />
-              {repo.private && <IconLock className="size-3.5 shrink-0 text-fg-faint" aria-label="Private" />}
-              <Badge className={quiet}>{repo.canPush ? 'Can push' : 'Read only'}</Badge>
+              {/* A phone keeps the name's room: the line says Private already, and only a repo it can't push to is marked. */}
+              {repo.private && <IconLock className="size-3.5 shrink-0 text-fg-faint max-sm:hidden" aria-label="Private" />}
+              <Badge className={cx(quiet, repo.canPush && 'max-sm:hidden')}>{repo.canPush ? 'Can push' : 'Read only'}</Badge>
             </Row>
           ))}
         </ul>

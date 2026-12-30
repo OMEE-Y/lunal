@@ -5,20 +5,24 @@ import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import { clerkEnabled, env } from './config/env.js'
 import { clerk } from './lib/clerk.js'
-import { authorizedPartiesFor, isAllowedOrigin } from './lib/origins.js'
+import { clerkPartiesFor, isAllowedOrigin } from './lib/origins.js'
 import { adminRoutes } from './admin/index.js'
+import { bodyLimitFor, configBodyLimitFor, FILE_LIMIT, JSON_LIMIT, PROMPT_LIMIT } from './middleware/body-limit.js'
 import { errorHandler, notFound } from './middleware/error.js'
 import { authRouter } from './routes/auth.js'
 import { catalogRouter } from './routes/catalog.js'
 import { credentialsRouter } from './routes/credentials.js'
 import { githubRouter } from './routes/github.js'
+import { slackRouter } from './routes/slack.js'
 import { sandboxesRouter } from './routes/sandboxes.js'
 import { environmentsRouter } from './routes/environments.js'
 import { feedbackRouter } from './routes/feedback.js'
 import { settingsRouter } from './routes/settings.js'
 import { tasksRouter } from './routes/tasks.js'
 import { webhooksRouter } from './routes/webhooks.js'
+import { slackWebhooksRouter } from './routes/slack-webhooks.js'
 import { billingRouter } from './routes/billing.js'
+import { studentRouter } from './routes/student.js'
 import { devtoolsRouter } from './services/devtools-service.js'
 import { daemonBinaryRouter } from './services/daemon-binary.js'
 import { sandboxGitRouter } from './routes/sandbox-git.js'
@@ -48,47 +52,45 @@ app.use(
 )
 
 // Daemon binaries for sandboxes, behind each sandbox's own token: no CORS, no session.
-app.use(
-  '/daemon',
-  rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }),
-  daemonBinaryRouter,
-)
+app.use('/daemon', rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }), daemonBinaryRouter)
 
 // git's GitHub logins for a sandbox, behind its own token: no CORS, no session.
-app.use(
-  '/sandbox-git',
-  rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false }),
-  sandboxGitRouter,
-)
+app.use('/sandbox-git', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false }), sandboxGitRouter)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' })
 })
 
-// Server-to-server (Svix), so it skips the API limiter and Clerk session auth.
+// Server-to-server (Slack HMAC signature verification on raw bytes), mounted before express.json().
 app.use(
-  '/api/webhooks',
+  '/api/webhooks/slack',
   rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false }),
-  webhooksRouter,
+  slackWebhooksRouter,
 )
 
-const json = express.json({ limit: '100kb' })
-// Saving an edited file (up to 1 MB of text) is the one large body.
-const fileJson = express.json({ limit: '2mb' })
-const isFileSave = (req: express.Request) => req.method === 'PUT' && /^\/tasks\/[^/]+\/files\/content$/.test(req.path)
-// A prompt can carry files (10 MB, as base64).
-const promptJson = express.json({ limit: '15mb' })
-const isPrompt = (req: express.Request) => req.method === 'POST' && /^\/tasks(\/[^/]+\/messages)?\/?$/.test(req.path)
+// Server-to-server (Svix), so it skips the API limiter and Clerk session auth.
+app.use('/api/webhooks', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false }), webhooksRouter)
+
+const parsers = new Map([
+  [JSON_LIMIT, express.json({ limit: JSON_LIMIT })],
+  [FILE_LIMIT, express.json({ limit: FILE_LIMIT })],
+  [PROMPT_LIMIT, express.json({ limit: PROMPT_LIMIT })],
+])
 
 app.use(
   '/api',
   rateLimit({ windowMs: 15 * 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }),
-  (req, res, next) => (isFileSave(req) ? fileJson : isPrompt(req) ? promptJson : json)(req, res, next),
+  (req, res, next) => {
+    // Config writes are parsed by their router after auth, with their larger limit and no inflate.
+    if (configBodyLimitFor(req)) return next()
+    parsers.get(bodyLimitFor(req))!(req, res, next)
+  },
   clerkEnabled
     ? clerkMiddleware((req) => ({
         clerkClient: clerk,
-        // Rejects tokens minted for any other origin (the `azp` claim).
-        authorizedParties: authorizedPartiesFor(req.headers.origin),
+        // Rejects tokens minted for any other origin (the `azp` claim). Native
+        // apps send no Origin: requireAuth checks their claim instead.
+        authorizedParties: clerkPartiesFor(req.headers.origin),
       }))
     : // No Clerk keys: everything past this point needs a session, so say so plainly.
       (_req: express.Request, res: express.Response) => {
@@ -100,12 +102,14 @@ app.use('/api/auth', authRouter)
 app.use('/api', catalogRouter)
 app.use('/api/credentials', credentialsRouter)
 app.use('/api/github', githubRouter)
+app.use('/api/slack', slackRouter)
 app.use('/api/sandboxes', sandboxesRouter)
 app.use('/api/settings', settingsRouter)
 app.use('/api/tasks', tasksRouter)
 app.use('/api/environments', environmentsRouter)
 app.use('/api/feedback', feedbackRouter)
 app.use('/api/billing', billingRouter)
+app.use('/api/student', studentRouter)
 
 app.use(notFound)
 app.use(errorHandler)

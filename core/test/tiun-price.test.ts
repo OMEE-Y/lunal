@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { parsePricingLine } from '../src/services/billing-service.ts'
+import { parsePricingLine } from '../src/services/tiun-service.ts'
 
 test("reads Tiun's pricing line as cents and a currency", () => {
   assert.deepEqual(parsePricingLine('$\u202F4.99 once'), { amount: 499, currency: 'usd' })

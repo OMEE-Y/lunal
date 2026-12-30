@@ -63,7 +63,16 @@ export const helperScript = (url: string, token: string) =>
     'if command -v curl >/dev/null 2>&1; then',
     '  printf "%s\\n" "$auth" | curl -fsS --max-time 20 -G -H @- --data-urlencode "path=$path" "$url" 2>/dev/null',
     'else',
-    '  enc=$(printf "%s" "$path" | sed "s/[^A-Za-z0-9._~/-]/%&/g")',
+    // sed's %& is the matched character, not hex; od/printf use %02X on decimal bytes (POSIX /bin/sh safe).
+    '  enc=$(printf "%s" "$path" | od -An -v -tu1 | tr " " "\\n" | sed "/^$/d" | while read d; do',
+    // The opening parens matter: without them bash 3.2, macOS's /bin/sh, ends the $( at the first pattern's ).
+    '    case "$d" in',
+    '      (45|46|47|95|126|4[89]|5[0-7]|6[5-9]|7[0-9]|8[0-9]|90|9[7-9]|10[0-9]|11[0-9]|12[0-2])',
+    '        oct=$(printf "%03o" "$d"); printf "%b" "\\\\0$oct"',
+    '      ;;',
+    '      (*) printf "%%%02X" "$d";;',
+    '    esac',
+    '  done)',
     '  wget -qO- --timeout=20 --header="$auth" "$url?path=$enc" 2>/dev/null',
     'fi',
     'exit 0',
@@ -88,7 +97,10 @@ export const ensureGitLogin = (userId: string, sandbox: Pick<Sandbox, 'id'>) => 
  * about to hand the sandbox to someone who may push (a terminal, an agent run).
  */
 export const freshenGitLogin = (userId: string, sandboxId: string) =>
-  Promise.race([ensureGitLogin(userId, { id: sandboxId }).catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, WAIT_MS).unref())])
+  Promise.race([
+    ensureGitLogin(userId, { id: sandboxId }).catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, WAIT_MS).unref()),
+  ])
 
 /**
  * After the sandbox's token version moved on (its daemon was started over),
@@ -109,10 +121,13 @@ export const renewGitLogin = async (userId: string, sandboxId: string) => {
  */
 const scheduleRefresh = (userId: string, sandboxId: string, delayMs: number) => {
   clearTimeout(refreshes.get(sandboxId))
-  const timer = setTimeout(() => {
-    refreshes.delete(sandboxId)
-    if (daemonStatus(sandboxId).connected) void ensureGitLogin(userId, { id: sandboxId }).catch(() => {})
-  }, Math.max(delayMs, 60_000))
+  const timer = setTimeout(
+    () => {
+      refreshes.delete(sandboxId)
+      if (daemonStatus(sandboxId).connected) void ensureGitLogin(userId, { id: sandboxId }).catch(() => {})
+    },
+    Math.max(delayMs, 60_000),
+  )
   timer.unref()
   refreshes.set(sandboxId, timer)
 }
@@ -156,7 +171,8 @@ const setUp = async (userId: string, sandboxId: string, apiUrl: string, tries = 
   // over): then its token is already dead, so write it again at the new one.
   const now = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { tokenVersion: true } })
   if (!now) return
-  if (now.tokenVersion !== row.tokenVersion) return tries > 1 ? setUp(userId, sandboxId, apiUrl, tries - 1) : scheduleRefresh(userId, sandboxId, RETRY_MS)
+  if (now.tokenVersion !== row.tokenVersion)
+    return tries > 1 ? setUp(userId, sandboxId, apiUrl, tries - 1) : scheduleRefresh(userId, sandboxId, RETRY_MS)
   await markSetup(sandboxId, { [SETUP_KEY]: `${row.tokenVersion}.${expiresAt}` })
   scheduleRefresh(userId, sandboxId, expiresAt - REFRESH_WITHIN_MS - Date.now() + 60_000)
 }

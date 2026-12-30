@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,6 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { IconCheck } from '@/icons'
 import { matches, TOUCH } from '@/lib/media'
 import { cx } from './cx'
 
@@ -113,13 +115,21 @@ export default function Menu({
     setOpen(true)
   }
 
+  // Too wide to fit from the trigger to the window's far edge: it moves over, instead of being squeezed.
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!open || !panel) return
+    const room = Math.max(EDGE, window.innerWidth - EDGE - panel.offsetWidth)
+    setPosition((now) => (now.x > room ? { ...now, x: room } : now))
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     // A search field (marked data-autofocus) takes focus first; otherwise the first row. Not on a
     // touch screen, where focusing the field would open the keyboard over the list.
     ;(
       (!matches(TOUCH) && panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')) ||
-      panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+      panelRef.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')
     )?.focus({ preventScroll: true })
     const shut = () => {
       setOpenState(false)
@@ -152,7 +162,7 @@ export default function Menu({
     // Home and End move the caret in a search field.
     if ((event.key === 'Home' || event.key === 'End') && (event.target as HTMLElement).tagName === 'INPUT') return
     event.preventDefault()
-    const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])]
+    const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])]
     const index = items.indexOf(document.activeElement as HTMLElement)
     const next =
       event.key === 'Home'
@@ -173,36 +183,36 @@ export default function Menu({
         'aria-controls': id,
       })}
       {createPortal(
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            ref={panelRef}
-            id={id}
-            role="menu"
-            onKeyDown={onKeyDown}
-            onMouseLeave={() => setHovered(null)}
-            onClick={(event) => event.stopPropagation()}
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: position.side === 'top' ? 4 : -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.98, transition: { duration: 0.12 } }}
-            transition={{ duration: 0.18, ease: EASE }}
-            style={{
-              position: 'fixed',
-              [position.side === 'top' ? 'bottom' : 'top']: position.y,
-              [align === 'end' ? 'right' : 'left']: position.x,
-              transformOrigin: `${position.side} ${align === 'end' ? 'right' : 'left'}`,
-              // Never wider than the window (a phone). Not clipped: side lists (NestedMenu) sit outside it.
-              maxWidth: `calc(100vw - ${position.x + EDGE}px)`,
-            }}
-            className={cx('z-50 bg-surface shadow-popover', dense ? 'rounded-[6px] p-1' : 'rounded-[11px] p-[5px]', width)}
-          >
-            <Ctx.Provider value={{ close: () => close(), highlightId: `${id}-hl`, hovered, setHovered, dense }}>
-              {children}
-            </Ctx.Provider>
-          </motion.div>
-        )}
-      </AnimatePresence>,
-      document.body,
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              ref={panelRef}
+              id={id}
+              role="menu"
+              onKeyDown={onKeyDown}
+              onMouseLeave={() => setHovered(null)}
+              onClick={(event) => event.stopPropagation()}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: position.side === 'top' ? 4 : -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.98, transition: { duration: 0.12 } }}
+              transition={{ duration: 0.18, ease: EASE }}
+              style={{
+                position: 'fixed',
+                [position.side === 'top' ? 'bottom' : 'top']: position.y,
+                [align === 'end' ? 'right' : 'left']: position.x,
+                transformOrigin: `${position.side} ${align === 'end' ? 'right' : 'left'}`,
+                // Never wider than the window (a phone). Not clipped: side lists (NestedMenu) sit outside it.
+                maxWidth: `calc(100vw - ${EDGE * 2}px)`,
+                // The height there is for it, for a long list inside to keep to.
+                ['--menu-room' as string]: `calc(100vh - ${position.y + EDGE}px)`,
+              }}
+              className={cx('z-50 bg-surface shadow-popover', dense ? 'rounded-[6px] p-1' : 'rounded-[11px] p-[5px]', width)}
+            >
+              <Ctx.Provider value={{ close: () => close(), highlightId: `${id}-hl`, hovered, setHovered, dense }}>{children}</Ctx.Provider>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
       )}
     </div>
   )
@@ -215,6 +225,7 @@ export function MenuItem({
   disabled = false,
   hint,
   keepOpen = false,
+  checked,
   children,
 }: {
   icon?: ReactNode
@@ -223,6 +234,8 @@ export function MenuItem({
   disabled?: boolean
   /** Doesn't close the menu (a row that opens a sub-list). */
   keepOpen?: boolean
+  /** On or off, for rows you can pick several of: a check at the right when on. */
+  checked?: boolean
   /** Muted text on the right (a shortcut, a count). */
   hint?: ReactNode
   children: ReactNode
@@ -234,7 +247,8 @@ export function MenuItem({
   return (
     <button
       type="button"
-      role="menuitem"
+      role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      aria-checked={checked}
       disabled={disabled}
       onMouseEnter={() => ctx.setHovered(key)}
       // Only keyboard focus lights a row: the first row takes focus when a click opens the menu, and shouldn't look pointed at.
@@ -246,7 +260,9 @@ export function MenuItem({
       className={cx(
         'relative flex w-full items-center text-left outline-none focus-visible:outline-none disabled:opacity-50',
         // Taller on touch screens, to hit with a finger.
-        ctx.dense ? 'h-6 gap-2 rounded-[4px] px-2 text-[13px] touch:h-9' : 'h-8 gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium touch:h-10',
+        ctx.dense
+          ? 'h-6 gap-2 rounded-[4px] px-2 text-[13px] touch:h-9'
+          : 'h-8 gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium touch:h-10',
         danger ? 'text-danger' : 'text-text',
       )}
     >
@@ -257,11 +273,10 @@ export function MenuItem({
           transition={{ type: 'spring', stiffness: 700, damping: 45, mass: 0.6 }}
         />
       )}
-      {icon && (
-        <span className={cx('relative flex shrink-0 [&>svg]:size-4', danger ? 'text-danger' : 'text-fg-subtle')}>{icon}</span>
-      )}
+      {icon && <span className={cx('relative flex shrink-0 [&>svg]:size-4', danger ? 'text-danger' : 'text-fg-subtle')}>{icon}</span>}
       {/* Clipped, not hidden: a hidden overflow is a scroll box, and the wheel would stop on it instead of scrolling the list. */}
       <span className="relative min-w-0 flex-1 overflow-clip text-ellipsis whitespace-nowrap">{children}</span>
+      {checked && <IconCheck className="relative size-3.5 shrink-0 text-foreground" />}
       {hint && <span className="relative shrink-0 text-[12px] text-fg-subtle">{hint}</span>}
     </button>
   )
@@ -306,7 +321,7 @@ export function ContextMenu({
         left: at.x + w > window.innerWidth - 4 ? Math.max(4, at.x - w) : at.x,
         top: at.y + h > window.innerHeight - 4 ? Math.max(4, at.y - h) : at.y,
       })
-      panel.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+      panel.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus()
     }
     const onDown = (event: MouseEvent) => !panelRef.current?.contains(event.target as Node) && onClose()
     const onScroll = (event: Event) => !panelRef.current?.contains(event.target as Node) && onClose()
@@ -331,7 +346,7 @@ export function ContextMenu({
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
-    const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])]
+    const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])]
     const index = items.indexOf(document.activeElement as HTMLElement)
     items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
   }

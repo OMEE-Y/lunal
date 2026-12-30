@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "Lunal",
+    "slug": "lunal",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "lunal",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "icon": {
+        "light": "./assets/images/icon.png",
+        "dark": "./assets/images/icon-dark.png",
+        "tinted": "./assets/images/icon-tinted.png"
+      },
+      "bundleIdentifier": "cloud.lunal.app",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "cloud.lunal.app",
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#ffffff",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 104,
+          "dark": {
+            "backgroundColor": "#111113",
+            "image": "./assets/images/splash-icon-dark.png"
+          }
+        }
+      ],
+      "@clerk/expo",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      "expo-sqlite",
+      ["expo-notifications", { "icon": "./assets/images/android-icon-monochrome.png", "color": "#111113" }],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Lunal uses the photos you pick to attach them to a message for your coding agent.",
+          "cameraPermission": "Lunal uses the camera to take a photo you attach to a message for your coding agent.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "extra": { "eas": { "projectId": "b1c7df14-7d37-4d6c-9b0b-7f2615798203" } },
+    "owner": "rinkitadhana"
+  }
+}

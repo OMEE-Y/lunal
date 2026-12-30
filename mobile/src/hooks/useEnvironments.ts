@@ -1,0 +1,176 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/lib/api'
+
+export type SnapshotStatus = 'BUILDING' | 'READY' | 'FAILED'
+
+/** The environment's saved machine for one sandbox key. */
+export interface EnvironmentSnapshot {
+  credentialId: string
+  provider: string
+  status: SnapshotStatus
+  /** Built from the environment as it is now. */
+  upToDate: boolean
+  error: string | null
+  /** End of the setup script's output. */
+  log: string | null
+  updatedAt: string
+}
+
+/** A repo and the branch to start from (null = its default). */
+export interface EnvironmentRepo {
+  fullName: string
+  baseBranch: string | null
+}
+
+/** A repo's own scripts, run in its folder. `start` is missing on ones saved before it existed. */
+export interface RepoScripts {
+  setup: string
+  update: string
+  start?: string
+}
+
+export interface Environment {
+  id: string
+  name: string
+  /** In order; each is cloned into its own folder. None: its tasks start in an empty project, without GitHub. */
+  repos: EnvironmentRepo[]
+  setupScript: string
+  updateScript: string
+  /** Runs in a terminal each time a sandbox starts (dev servers). */
+  startScript: string
+  /** Each task gets a branch of its own; otherwise the agent works on the base branch and pushes straight to it. */
+  newBranchPerTask: boolean
+  /** The agent starts while the setup and update scripts still run; otherwise once they're done. */
+  startDuringSetup: boolean
+  /** Each repo's own scripts, run in its folder: { "owner/name": { setup, update, start } }. */
+  repoScripts: Record<string, RepoScripts>
+  /** Variable names; values come from /environments/:id/env-vars, when shown. */
+  envVarNames: string[]
+  /** Each repo's own variables (in a .env file in its folder), by "owner/name". */
+  repoEnvVarNames: Record<string, string[]>
+  snapshots: EnvironmentSnapshot[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EnvironmentInput {
+  name?: string
+  repos?: EnvironmentRepo[]
+  setupScript?: string
+  updateScript?: string
+  startScript?: string
+  newBranchPerTask?: boolean
+  startDuringSetup?: boolean
+  /** Replaces each repo's own scripts. */
+  repoScripts?: Record<string, RepoScripts>
+  /** Replaces the variables; null keeps a saved value. */
+  envVars?: Record<string, string | null>
+  /** Replaces each repo's own variables, by "owner/name"; null keeps a saved value. */
+  repoEnvVars?: Record<string, Record<string, string | null>>
+}
+
+export const EMPTY_PROJECT = 'Empty project'
+
+/** Its tasks start in an empty folder on the sandbox: no repo, so no GitHub either. */
+export const isEmptyProject = (environment: Pick<Environment, 'repos'>) => environment.repos.length === 0
+
+/** What an environment's tasks start from, on one line: its repos, or that it has none. */
+export const startsFrom = (environment: Pick<Environment, 'repos'>) =>
+  isEmptyProject(environment) ? 'No repo' : environment.repos.map((repo) => repo.fullName).join(', ')
+
+/** A name for a new empty project that no other environment has. */
+const emptyProjectName = (environments: Pick<Environment, 'name'>[]) => {
+  const taken = new Set(environments.map((e) => e.name))
+  let name = EMPTY_PROJECT
+  for (let n = 2; taken.has(name); n++) name = `${EMPTY_PROJECT} ${n}`
+  return name
+}
+
+const LIST_KEY = ['environments'] as const
+/** The names and values of an environment's variables, as saved. */
+export interface EnvironmentVars {
+  shared: Record<string, string>
+  repos: Record<string, Record<string, string>>
+}
+const itemKey = (id: string) => ['environment', id] as const
+
+const building = (environment: Environment | undefined) => environment?.snapshots.some((s) => s.status === 'BUILDING')
+
+const environmentsQuery = {
+  queryKey: LIST_KEY,
+  queryFn: () => api.get<Environment[]>('/environments'),
+}
+
+export const useEnvironments = () =>
+  useQuery({
+    ...environmentsQuery,
+    refetchInterval: (query) => (query.state.data?.some((e) => building(e)) ? 4000 : false),
+  })
+
+export const useEnvironment = (id: string | undefined) =>
+  useQuery({
+    queryKey: itemKey(id ?? ''),
+    queryFn: () => api.get<Environment>(`/environments/${id}`),
+    enabled: !!id,
+    // A build takes minutes: watch it.
+    refetchInterval: (query) => (building(query.state.data) ? 3000 : false),
+  })
+
+const useStore = () => {
+  const queryClient = useQueryClient()
+  return (environment: Environment) => {
+    queryClient.setQueryData(itemKey(environment.id), environment)
+    queryClient.setQueryData<Environment[]>(LIST_KEY, (list) =>
+      list ? [environment, ...list.filter((e) => e.id !== environment.id)] : list,
+    )
+  }
+}
+
+export const useCreateEnvironment = () => {
+  const store = useStore()
+  return useMutation({
+    mutationFn: (input: EnvironmentInput & { repos: EnvironmentRepo[] }) =>
+      api.post<Environment>('/environments', input, { timeout: 60_000 }),
+    onSuccess: store,
+  })
+}
+
+/** The environment for starting without a repo: the one there is, or a new one. */
+export const useEmptyProject = () => {
+  const environments = useEnvironments()
+  const create = useCreateEnvironment()
+  const existing = environments.data?.find(isEmptyProject)
+  return {
+    existing,
+    /** There's none yet, for sure: the list is here. */
+    none: !!environments.data && !existing,
+    pending: create.isPending,
+    open: async () => existing ?? create.mutateAsync({ name: emptyProjectName(environments.data ?? []), repos: [] }),
+  }
+}
+
+export const useUpdateEnvironment = (id: string) => {
+  const store = useStore()
+  return useMutation({
+    mutationFn: (input: EnvironmentInput) => api.patch<Environment>(`/environments/${id}`, input, { timeout: 60_000 }),
+    onSuccess: store,
+  })
+}
+
+export const useDeleteEnvironment = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/environments/${id}`, { timeout: 120_000 })
+    },
+    // Gone at once; back if the server refuses.
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: LIST_KEY })
+      const previous = queryClient.getQueryData<Environment[]>(LIST_KEY)
+      queryClient.setQueryData<Environment[]>(LIST_KEY, (list) => list?.filter((e) => e.id !== id))
+      return previous
+    },
+    onError: (_error, _id, previous) => queryClient.setQueryData(LIST_KEY, previous),
+    onSuccess: (_, id) => queryClient.removeQueries({ queryKey: itemKey(id) }),
+  })
+}

@@ -23,5 +23,39 @@ export const isAllowedOrigin = (origin: string | undefined | null): boolean =>
  * allowed (Clerk compares exactly, so a pattern match is passed through as the
  * one origin), otherwise only the exact entries.
  */
-export const authorizedPartiesFor = (origin: string | undefined | null): string[] =>
-  origin && isAllowedOrigin(origin) ? [origin] : exact
+export const authorizedPartiesFor = (origin: string | undefined | null): string[] => (origin && isAllowedOrigin(origin) ? [origin] : exact)
+
+/**
+ * The parties to hand Clerk for a request. The mobile app is native: it sends no
+ * Origin, and Clerk mints its tokens without `azp`, which Clerk's own check
+ * refuses. So with no Origin Clerk checks nothing (`[]`) and `requireAuth`
+ * checks the claim with `isAzpAllowedWithoutOrigin` instead.
+ */
+export const clerkPartiesFor = (origin: string | undefined | null): string[] => (origin ? authorizedPartiesFor(origin) : [])
+
+/** No Origin: a native app's token (no `azp`), or one minted for an exact origin, as before. */
+export const isAzpAllowedWithoutOrigin = (azp: unknown): boolean =>
+  azp === undefined || azp === null || (typeof azp === 'string' && exact.includes(azp))
+
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(?=:|$)/
+
+/**
+ * A WebSocket that may be the mobile app's, rather than a page's on another
+ * site. iOS and Android put the address they dial in Origin (or leave it out),
+ * where a browser puts the page's own. So Origin has to be this server itself:
+ * the Host it was asked at, or, behind a proxy, the one the proxy was asked at
+ * (a page can set neither). Its token still says who it's for: see `isNativeAzp`.
+ */
+export const isNativeSocket = (origin: string | undefined, ...hosts: (string | string[] | undefined)[]): boolean => {
+  if (origin === undefined) return true
+  if (!URL.canParse(origin)) return false
+  const { protocol, host: from } = new URL(origin)
+  if (protocol !== 'https:' && protocol !== 'http:') return false
+  // A tunnel may name the same loopback port differently in the two.
+  const same = (host: string) => host.toLowerCase().replace(LOOPBACK, 'localhost')
+  return hosts.some((host) => typeof host === 'string' && host !== '' && same(host) === same(from))
+}
+
+/** The `azp` of a token on such a socket: a native app's (none), or a page's of ours where web and core share an address. */
+export const isNativeAzp = (azp: unknown, origin: string | undefined): boolean =>
+  isAzpAllowedWithoutOrigin(azp) || (isAllowedOrigin(origin) && azp === origin)

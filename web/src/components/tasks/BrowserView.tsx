@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import Button from '@/components/ui/Button'
 import ChipSelect from '@/components/tasks/ChipSelect'
 import { toast } from '@/lib/toast'
 import { IconArrowRight, IconBug, IconGlobe, IconInfo, IconOpen, IconReload, IconRotate } from '@/icons'
@@ -104,9 +105,9 @@ function DevtoolsPanel({
   }, [token])
 
   // DevTools' device button, dock side menu and close button act through us.
-  const handlers = useRef({ onDeviceModeChange, onDockSideChange, onClose })
+  const handlers = useRef({ deviceMode, onDeviceModeChange, onDockSideChange, onClose })
   useEffect(() => {
-    handlers.current = { onDeviceModeChange, onDockSideChange, onClose }
+    handlers.current = { deviceMode, onDeviceModeChange, onDockSideChange, onClose }
   })
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -131,8 +132,8 @@ function DevtoolsPanel({
 
   // And shows it pressed when device mode changes here.
   const syncButton = () =>
-    frameRef.current?.contentWindow?.postMessage({ source: TO_DEVTOOLS, type: 'device-mode', enabled: deviceMode }, '*')
-  useEffect(syncButton)
+    frameRef.current?.contentWindow?.postMessage({ source: TO_DEVTOOLS, type: 'device-mode', enabled: handlers.current.deviceMode }, '*')
+  useEffect(syncButton, [deviceMode])
 
   if (!target) {
     return (
@@ -151,7 +152,12 @@ function DevtoolsPanel({
       key={`${target.id}:${target.connectedAt}`}
       // Versioned path: a new Chii or patch is never served from a stale cache.
       src={`${base.href}/ui/${uiVersion}/chii_app.html?${key}=${encodeURIComponent(socket)}&rtc=false`}
-      onLoad={() => setTimeout(syncButton, 500)}
+      onLoad={(event) => {
+        const frame = event.currentTarget
+        setTimeout(() => {
+          if (frameRef.current === frame) syncButton()
+        }, 500)
+      }}
       title="DevTools"
       className="size-full border-0"
     />
@@ -164,14 +170,17 @@ function DevtoolsPanel({
  */
 export default function BrowserView({
   task,
+  initialAddress,
   open,
   onTabInfo,
 }: {
   task: Task
+  /** What the tab had open last time: loaded again. */
+  initialAddress?: string | null
   /** An address to open, from a link in the chat; a new nonce opens it again. */
   open?: { address: string; nonce: number } | null
   /** What its tab shows: the page's title (or address) and favicon. */
-  onTabInfo?: (info: { label: string; icon: string | null }) => void
+  onTabInfo?: (info: { label: string; icon: string | null; address: string }) => void
 }) {
   const sandboxId = task.sandbox?.id
   const [devtoolsOpen, setDevtoolsOpen] = useState(false)
@@ -218,7 +227,7 @@ export default function BrowserView({
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
-  const [address, setAddress] = useState('localhost:3000')
+  const [address, setAddress] = useState(initialAddress ?? 'localhost:3000')
   const [page, setPage] = useState<Page | null>(null)
   const [loading, setLoading] = useState(false)
   /** Bumped to reload the frame. */
@@ -229,11 +238,14 @@ export default function BrowserView({
   const [editing, setEditing] = useState(false)
   /** Whether the page can go back or forward, as it reports. */
   const [nav, setNav] = useState({ back: false, forward: false })
-  const navigate = (action: 'back' | 'forward') =>
-    pageRef.current?.contentWindow?.postMessage({ source: 'lunal-browser', action }, '*')
+  const navigate = (action: 'back' | 'forward') => pageRef.current?.contentWindow?.postMessage({ source: 'lunal-browser', action }, '*')
 
   const device = DEVICES.find((item) => item.id === dimensions)
-  const viewport = !device ? custom : landscape ? { width: device.height, height: device.width } : { width: device.width, height: device.height }
+  const viewport = !device
+    ? custom
+    : landscape
+      ? { width: device.height, height: device.width }
+      : { width: device.width, height: device.height }
   /** Any size: switches to Responsive, like typing or dragging in Chrome's device toolbar. */
   const resizeTo = (width: number, height: number) => {
     setCustom({ width: clampSize(width), height: clampSize(height) })
@@ -287,11 +299,15 @@ export default function BrowserView({
     window.addEventListener('pointerup', up)
   }
 
-  const go = async (to = address) => {
+  /** The address that couldn't be loaded again when the page opened: said in the tab, not in a toast. */
+  const [notRestored, setNotRestored] = useState<string | null>(null)
+
+  const go = async (to = address, restoring = false) => {
     const target = parseAddress(to)
     if (!target) return void toast.error('Enter a local address, like localhost:3000 or just 3000.')
     if (!sandboxId) return void toast.error('This task has no sandbox yet. Send a message to start one.')
     setLoading(true)
+    setNotRestored(null)
     try {
       const preview = (await api.post(`/tasks/${task.id}/preview`, { port: target.port })).data.data as {
         url: string
@@ -300,12 +316,13 @@ export default function BrowserView({
       const display = `localhost:${target.port}${target.path === '/' ? '' : target.path}`
       setAddress(display)
       const url = `${preview.url.replace(/\/$/, '')}${target.path}`
-      onTabInfo?.({ label: display, icon: faviconOf(url) })
+      onTabInfo?.({ label: display, icon: faviconOf(url), address: display })
       setPage({ address: display, url: `${preview.url.replace(/\/$/, '')}${target.path}`, devtools: preview.devtools })
       setFrameLoading(true)
       setReloads((value) => value + 1)
     } catch (cause) {
-      toast.error(apiErrorMessage(cause, "Couldn't open a preview for that port."))
+      if (restoring) setNotRestored(to)
+      else toast.error(apiErrorMessage(cause, "Couldn't open a preview for that port."))
     } finally {
       setLoading(false)
     }
@@ -322,13 +339,20 @@ export default function BrowserView({
     if (!page) return
     const port = page.address.match(/^localhost:(\d+)/)?.[1]
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { source?: string; title?: unknown; icon?: unknown; path?: unknown; back?: unknown; forward?: unknown } | null
+      const data = event.data as {
+        source?: string
+        title?: unknown
+        icon?: unknown
+        path?: unknown
+        back?: unknown
+        forward?: unknown
+      } | null
       if (event.source !== pageRef.current?.contentWindow || data?.source !== 'lunal-preview') return
       const path = typeof data.path === 'string' ? data.path : '/'
       const address = `localhost:${port}${path === '/' ? '' : path}`
       const title = typeof data.title === 'string' ? data.title.trim().slice(0, 200) : ''
       const icon = typeof data.icon === 'string' && /^(https?:|data:image\/)/.test(data.icon) ? data.icon : faviconOf(page.url)
-      tabInfo.current?.({ label: title || address, icon })
+      tabInfo.current?.({ label: title || address, icon, address })
       setNav({ back: data.back === true, forward: data.forward === true })
       // An app's own navigation shows in the address bar, unless you're typing there.
       if (port && document.activeElement?.getAttribute('aria-label') !== 'Address') setAddress(address)
@@ -336,6 +360,15 @@ export default function BrowserView({
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [page])
+
+  // Back on the page it had open, unless a link was just clicked for this tab.
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current || !initialAddress || open || !sandboxId) return
+    restored.current = true
+    void go(initialAddress, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it opens
+  }, [])
 
   // A link clicked in the chat.
   const opened = useRef<number | null>(null)
@@ -376,7 +409,10 @@ export default function BrowserView({
 
         {/* The omnibox: a pill, the host bright and the rest dimmed until you click in. */}
         <label className="group/omnibox mx-1.5 flex h-8 min-w-0 flex-1 cursor-text items-center gap-2 rounded-full bg-wash pr-3 pl-1 transition-colors hover:bg-wash-strong focus-within:bg-wash-strong focus-within:shadow-[inset_0_0_0_var(--hairline)_var(--border-strong)]">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full text-fg-muted" title="Preview of a server in the sandbox">
+          <span
+            className="flex size-6 shrink-0 items-center justify-center rounded-full text-fg-muted"
+            title="Preview of a server in the sandbox"
+          >
             {page ? <IconInfo className="size-4" /> : <IconGlobe className="size-4" />}
           </span>
           <span className="relative flex min-w-0 flex-1 items-center">
@@ -444,15 +480,12 @@ export default function BrowserView({
         )}
       </form>
 
-
       <div
         ref={splitRef}
         className={`relative flex min-h-0 flex-1 ${vertical ? (dockSide === 'left' ? 'flex-row-reverse' : 'flex-row') : 'flex-col'}`}
       >
         {/* Frames swallow pointer events: cover them while the divider is dragged. */}
-        {dragging && (
-          <div className={`absolute inset-0 z-10 ${vertical ? 'cursor-col-resize' : 'cursor-row-resize'}`} />
-        )}
+        {dragging && <div className={`absolute inset-0 z-10 ${vertical ? 'cursor-col-resize' : 'cursor-row-resize'}`} />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {deviceMode && (
             <DeviceBar
@@ -480,9 +513,21 @@ export default function BrowserView({
                 <div aria-hidden style={{ width: pageLeft + shown.width + STAGE_PADDING, height: shown.height + STAGE_PADDING * 2 }} />
                 {!device && (
                   <>
-                    <ResizeHandle axis="x" onPointerDown={startResize('x')} style={{ left: pageLeft + shown.width, top: STAGE_PADDING, height: shown.height }} />
-                    <ResizeHandle axis="y" onPointerDown={startResize('y')} style={{ left: pageLeft, top: STAGE_PADDING + shown.height, width: shown.width }} />
-                    <ResizeHandle axis="xy" onPointerDown={startResize('xy')} style={{ left: pageLeft + shown.width, top: STAGE_PADDING + shown.height }} />
+                    <ResizeHandle
+                      axis="x"
+                      onPointerDown={startResize('x')}
+                      style={{ left: pageLeft + shown.width, top: STAGE_PADDING, height: shown.height }}
+                    />
+                    <ResizeHandle
+                      axis="y"
+                      onPointerDown={startResize('y')}
+                      style={{ left: pageLeft, top: STAGE_PADDING + shown.height, width: shown.width }}
+                    />
+                    <ResizeHandle
+                      axis="xy"
+                      onPointerDown={startResize('xy')}
+                      style={{ left: pageLeft + shown.width, top: STAGE_PADDING + shown.height }}
+                    />
                   </>
                 )}
               </>
@@ -520,13 +565,21 @@ export default function BrowserView({
               <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-fg-subtle select-none">
                 <IconGlobe className="size-14 text-fg-faint opacity-70 [&_[stroke-width]]:[stroke-width:1]" />
                 <div className="flex flex-col gap-1">
-                  <p className="text-[15px] font-medium text-fg-muted">No page open</p>
-                  <p className="text-[13px]">Start a dev server in the Terminal, then open its address above</p>
+                  <p className="text-[15px] font-medium text-fg-muted">
+                    {notRestored ? `Couldn’t open ${hostOf(notRestored)}` : 'No page open'}
+                  </p>
+                  <p className="text-[13px]">
+                    {notRestored ? 'The sandbox may still be waking up' : 'Start a dev server in the Terminal, then open its address above'}
+                  </p>
                 </div>
+                {notRestored && (
+                  <Button size="sm" onClick={() => void go(notRestored)}>
+                    Try again
+                  </Button>
+                )}
               </div>
             )}
           </div>
-
         </div>
 
         {devtoolsOpen && page?.devtools && (
@@ -540,10 +593,7 @@ export default function BrowserView({
                 vertical ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'
               } ${dragging ? 'bg-border-strong' : 'bg-border'}`}
             />
-            <div
-              className="min-h-0 min-w-0 shrink-0"
-              style={vertical ? { width: `${split * 100}%` } : { height: `${split * 100}%` }}
-            >
+            <div className="min-h-0 min-w-0 shrink-0" style={vertical ? { width: `${split * 100}%` } : { height: `${split * 100}%` }}>
               <DevtoolsPanel
                 devtools={page.devtools}
                 deviceMode={deviceMode}
@@ -653,7 +703,15 @@ function SizeInput({ label, value, onCommit }: { label: string; value: number; o
 }
 
 /** A grip on the page's right edge, bottom edge or corner, for dragging its size in Responsive. */
-function ResizeHandle({ axis, style, onPointerDown }: { axis: 'x' | 'y' | 'xy'; style: React.CSSProperties; onPointerDown: (event: React.PointerEvent) => void }) {
+function ResizeHandle({
+  axis,
+  style,
+  onPointerDown,
+}: {
+  axis: 'x' | 'y' | 'xy'
+  style: React.CSSProperties
+  onPointerDown: (event: React.PointerEvent) => void
+}) {
   const shape = axis === 'x' ? 'w-3 cursor-ew-resize' : axis === 'y' ? 'h-3 cursor-ns-resize' : 'size-3 cursor-nwse-resize'
   return (
     <div
@@ -686,7 +744,15 @@ function ToolbarButton({
   children: React.ReactNode
 }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-label={label} title={label} className={TOOLBAR_BUTTON}>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      className={TOOLBAR_BUTTON}
+    >
       {children}
     </button>
   )

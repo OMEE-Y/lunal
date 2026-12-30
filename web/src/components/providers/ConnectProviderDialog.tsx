@@ -33,6 +33,8 @@ export default function ConnectProviderDialog({ provider, kind, credential, onCl
   // Keep showing the last provider while the dialog animates out.
   const [shown, setShown] = useState(provider)
   if (provider && provider !== shown) setShown(provider)
+  // Where to get a key for what the form has picked; none for a plan sign-in.
+  const [keysUrl, setKeysUrl] = useState<string | null>(null)
 
   return (
     <Dialog
@@ -40,7 +42,7 @@ export default function ConnectProviderDialog({ provider, kind, credential, onCl
       onClose={onClose}
       locked={pending}
       title={shown ? (credential ? `Update ${shown.name} key` : `Connect ${shown.name}`) : ''}
-      description={shown && <KeysLink provider={shown} />}
+      description={shown && keysUrl && <KeysLink href={keysUrl} />}
     >
       {shown && (
         <CredentialForm
@@ -50,16 +52,17 @@ export default function ConnectProviderDialog({ provider, kind, credential, onCl
           credential={credential}
           onDone={onClose}
           onPendingChange={setPending}
+          onKeysUrlChange={setKeysUrl}
         />
       )}
     </Dialog>
   )
 }
 
-export function KeysLink({ provider }: { provider: ConnectorInfo }) {
+export function KeysLink({ href }: { href: string }) {
   return (
     <a
-      href={provider.keysUrl}
+      href={href}
       target="_blank"
       rel="noreferrer"
       className="inline-flex items-center gap-0.5 text-[12.5px] font-medium text-fg-muted underline decoration-border-strong underline-offset-[3px] transition-colors hover:text-foreground hover:decoration-current"
@@ -76,6 +79,7 @@ export function CredentialForm({
   credential,
   onDone,
   onPendingChange,
+  onKeysUrlChange,
   submitLabel,
   className = '',
 }: {
@@ -84,17 +88,21 @@ export function CredentialForm({
   credential?: Credential | null
   onDone?: (credential: Credential) => void
   onPendingChange?: (pending: boolean) => void
+  /** Where to get a key for the way and provider picked: the picked option's, else the connector's; null for a plan sign-in. */
+  onKeysUrlChange?: (url: string | null) => void
   submitLabel?: string
   className?: string
 }) {
   const subscription = provider.subscription
   const [mode, setMode] = useState<'subscription' | 'apiKey'>(subscription ? 'subscription' : 'apiKey')
-  const form = mode === 'subscription' && subscription ? [subscription.field] : provider.fields
   const [label, setLabel] = useState(credential?.label ?? '')
   // Selects start on their first option so they're never submitted empty.
-  const initialValues = () =>
-    Object.fromEntries(provider.fields.filter((f) => f.options?.length).map((f) => [f.key, f.options![0]!.value]))
+  const initialValues = () => Object.fromEntries(provider.fields.filter((f) => f.options?.length).map((f) => [f.key, f.options![0]!.value]))
   const [values, setValues] = useState<Record<string, string>>(initialValues)
+  // A field for one provider only (a custom endpoint's base URL) shows while that one is picked.
+  const form = (mode === 'subscription' && subscription ? [subscription.field] : provider.fields).filter(
+    (field) => !field.showWhen || field.showWhen.values.includes(values[field.showWhen.field] ?? ''),
+  )
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
   const connect = useConnectProvider()
@@ -102,6 +110,13 @@ export function CredentialForm({
   const pending = connect.isPending || update.isPending
 
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange])
+
+  // A picked option (a provider) has its own keys page, or none (a custom endpoint). Other choices (a region) have no say.
+  const picked = provider.fields
+    .filter((field) => field.options?.some((option) => option.keysUrl))
+    .flatMap((field) => field.options?.find((option) => option.value === values[field.key]) ?? [])[0]
+  const keysUrl = mode === 'subscription' && subscription ? null : picked ? (picked.keysUrl ?? null) : provider.keysUrl
+  useEffect(() => onKeysUrlChange?.(keysUrl), [keysUrl, onKeysUrlChange])
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -198,7 +213,10 @@ export function CredentialForm({
                 required={field.required}
                 aria-invalid={!!error || undefined}
                 // Hidden like a password: it's a sign-in.
-                className={fieldClass('md', 'h-auto resize-none py-2 font-mono text-[12.5px] leading-5 break-all [-webkit-text-security:disc]')}
+                className={fieldClass(
+                  'md',
+                  'h-auto resize-none py-2 font-mono text-[12.5px] leading-5 break-all [-webkit-text-security:disc]',
+                )}
                 placeholder={field.placeholder}
                 value={values[field.key] ?? ''}
                 onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
@@ -315,4 +333,3 @@ function SubscriptionCommands({ subscription }: { subscription: SubscriptionLogi
     </div>
   )
 }
-

@@ -9,6 +9,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { getCredential } from '../services/credential-service.js'
 import { MACHINE_SIZES } from '../sandbox/types.js'
 import { BRANCH_PATTERN } from '../services/github-service.js'
+import { registerPushDevice } from '../services/push-service.js'
 import { DEFAULT_BRANCH_PREFIX } from '../services/repo-service.js'
 import { SETTING_LIMITS, updateSandboxSettings } from '../services/sandbox-service.js'
 
@@ -20,6 +21,7 @@ const toSettingsDto = (
     User,
     | 'sandboxIdleMinutes'
     | 'sandboxDeleteDays'
+    | 'prepareAhead'
     | 'defaultAgentCredentialId'
     | 'defaultModel'
     | 'defaultEffort'
@@ -32,6 +34,8 @@ const toSettingsDto = (
 ) => ({
   sandboxIdleMinutes: user.sandboxIdleMinutes,
   sandboxDeleteDays: user.sandboxDeleteDays,
+  /** Sandboxes may be started, and environments saved, before a task asks for them. */
+  prepareAhead: user.prepareAhead,
   /** What new tasks start with: the agent key (harness), model and effort. */
   defaults: {
     agentCredentialId: user.defaultAgentCredentialId,
@@ -68,7 +72,10 @@ const MAX_KEYBINDING_COMMANDS = 256
 const MAX_KEYS_PER_COMMAND = 4
 const keybindingsSchema = z
   .record(
-    z.string().regex(/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)*$/).max(64),
+    z
+      .string()
+      .regex(/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)*$/)
+      .max(64),
     z.array(z.string().trim().min(1).max(48)).max(MAX_KEYS_PER_COMMAND),
   )
   .refine((value) => Object.keys(value).length <= MAX_KEYBINDING_COMMANDS, { message: 'Too many shortcuts.' })
@@ -104,6 +111,7 @@ settingsRouter.patch('/', async (req, res) => {
     .object({
       sandboxIdleMinutes: z.number().int().min(idle.min).max(idle.max).optional(),
       sandboxDeleteDays: z.number().int().min(days.min).max(days.max).optional(),
+      prepareAhead: z.boolean().optional(),
       defaults: z
         .object({
           agentCredentialId: z.string().min(1).max(64).nullable().optional(),
@@ -120,7 +128,10 @@ settingsRouter.patch('/', async (req, res) => {
     .parse(req.body)
   const { defaults, keybindings, branchPrefix, ...sandbox } = body
   if (branchPrefix !== undefined) {
-    await prisma.user.update({ where: { id: req.user!.id }, data: { branchPrefix: branchPrefix === DEFAULT_BRANCH_PREFIX ? null : branchPrefix } })
+    await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { branchPrefix: branchPrefix === DEFAULT_BRANCH_PREFIX ? null : branchPrefix },
+    })
   }
   if (defaults?.agentCredentialId) await getCredential(req.user!.id, defaults.agentCredentialId, 'AGENT')
   if (defaults?.sandboxCredentialId) await getCredential(req.user!.id, defaults.sandboxCredentialId, 'SANDBOX')
@@ -141,22 +152,32 @@ settingsRouter.patch('/', async (req, res) => {
   res.json({ data: toSettingsDto(user) })
 })
 
-settingsRouter.put(
-  '/background-image',
-  express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }),
-  async (req, res) => {
-    if (!r2Enabled) throw new HttpError(503, 'uploads_unavailable', 'Uploads are not set up on this server.')
-    const bytes = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array()
-    const kind = imageType(bytes)
-    if (!kind) throw new HttpError(400, 'invalid_image', 'Use a PNG, JPEG or WebP picture.')
-    const user = req.user!
-    const key = `backgrounds/${user.id}/${randomUUID()}.${kind.ext}`
-    await putObject(key, bytes, kind.type)
-    const updated = await prisma.user.update({ where: { id: user.id }, data: { backgroundImage: key } })
-    if (user.backgroundImage) await deleteObject(user.backgroundImage).catch(() => {})
-    res.json({ data: toSettingsDto(updated) })
-  },
-)
+/** The phone they're signed in on, to tell it when an agent finishes. */
+settingsRouter.put('/push-device', async (req, res) => {
+  const { token } = z
+    .object({
+      token: z
+        .string()
+        .max(200)
+        .regex(/^Expo(nent)?PushToken\[[^\]]+\]$/),
+    })
+    .parse(req.body)
+  await registerPushDevice(req.user!.id, token)
+  res.json({ data: { registered: true } })
+})
+
+settingsRouter.put('/background-image', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), async (req, res) => {
+  if (!r2Enabled) throw new HttpError(503, 'uploads_unavailable', 'Uploads are not set up on this server.')
+  const bytes = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : new Uint8Array()
+  const kind = imageType(bytes)
+  if (!kind) throw new HttpError(400, 'invalid_image', 'Use a PNG, JPEG or WebP picture.')
+  const user = req.user!
+  const key = `backgrounds/${user.id}/${randomUUID()}.${kind.ext}`
+  await putObject(key, bytes, kind.type)
+  const updated = await prisma.user.update({ where: { id: user.id }, data: { backgroundImage: key } })
+  if (user.backgroundImage) await deleteObject(user.backgroundImage).catch(() => {})
+  res.json({ data: toSettingsDto(updated) })
+})
 
 settingsRouter.delete('/background-image', async (req, res) => {
   const user = req.user!

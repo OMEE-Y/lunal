@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { type Credentials, type SandboxProvider, type SandboxState } from '../types.js'
 import { classifyHttp, ProviderHttpError, restClient, shellScript } from '../rest.js'
 import { truncateOutput, withProviderErrors } from '../util.js'
@@ -15,6 +16,13 @@ const API = 'https://api.freestyle.sh'
 interface Vm {
   id: string
   state: 'starting' | 'running' | 'suspending' | 'suspended' | 'stopped'
+}
+
+/** A name on the internet, and the VM's port it goes to. */
+interface TlsRule {
+  domain: string
+  source: { public?: true }
+  destination: { vmId?: string; port?: number }
 }
 
 const call = <T>(fn: () => Promise<T>) => withProviderErrors(ID, classifyHttp, fn)
@@ -50,7 +58,6 @@ export const freestyleProvider: SandboxProvider = {
     capabilities: { portsAtCreate: false, pauseWhenIdle: true, snapshots: true },
     // Freestyle picks the VM's size.
     sizes: [],
-    beta: true,
   },
 
   verify: (credentials) =>
@@ -92,6 +99,20 @@ export const freestyleProvider: SandboxProvider = {
       return { exitCode: result.statusCode ?? 0, stdout: truncateOutput(result.stdout ?? ''), stderr: truncateOutput(result.stderr ?? '') }
     }),
 
+  // A free name under style.dev, sent to the port. Freestyle removes it with the VM.
+  getBrowserUrl: (credentials, externalId, port) =>
+    call(async () => {
+      const request = api(credentials)
+      const { rules } = await request<{ rules: TlsRule[] }>('GET', '/v5/tls', { query: { vmId: externalId } })
+      const found = rules.find(({ source, destination }) => source.public && destination.vmId === externalId && destination.port === port)
+      if (found) return { url: `https://${found.domain}` }
+      const domain = `lunal-${randomBytes(10).toString('hex')}.style.dev`
+      await request('POST', '/v5/tls', {
+        body: { action: 'allow', domain, source: { public: true }, destination: { vmId: externalId, port } },
+      })
+      return { url: `https://${domain}` }
+    }),
+
   keepAwake: (credentials, externalId, timeoutMs) =>
     call(async () => {
       const request = api(credentials)
@@ -106,7 +127,11 @@ export const freestyleProvider: SandboxProvider = {
     }),
 
   snapshot: (credentials, externalId) =>
-    call(async () => (await api(credentials)<{ snapshotId: string }>('POST', `/v1/vms/${externalId}/snapshot`, { body: {}, timeoutMs: 10 * 60_000 })).snapshotId),
+    call(
+      async () =>
+        (await api(credentials)<{ snapshotId: string }>('POST', `/v1/vms/${externalId}/snapshot`, { body: {}, timeoutMs: 10 * 60_000 }))
+          .snapshotId,
+    ),
 
   deleteSnapshot: (credentials, snapshotId) =>
     call(async () => {

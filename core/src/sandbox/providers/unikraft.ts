@@ -71,7 +71,6 @@ export const unikraftProvider: SandboxProvider = {
     defaultTemplate: IMAGE,
     capabilities: { portsAtCreate: false, pauseWhenIdle: false, snapshots: false },
     sizes: sizeOptions(),
-    beta: true,
   },
 
   // The account's per-instance bounds in its metro (user quotas).
@@ -118,7 +117,11 @@ export const unikraftProvider: SandboxProvider = {
   exec: (credentials, externalId, input) =>
     call(async () => {
       const sandbox = await connect(credentials, externalId)
-      const result = await sandbox.exec(input.command, { cwd: input.cwd, env: input.env, timeoutSeconds: Math.ceil(input.timeoutMs / 1000) })
+      const result = await sandbox.exec(input.command, {
+        cwd: input.cwd,
+        env: input.env,
+        timeoutSeconds: Math.ceil(input.timeoutMs / 1000),
+      })
       return { exitCode: result.exitcode ?? -1, stdout: truncateOutput(result.stdout), stderr: truncateOutput(result.stderr) }
     }),
 

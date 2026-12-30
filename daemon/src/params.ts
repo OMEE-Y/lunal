@@ -1,4 +1,6 @@
+import { isDaemonFrameId } from '@lunal/shared'
 import { MethodError } from './rpc.ts'
+import { nativePath } from './windows.ts'
 
 /*
  * Checks for params from core. The daemon trusts core, but a malformed call
@@ -18,6 +20,12 @@ export const string = (params: Record<string, unknown>, key: string, max = 4096)
   return value
 }
 
+export const frameId = (params: Record<string, unknown>) => {
+  const id = string(params, 'id', 64)
+  if (!isDaemonFrameId(id)) throw invalid('id', 'a non-empty printable ASCII string')
+  return id
+}
+
 export const optionalString = (params: Record<string, unknown>, key: string, max = 4096) =>
   params[key] === undefined ? undefined : string(params, key, max)
 
@@ -29,11 +37,16 @@ export const int = (params: Record<string, unknown>, key: string, min: number, m
   return value
 }
 
-/** An absolute path. */
+/** An absolute path, as this system writes it. */
 export const path = (params: Record<string, unknown>, key = 'path') => {
   const value = string(params, key)
   if (!value.startsWith('/')) throw invalid(key, 'an absolute path')
-  return value
+  return nativePath(value)
+}
+
+export const optionalPath = (params: Record<string, unknown>, key: string) => {
+  const value = optionalString(params, key)
+  return value === undefined ? undefined : nativePath(value)
 }
 
 export const env = (params: Record<string, unknown>, key = 'env'): Record<string, string> | undefined => {

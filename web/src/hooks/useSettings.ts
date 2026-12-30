@@ -6,6 +6,8 @@ export interface Settings {
   sandboxIdleMinutes: number
   /** Days a paused sandbox is kept after its last use before it's deleted. */
   sandboxDeleteDays: number
+  /** Lunal may use the sandbox provider before a task asks for it, so tasks start faster. */
+  prepareAhead: boolean
   /** Work is saved before an unused sandbox is deleted, and restored on the next message. */
   snapshotsEnabled: boolean
   /** What new tasks start with. Null = the first agent key / the agent's default. */
@@ -40,9 +42,10 @@ export const useUpdateSettings = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (
-      input: Partial<Pick<Settings, 'sandboxIdleMinutes' | 'sandboxDeleteDays' | 'keybindings' | 'branchPrefix'>> & { defaults?: Partial<Settings['defaults']> },
-    ) =>
-      (await api.patch('/settings', input)).data.data as Settings,
+      input: Partial<Pick<Settings, 'sandboxIdleMinutes' | 'sandboxDeleteDays' | 'prepareAhead' | 'keybindings' | 'branchPrefix'>> & {
+        defaults?: Partial<Settings['defaults']>
+      },
+    ) => (await api.patch('/settings', input)).data.data as Settings,
     // Shown at once, put back if the server refuses.
     onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey: SETTINGS_KEY })
@@ -101,5 +104,6 @@ export const useBackgroundImage = (id: string | null | undefined) =>
     enabled: Boolean(id),
     staleTime: Infinity,
     gcTime: Infinity,
-    queryFn: async () => URL.createObjectURL((await api.get(`/settings/background-image/${id}`, { responseType: 'blob', timeout: 60_000 })).data as Blob),
+    queryFn: async () =>
+      URL.createObjectURL((await api.get(`/settings/background-image/${id}`, { responseType: 'blob', timeout: 60_000 })).data as Blob),
   })

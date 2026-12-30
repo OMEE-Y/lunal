@@ -1,12 +1,12 @@
 import { query, type CanUseTool, type EffortLevel, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { StepBody, TodoItem } from '@lunal/shared'
+import { describeLunalTool, goesAhead, LOOKING_TOOLS, lunalServer, lunalStep, SERVER } from './lunal-tools.ts'
 import { queryDriver, type OpenQuery } from './sdk-query.ts'
 
 /* Claude Code through its Agent SDK, on the CLI installed in the sandbox (see sdk-query.ts). */
 
 type Json = Record<string, unknown>
 const str = (value: unknown) => (typeof value === 'string' ? value : '')
-
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
@@ -35,8 +35,15 @@ const stepOf = (name: string, input: Json): StepBody => {
       return { kind: 'todo', items: todos(input) }
     case 'Task':
     case 'Agent':
-      return { kind: 'delegate', task: str(input.description) || str(input.prompt), helper: str(input.subagent_type) || undefined, output: '' }
+      return {
+        kind: 'delegate',
+        task: str(input.description) || str(input.prompt),
+        helper: str(input.subagent_type) || undefined,
+        output: '',
+      }
     default: {
+      const ours = lunalStep(name, input)
+      if (ours) return ours
       // MCP tools are named mcp__<server>__<tool>.
       const mcp = /^mcp__(.+?)__(.+)$/.exec(name)
       return mcp ? { kind: 'tool', name: mcp[2]!, source: mcp[1], input, output: '' } : { kind: 'tool', name, input, output: '' }
@@ -49,7 +56,6 @@ const todos = (input: Json): TodoItem[] =>
     text: str(todo.content),
     state: todo.status === 'completed' ? 'done' : todo.status === 'in_progress' ? 'active' : 'pending',
   }))
-
 
 /** Root (Modal runs sandboxes as root); Claude Code won't skip permission checks there. */
 const isRoot = process.getuid?.() === 0
@@ -65,6 +71,8 @@ export const claudeDriver = queryDriver({
   shellTools: new Set(['Bash']),
   editTools: EDIT_TOOLS,
   stepOf,
+  describeTool: describeLunalTool,
+  goesAhead,
   open: (options) =>
     query({
       prompt: options.prompt as AsyncIterable<SDKUserMessage>,
@@ -79,6 +87,9 @@ export const claudeDriver = queryDriver({
         // with root/sudo privileges" (Modal, for one, runs sandboxes as root whatever the image says).
         allowDangerouslySkipPermissions: !isRoot,
         includePartialMessages: true,
+        // The user's terminals and the sandbox's desktop. Looking never asks; typing and clicking do, unless access is full.
+        mcpServers: { [SERVER]: lunalServer(options.access) },
+        allowedTools: LOOKING_TOOLS.map((name) => `mcp__${SERVER}__${name}`),
         canUseTool: options.canUseTool as unknown as CanUseTool,
         stderr: options.stderr,
         ...(options.resume ? { resume: options.resume } : {}),

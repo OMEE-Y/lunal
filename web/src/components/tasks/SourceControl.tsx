@@ -38,6 +38,7 @@ import {
   type Task,
 } from '@/hooks/useTasks'
 import { apiErrorMessage } from '@/lib/apiError'
+import { TOUCH, useMediaQuery } from '@/lib/media'
 import { toast } from '@/lib/toast'
 import { confirm } from '@/components/ui/ConfirmDialog'
 
@@ -71,7 +72,8 @@ export default function SourceControl({
   const graphRef = useRef<HTMLDivElement>(null)
 
   if (git.isLoading) return <TreeSkeleton />
-  if (git.isError) return <PanelNote icon={<IconError />} title="Couldn't read the repo" hint={apiErrorMessage(git.error, 'Try again in a moment')} />
+  if (git.isError)
+    return <PanelNote icon={<IconError />} title="Couldn't read the repo" hint={apiErrorMessage(git.error, 'Try again in a moment')} />
 
   const showGraph = () => {
     setGraphOpen(true)
@@ -157,6 +159,7 @@ function RepoChanges({
 }) {
   const [message, setMessage] = useState('')
   const messageRef = useRef<HTMLTextAreaElement>(null)
+  const touch = useMediaQuery(TOUCH)
   const run = useGitRun(task.id)
   const stage = useGitStage(task.id)
   const discard = useGitDiscard(task.id)
@@ -282,7 +285,11 @@ function RepoChanges({
     if (first.ok) return
     if (
       /not fully merged/i.test(first.error) &&
-      (await confirm({ title: `"${name}" isn't fully merged`, description: 'Delete it anyway? Its commits that aren’t on another branch are lost.', confirmLabel: 'Delete anyway' }))
+      (await confirm({
+        title: `"${name}" isn't fully merged`,
+        description: 'Delete it anyway? Its commits that aren’t on another branch are lost.',
+        confirmLabel: 'Delete anyway',
+      }))
     )
       await exec({ op: 'deleteBranch', name, force: true }, `Delete Branch ${name} (Force)`)
     else if (!/not fully merged/i.test(first.error)) toast.error('Delete Branch failed', { description: first.error })
@@ -320,36 +327,50 @@ function RepoChanges({
     if (name && url) await exec({ op: 'addRemote', name, url }, `Add Remote ${name}`)
   }
   const removeRemote = async () => {
-    const name = await quickInput({ placeholder: 'Select a remote to remove', items: repo.remotes.map((remote) => ({ label: remote, value: remote })) })
-    if (name && (await confirm({ title: `Remove the remote "${name}"?`, confirmLabel: 'Remove' }))) await exec({ op: 'removeRemote', name }, `Remove Remote ${name}`)
+    const name = await quickInput({
+      placeholder: 'Select a remote to remove',
+      items: repo.remotes.map((remote) => ({ label: remote, value: remote })),
+    })
+    if (name && (await confirm({ title: `Remove the remote "${name}"?`, confirmLabel: 'Remove' })))
+      await exec({ op: 'removeRemote', name }, `Remove Remote ${name}`)
   }
 
   const pull = (rebase = false) => exec({ op: 'pull', rebase }, rebase ? 'Pull (Rebase)' : 'Pull', { success: `Pulled from ${target}` })
   const push = async (force = false) => {
     if (
       force &&
-      !(await confirm({ title: `Force push "${repo.branch}"?`, description: "Commits on GitHub that aren't here will be lost.", confirmLabel: 'Force push' }))
+      !(await confirm({
+        title: `Force push "${repo.branch}"?`,
+        description: "Commits on GitHub that aren't here will be lost.",
+        confirmLabel: 'Force push',
+      }))
     )
       return
     return exec({ op: 'push', force }, force ? 'Force Push' : 'Push', { success: `Pushed to ${target}` })
   }
   const sync = () =>
-    repo.upstream ? exec({ op: 'sync' }, 'Sync', { success: `Synced with ${target}` }) : exec({ op: 'push' }, 'Publish Branch', { success: `Published to ${target}` })
+    repo.upstream
+      ? exec({ op: 'sync' }, 'Sync', { success: `Synced with ${target}` })
+      : exec({ op: 'push' }, 'Publish Branch', { success: `Published to ${target}` })
   const fetch = () => exec({ op: 'fetch' }, 'Fetch', { success: 'Fetched' })
 
   const actions = { commit, addCoAuthor, checkout, merge, rebase, createBranch, branchFrom, renameBranch, deleteBranch }
   const more = { stash, applyStash, dropStash, createTag, deleteTag, addRemote, removeRemote, pull, push, sync, fetch, discardAll }
 
-  const outgoing = repo.ahead > 0 || repo.behind > 0 || !repo.upstream
+  // An empty project is on no GitHub repo: nowhere to push to, or pull from, until it's given a remote.
+  const remote = repo.remotes.length > 0
+  const outgoing = remote && (repo.ahead > 0 || repo.behind > 0 || !repo.upstream)
 
   return (
     <Section
       title={title ?? 'Changes'}
       actions={
         <>
-          <ToolButton label="Pull" onClick={() => void pull()} disabled={busy || locked}>
-            <IconDownload />
-          </ToolButton>
+          {remote && (
+            <ToolButton label="Pull" onClick={() => void pull()} disabled={busy || locked}>
+              <IconDownload />
+            </ToolButton>
+          )}
           <ToolButton label="Show Commit Graph" onClick={onShowGraph}>
             <IconBranch />
           </ToolButton>
@@ -372,9 +393,11 @@ function RepoChanges({
             onAbort={() => void exec({ op: 'abort' }, repo.inProgress === 'rebase' ? 'Abort Rebase' : 'Abort Merge')}
             onPushTags={() => void exec({ op: 'pushTags' }, 'Push Tags', { success: 'Pushed tags' })}
             onClearStashes={() =>
-              void confirm({ title: `Drop all ${plural(repo.stashes.length, 'stash')}?`, description: "They can't be recovered.", confirmLabel: 'Drop all' }).then(
-                (ok) => ok && void exec({ op: 'stashClear' }, 'Drop All Stashes'),
-              )
+              void confirm({
+                title: `Drop all ${plural(repo.stashes.length, 'stash')}?`,
+                description: "They can't be recovered.",
+                confirmLabel: 'Drop all',
+              }).then((ok) => ok && void exec({ op: 'stashClear' }, 'Drop All Stashes'))
             }
             onShowGraph={onShowGraph}
             onShowOutput={onShowOutput}
@@ -390,7 +413,11 @@ function RepoChanges({
             <span className="flex-1 text-fg-muted">
               {repo.inProgress === 'rebase' ? 'Rebase' : 'Merge'} in progress: fix conflicts, stage, then commit.
             </span>
-            <button type="button" onClick={() => void exec({ op: 'abort' }, 'Abort')} className="font-medium text-[#3794ff] hover:underline">
+            <button
+              type="button"
+              onClick={() => void exec({ op: 'abort' }, 'Abort')}
+              className="font-medium text-[#3794ff] hover:underline"
+            >
               Abort
             </button>
           </div>
@@ -407,7 +434,7 @@ function RepoChanges({
           }}
           rows={1}
           disabled={locked}
-          placeholder={`Message (⌘Enter to commit on "${repo.branch}")`}
+          placeholder={touch ? 'Message' : `Message (⌘Enter to commit on "${repo.branch}")`}
           className="field-sizing-content max-h-40 min-h-[26px] w-full resize-none overflow-hidden rounded-[4px] placeholder-shown:whitespace-nowrap placeholder:text-ellipsis [&:not(:placeholder-shown)]:overflow-auto border border-border bg-wash px-2 py-[3px] text-[13px] leading-[18px] text-foreground outline-none placeholder:text-fg-faint focus:border-[#0078d4] disabled:opacity-60"
         />
         {changes.size > 0 ? (
@@ -443,7 +470,9 @@ function RepoChanges({
               <MenuItem onSelect={() => void commit()}>Commit</MenuItem>
               <MenuItem onSelect={() => void commit(true)}>Commit (Amend)</MenuItem>
               <MenuSeparator />
-              <MenuItem onSelect={() => void commit(false, 'push')}>Commit &amp; Push</MenuItem>
+              <MenuItem onSelect={() => void commit(false, 'push')} disabled={!remote}>
+                Commit &amp; Push
+              </MenuItem>
               <MenuItem onSelect={() => void commit(false, 'sync')} disabled={!repo.upstream}>
                 Commit &amp; Sync
               </MenuItem>
@@ -599,6 +628,7 @@ function MoreMenu({
 }) {
   const [sub, setSub] = useState<string | null>(null)
   const noStash = !repo.stashes.length
+  const noRemote = !repo.remotes.length
   const check = (on: boolean) => (on ? <IconCheck className="size-3.5" /> : undefined)
   return (
     <Menu
@@ -611,7 +641,9 @@ function MoreMenu({
         </ToolButton>
       )}
     >
-      <Item setSub={setSub} onSelect={() => setView({ ...view, tree: !view.tree })}>{view.tree ? 'View as List' : 'View as Tree'}</Item>
+      <Item setSub={setSub} onSelect={() => setView({ ...view, tree: !view.tree })}>
+        {view.tree ? 'View as List' : 'View as Tree'}
+      </Item>
       <Side sub={sub} setSub={setSub} id="view" label="View & Sort">
         <MenuItem onSelect={() => setView({ ...view, tree: false })} hint={check(!view.tree)}>
           View as List
@@ -631,16 +663,16 @@ function MoreMenu({
         </MenuItem>
       </Side>
       <MenuSeparator />
-      <Item setSub={setSub} onSelect={() => more.pull()} off={disabled}>
+      <Item setSub={setSub} onSelect={() => more.pull()} off={disabled || noRemote}>
         Pull
       </Item>
-      <Item setSub={setSub} onSelect={() => more.push()} off={disabled}>
+      <Item setSub={setSub} onSelect={() => more.push()} off={disabled || noRemote}>
         Push
       </Item>
       <Item setSub={setSub} onSelect={actions.checkout} off={disabled}>
         Checkout to…
       </Item>
-      <Item setSub={setSub} onSelect={more.fetch} off={disabled}>
+      <Item setSub={setSub} onSelect={more.fetch} off={disabled || noRemote}>
         Fetch
       </Item>
       <MenuSeparator />
@@ -653,7 +685,9 @@ function MoreMenu({
           <Side sub={sub} setSub={setSub} id="commit" label="Commit">
             <MenuItem onSelect={() => void actions.commit()}>Commit</MenuItem>
             <MenuItem onSelect={() => void actions.commit(true)}>Commit (Amend)</MenuItem>
-            <MenuItem onSelect={() => void actions.commit(false, 'push')}>Commit &amp; Push</MenuItem>
+            <MenuItem onSelect={() => void actions.commit(false, 'push')} disabled={noRemote}>
+              Commit &amp; Push
+            </MenuItem>
             <MenuItem onSelect={() => void actions.commit(false, 'sync')} disabled={!repo.upstream}>
               Commit &amp; Sync
             </MenuItem>
@@ -675,7 +709,9 @@ function MoreMenu({
             </MenuItem>
           </Side>
           <Side sub={sub} setSub={setSub} id="pullpush" label="Pull, Push">
-            <MenuItem onSelect={() => void more.sync()}>Sync</MenuItem>
+            <MenuItem onSelect={() => void more.sync()} disabled={noRemote}>
+              Sync
+            </MenuItem>
             <MenuSeparator />
             <MenuItem onSelect={() => void more.pull()} disabled={!repo.upstream}>
               Pull
@@ -684,12 +720,16 @@ function MoreMenu({
               Pull (Rebase)
             </MenuItem>
             <MenuSeparator />
-            <MenuItem onSelect={() => void more.push()}>Push</MenuItem>
-            <MenuItem onSelect={() => void more.push(true)} danger>
+            <MenuItem onSelect={() => void more.push()} disabled={noRemote}>
+              Push
+            </MenuItem>
+            <MenuItem onSelect={() => void more.push(true)} disabled={noRemote} danger>
               Push (Force)
             </MenuItem>
             <MenuSeparator />
-            <MenuItem onSelect={() => void more.fetch()}>Fetch</MenuItem>
+            <MenuItem onSelect={() => void more.fetch()} disabled={noRemote}>
+              Fetch
+            </MenuItem>
           </Side>
           <Side sub={sub} setSub={setSub} id="branch" label="Branch">
             <MenuItem onSelect={() => void actions.merge()}>Merge…</MenuItem>
@@ -703,7 +743,7 @@ function MoreMenu({
               Delete Branch…
             </MenuItem>
             <MenuSeparator />
-            <MenuItem onSelect={() => void more.push()} disabled={!!repo.upstream}>
+            <MenuItem onSelect={() => void more.push()} disabled={!!repo.upstream || noRemote}>
               Publish Branch
             </MenuItem>
           </Side>
@@ -747,16 +787,20 @@ function MoreMenu({
               Delete Tag…
             </MenuItem>
             <MenuSeparator />
-            <MenuItem onSelect={onPushTags} disabled={!repo.tags.length}>
+            <MenuItem onSelect={onPushTags} disabled={!repo.tags.length || noRemote}>
               Push Tags
             </MenuItem>
           </Side>
           <MenuSeparator />
         </>
       )}
-      <Item setSub={setSub} onSelect={onShowGraph}>Show Commit Graph</Item>
+      <Item setSub={setSub} onSelect={onShowGraph}>
+        Show Commit Graph
+      </Item>
       <MenuSeparator />
-      <Item setSub={setSub} onSelect={onShowOutput}>Show Git Output</Item>
+      <Item setSub={setSub} onSelect={onShowOutput}>
+        Show Git Output
+      </Item>
     </Menu>
   )
 }
@@ -1035,7 +1079,11 @@ function ChangesGroup({
                     className="flex h-[22px] w-full items-center gap-1 pr-2 text-left hover:bg-wash focus-visible:outline-offset-[-2px]"
                   >
                     <IconChevronRight className={`size-4 shrink-0 text-fg-muted ${shut ? '' : 'rotate-90'}`} />
-                    {shut ? <IconFolder className="size-4 shrink-0 text-fg-muted" /> : <IconFolderOpen className="size-4 shrink-0 text-fg-muted" />}
+                    {shut ? (
+                      <IconFolder className="size-4 shrink-0 text-fg-muted" />
+                    ) : (
+                      <IconFolderOpen className="size-4 shrink-0 text-fg-muted" />
+                    )}
                     <span className="truncate">{row.name}</span>
                   </button>
                 </li>
@@ -1062,7 +1110,9 @@ function ChangesGroup({
                 >
                   <EntryIcon name={name} />
                   <span className={`shrink-0 truncate ${style.className} ${deleted ? 'line-through' : ''}`}>{name}</span>
-                  {!view.tree && <span className="min-w-0 flex-1 truncate text-[12px] text-fg-faint">{slash > 0 ? row.path.slice(0, slash) : ''}</span>}
+                  {!view.tree && (
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-fg-faint">{slash > 0 ? row.path.slice(0, slash) : ''}</span>
+                  )}
                 </button>
                 <span className="hidden items-center group-hover/row:flex touch:flex">
                   {!deleted && (
@@ -1118,7 +1168,13 @@ function Graph({ repos, open, onOpenChange }: { repos: GitRepoState[]; open: boo
       return next
     })
   return (
-    <Section title="Graph" sticky open={open} onOpenChange={onOpenChange} className="max-h-[45%] shrink-0 overflow-auto border-t border-border pb-1">
+    <Section
+      title="Graph"
+      sticky
+      open={open}
+      onOpenChange={onOpenChange}
+      className="max-h-[45%] shrink-0 overflow-auto border-t border-border pb-1"
+    >
       {repos.map((repo) => (
         <div key={repo.fullName}>
           {repos.length > 1 && (
@@ -1172,7 +1228,12 @@ function CommitRow({
 }) {
   const when = new Date(commit.time * 1000).toLocaleString()
   return (
-    <GraphRow dot={head ? 'head' : pushed ? 'pushed' : 'local'} first={first} last={last} title={`${commit.short} · ${commit.author} · ${when}\n\n${commit.subject}`}>
+    <GraphRow
+      dot={head ? 'head' : pushed ? 'pushed' : 'local'}
+      first={first}
+      last={last}
+      title={`${commit.short} · ${commit.author} · ${when}\n\n${commit.subject}`}
+    >
       <span className={`min-w-0 truncate ${head ? 'font-semibold' : ''}`}>{commit.subject}</span>
       {commit.refs.map((ref) => (
         <RefBadge key={ref} name={ref} />
@@ -1230,4 +1291,3 @@ function RefBadge({ name }: { name: string }) {
     </span>
   )
 }
-

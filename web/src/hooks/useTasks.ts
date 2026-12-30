@@ -1,8 +1,18 @@
-import { keepPreviousData, useMutation, useMutationState, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import type { AccessMode, RequestReply, RunState } from '@lunal/shared'
 import { retryWhileWaking, wakingRetryDelay } from '@/lib/waking'
 import api from '@/lib/api'
+import { showInThreadFilter } from '@/lib/threadFilter'
+import { forgetLayout, type ServerLayout } from '@/lib/taskLayout'
 import type { Sandbox } from '@/hooks/useProviders'
 import type { AttachmentInfo, AttachmentPayload } from '@/components/tasks/Attachments'
 
@@ -32,7 +42,8 @@ export interface TaskSummary {
 }
 
 export type AgentStep =
-  { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; summary: string; status: 'running' | 'done' | 'error' }
+  | { type: 'text'; text: string }
+  | { type: 'tool'; id: string; name: string; summary: string; status: 'running' | 'done' | 'error' }
 
 export interface TaskMessage {
   id: string
@@ -46,7 +57,7 @@ export interface TaskMessage {
   output: string | null
   /** What the agent did, from before runs. */
   steps: AgentStep[] | null
-  /** The agent's run: saved a few times a second while it runs, live through useLiveRun. */
+  /** The agent's run: saved a few times a second while it runs, streamed live to the active reply. */
   run: RunState | null
   error: string | null
   durationMs: number | null
@@ -83,6 +94,8 @@ export interface Task extends TaskSummary {
   environmentId: string | null
   size: string | null
   effort: string | null
+  /** What its page had open last (absent on one made here a moment ago). */
+  layout?: ServerLayout | null
   chats: TaskChat[]
   messages: TaskMessage[]
 }
@@ -106,21 +119,28 @@ const GIT = { timeout: 300_000 }
 
 /**
  * The task list. With a limit, pinned and running tasks all come back and the limit counts only the
- * rest: ask for one more than you show to know whether there are more.
+ * rest: ask for one more than you show to know whether there are more. With environments, only
+ * the tasks in them.
  */
-export const useTasks = (archived = false, limit?: number) => {
+export const useTasks = (archived = false, limit?: number, environmentIds: string[] = []) => {
   const queryClient = useQueryClient()
+  const environments = environmentIds.join(',')
   return useQuery({
-    queryKey: [...TASKS_KEY, archived, limit ?? 'all'],
+    queryKey: [...TASKS_KEY, archived, limit ?? 'all', environments],
     queryFn: async () => {
-      const list = (await api.get('/tasks', { params: { archived: String(archived), limit } })).data.data as TaskSummary[]
+      const list = (await api.get('/tasks', { params: { archived: String(archived), limit, environments: environments || undefined } }))
+        .data.data as TaskSummary[]
       return archived ? list : withCreating(queryClient, list)
     },
+    // Optimistic changes put a task in every cached list, and the last list stands in while another
+    // filter's loads: narrowed here too.
+    select: (list) => (environments ? list.filter((t) => t.environmentId && environments.split(',').includes(t.environmentId)) : list),
     // Showing more keeps the rows already there while the longer list loads.
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-    // While a task runs, or its agent is still naming it.
-    refetchInterval: (query) => (query.state.data?.some((t) => t.status === 'RUNNING' || t.naming) ? 4000 : false),
+    // While a task runs, or its agent is still naming it. After a failed load, until the server is back.
+    refetchInterval: (query) =>
+      query.state.data?.some((t) => t.status === 'RUNNING' || t.naming) ? 4000 : query.state.status === 'error' ? 10_000 : false,
   })
 }
 
@@ -170,9 +190,17 @@ export const useRefreshTask = (taskId: string) => {
           const chats = task.chats.map((c) => (c.id === reply.chatId ? { ...c, status: (failed ? 'FAILED' : 'IDLE') as TaskStatus } : c))
           return {
             ...task,
-            status: chats.some((c) => c.status === 'RUNNING') ? 'RUNNING' : task.status === 'RUNNING' ? (failed ? 'FAILED' : 'IDLE') : task.status,
+            status: chats.some((c) => c.status === 'RUNNING')
+              ? 'RUNNING'
+              : task.status === 'RUNNING'
+                ? failed
+                  ? 'FAILED'
+                  : 'IDLE'
+                : task.status,
             chats,
-            messages: task.messages.map((m) => (m.id === reply.id ? { ...m, status: failed ? 'FAILED' : 'DONE', phase: null, run: finished.run } : m)),
+            messages: task.messages.map((m) =>
+              m.id === reply.id ? { ...m, status: failed ? 'FAILED' : 'DONE', phase: null, run: finished.run } : m,
+            ),
           }
         })
       }
@@ -266,8 +294,33 @@ const withCreating = (queryClient: QueryClient, list: TaskSummary[]) => {
     const id = (mutation.state.variables as { id?: string } | undefined)?.id
     const task = id && !out.some((t) => t.id === id) ? queryClient.getQueryData<Task>(taskKey(id)) : undefined
     if (!task) continue
-    const { title, status, repoFullName, environmentId, agentCredentialId, sandboxCredentialId, model, archived, pinned, createdAt, updatedAt } = task
-    out = placeTask(out, { id: task.id, title, status, repoFullName, environmentId, agentCredentialId, sandboxCredentialId, model, archived, pinned, createdAt, updatedAt })
+    const {
+      title,
+      status,
+      repoFullName,
+      environmentId,
+      agentCredentialId,
+      sandboxCredentialId,
+      model,
+      archived,
+      pinned,
+      createdAt,
+      updatedAt,
+    } = task
+    out = placeTask(out, {
+      id: task.id,
+      title,
+      status,
+      repoFullName,
+      environmentId,
+      agentCredentialId,
+      sandboxCredentialId,
+      model,
+      archived,
+      pinned,
+      createdAt,
+      updatedAt,
+    })
   }
   return out
 }
@@ -287,6 +340,8 @@ export const useCreateTask = () => {
       environmentId: string
       branch?: string
       size?: string
+      /** macos or windows; Linux when left out. */
+      os?: string
       effort?: string
       prompt: string
       sandboxCredentialId?: string
@@ -313,6 +368,7 @@ export const useCreateTask = () => {
         title: line.length > 80 ? `${line.slice(0, 79)}…` : line,
         status: 'RUNNING',
         repoFullName: input.repoFullName ?? '',
+        environmentId: input.environmentId,
         agentCredentialId: input.agentCredentialId,
         sandboxCredentialId: input.sandboxCredentialId,
         model: input.model ?? null,
@@ -346,10 +402,18 @@ export const useCreateTask = () => {
           },
         ],
         messages: [
-          { ...message, id: `pending-prompt-${input.id}`, role: 'USER', status: 'DONE', content: input.prompt, attachments: input.attachmentInfo },
+          {
+            ...message,
+            id: `pending-prompt-${input.id}`,
+            role: 'USER',
+            status: 'DONE',
+            content: input.prompt,
+            attachments: input.attachmentInfo,
+          },
           { ...message, id: `pending-reply-${input.id}`, role: 'AGENT', status: 'RUNNING', content: '', phase: 'Starting' },
         ],
       })
+      showInThreadFilter(input.environmentId)
       void queryClient.cancelQueries({ queryKey: TASKS_KEY })
       queryClient.setQueriesData<TaskSummary[]>({ queryKey: [...TASKS_KEY, false] }, (list) => (list ? placeTask(list, summary) : list))
     },
@@ -380,6 +444,8 @@ export const useSendMessage = (taskId: string) => {
       attachmentInfo?: AttachmentInfo[]
       /** For a message to a running chat: picked here, so its step in the run can be found. */
       steerId?: string
+      /** With steerId: the agent drops what it's doing for it, instead of getting to it at its next step. */
+      now?: boolean
     }) => {
       const { attachmentInfo: _shown, ...body } = input
       // Sent in a tab the server is still making: it goes once the tab is there.
@@ -406,8 +472,23 @@ export const useSendMessage = (taskId: string) => {
           chats: task.chats.map((c) => (c.id === chatId ? { ...c, status: 'RUNNING' } : c)),
           messages: [
             ...task.messages,
-            { ...message, id: `pending-prompt-${now}`, role: 'USER', status: 'DONE', content: input.prompt, phase: null, attachments: input.attachmentInfo },
-            { ...message, id: `pending-reply-${now}`, role: 'AGENT', status: 'RUNNING', content: '', phase: followUp ? 'Thinking' : 'Starting' },
+            {
+              ...message,
+              id: `pending-prompt-${now}`,
+              role: 'USER',
+              status: 'DONE',
+              content: input.prompt,
+              phase: null,
+              attachments: input.attachmentInfo,
+            },
+            {
+              ...message,
+              id: `pending-reply-${now}`,
+              role: 'AGENT',
+              status: 'RUNNING',
+              content: '',
+              phase: followUp ? 'Thinking' : 'Starting',
+            },
           ],
         }
       })
@@ -431,7 +512,10 @@ const opening = new Map<string, Promise<unknown>>()
 
 /** Tabs opened in the task that the server hasn't made yet: they can't take messages or close yet. */
 export const useNewChats = (taskId: string) =>
-  useMutationState({ filters: { mutationKey: newChatKey(taskId), status: 'pending' }, select: (mutation) => mutation.state.variables as string })
+  useMutationState({
+    filters: { mutationKey: newChatKey(taskId), status: 'pending' },
+    select: (mutation) => mutation.state.variables as string,
+  })
 
 /**
  * Opens a new chat (tab) in the task, under an id from newChatId: the tab
@@ -549,6 +633,7 @@ export const useDeleteTask = () => {
     },
     onError: (_error, taskId, saved) => restore(queryClient, taskId, saved),
     onSuccess: (_, taskId) => {
+      forgetLayout(taskId)
       queryClient.removeQueries({ queryKey: taskKey(taskId) })
       void queryClient.invalidateQueries({ queryKey: TASKS_KEY })
     },

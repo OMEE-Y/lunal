@@ -58,7 +58,6 @@ export const boatProvider: SandboxProvider = {
     defaultTemplate: '',
     capabilities: { portsAtCreate: false, pauseWhenIdle: false, snapshots: false },
     sizes: sizeOptions((id) => (TYPES[id] ? MACHINE_SPECS[id] : 'Not on Boat')),
-    beta: true,
   },
 
   verify: (credentials) =>
@@ -100,6 +99,12 @@ export const boatProvider: SandboxProvider = {
       if (!('stdout' in result)) throw new Error('Boat started the command in the background instead of running it.')
       if (result.timedOut) throw Object.assign(new Error('The command ran out of time.'), { name: 'TimeoutError' })
       return { exitCode: result.exitCode ?? -1, stdout: truncateOutput(result.stdout), stderr: truncateOutput(result.stderr) }
+    }),
+
+  getBrowserUrl: (credentials, externalId, port) =>
+    call(async () => {
+      const hosted = await api(credentials).hostPort({ sandboxId: externalId, hostPortRequest: { port, _public: true, title: 'Lunal' } })
+      return hosted.url ? { url: hosted.url } : null
     }),
 
   // Resumes an archived sandbox and pushes its TTL out.

@@ -7,6 +7,7 @@ import { callDaemon, daemonStatus } from './daemon-gateway.js'
 import { callSandbox } from './daemon-service.js'
 import { environmentRepoScripts, environmentVars, splitRepoFolderKey } from './environment-service.js'
 import { sandboxRepos } from './repo-service.js'
+import { liveSharedVars } from './sandbox-vars.js'
 import { INSTALL_MARKER } from './snapshot-service.js'
 
 /*
@@ -24,11 +25,13 @@ import { INSTALL_MARKER } from './snapshot-service.js'
  */
 
 /** Commands run again on their own: servers and watchers, which were left running. */
-const SERVER = /\b(dev|serve|server|start|preview|watch)\b|\b(uvicorn|gunicorn|nodemon|hypercorn|jupyter)\b|\bflask run\b|\brails (s|server)\b|http\.server|\bcompose up\b/i
+const SERVER =
+  /\b(dev|serve|server|start|preview|watch)\b|\b(uvicorn|gunicorn|nodemon|hypercorn|jupyter)\b|\bflask run\b|\brails (s|server)\b|http\.server|\bcompose up\b/i
 /** …unless they could change something outside the sandbox or delete things: those wait for the user. */
 const RISKY = /\b(rm|deploy|publish|push|migrate|reset|drop|delete|destroy|release|kill)\b/i
 
-const NOTE = '\r\n\x1b[0m\x1b[?1049l\x1b[2m── Your sandbox was saved and started again. This is a new shell in the same folder. ──\x1b[0m\r\n'
+const NOTE =
+  '\r\n\x1b[0m\x1b[?1049l\x1b[2m── Your sandbox was saved and started again. This is a new shell in the same folder. ──\x1b[0m\r\n'
 
 /** A UUID from a name, so a start script's terminal keeps the same id (and browser tab) from one sandbox to the next. */
 const stableId = (name: string) => {
@@ -59,6 +62,7 @@ export const reopenTerminals = async (userId: string, taskId: string, sandbox: S
   const saved = savedList(task?.savedTerminals ?? null)
   if (!saved.length) return
   await prisma.task.update({ where: { id: taskId }, data: { savedTerminals: Prisma.DbNull } })
+  const env = await liveSharedVars(sandbox.id).catch(() => ({}))
   for (const terminal of saved) {
     const command = terminal.command?.trim() || undefined
     const history = Buffer.concat([Buffer.from(terminal.history ?? '', 'base64'), Buffer.from(NOTE)]).toString('base64')
@@ -67,6 +71,7 @@ export const reopenTerminals = async (userId: string, taskId: string, sandbox: S
       cols: 120,
       rows: 30,
       cwd: terminal.cwd ?? sandbox.repoPath ?? undefined,
+      env,
       history,
       run: command,
       enter: !!command && SERVER.test(command) && !RISKY.test(command),
@@ -106,7 +111,7 @@ export const runStartScripts = async (userId: string, taskId: string, sandbox: S
   if (!environment) return
   const steps = startSteps(sandbox, environment)
   if (!steps.length) return
-  const env = environmentVars(environment)
+  const env = { ...(await liveSharedVars(sandbox.id).catch(() => ({}))), ...environmentVars(environment) }
   for (const [i, step] of steps.entries()) {
     const single = !step.script.trim().includes('\n')
     let run = step.script.trim()
@@ -126,6 +131,8 @@ export const runStartScripts = async (userId: string, taskId: string, sandbox: S
       run,
       waitFor: INSTALL_MARKER,
       once: true,
-    }).catch((error: unknown) => console.warn('[terminal] start script failed', taskId, step.key, error instanceof Error ? error.message : error))
+    }).catch((error: unknown) =>
+      console.warn('[terminal] start script failed', taskId, step.key, error instanceof Error ? error.message : error),
+    )
   }
 }

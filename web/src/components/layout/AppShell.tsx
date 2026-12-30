@@ -1,19 +1,24 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { IconMenu, IconPanelLeftOpen } from '@/icons'
+import StudentDialog from '@/components/billing/StudentDialog'
+import TiunLicenseSync from '@/components/billing/TiunLicenseSync'
 import Sidebar from '@/components/layout/Sidebar'
 import CommandPaletteHost, { openCommandPalette, openThreadSearch } from '@/components/layout/CommandPalette'
 import SettingsSidebar from '@/components/settings/SettingsSidebar'
 import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import QuickInputHost from '@/components/tasks/QuickInput'
-import TiunLicenseSync from '@/components/billing/TiunLicenseSync'
+import SidebarResizer from '@/components/tasks/SidebarResizer'
 import { useSettings } from '@/hooks/useSettings'
 import { useCommands } from '@/lib/shortcuts/dispatcher'
 import { setKeybindingOverrides, useShortcutHint } from '@/lib/shortcuts/store'
+import { MAIN_SIDEBAR } from '@/lib/sidebarWidth'
 
 const COLLAPSED_KEY = 'sidebar-collapsed'
+/** As dragged, but never so wide that a narrower window's page has no room. */
+const SIDEBAR_WIDTH_CLASS = 'w-[min(var(--sidebar-width),40vw)]'
 
 /** What the shell gives its pages. */
 export interface ShellContext {
@@ -22,6 +27,9 @@ export interface ShellContext {
   openMenu: () => void
 }
 
+/** A bigger icon than a button's usual 17px: it stands alone at the top. */
+const MENU_ICON_CLASS = '[--icon:23px]'
+
 /**
  * Phones: the button that opens the sidebar's drawer. The shell shows it in a bar
  * of its own above most pages; a page with a header of its own (a task) puts it there.
@@ -29,7 +37,7 @@ export interface ShellContext {
 export function MenuButton({ className }: { className?: string }) {
   const { openMenu } = useOutletContext<ShellContext>()
   return (
-    <IconButton label="Open menu" size="md" onClick={openMenu} className={cx('shrink-0 md:hidden', className)}>
+    <IconButton label="Open menu" size="md" onClick={openMenu} className={cx(MENU_ICON_CLASS, 'shrink-0 md:hidden', className)}>
       <IconMenu />
     </IconButton>
   )
@@ -46,6 +54,8 @@ const readCollapsed = () => {
 /** Sidebar + page. Desktop: collapsible column. Mobile: slide-over drawer. */
 export default function AppShell() {
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [sidebarWidth, setSidebarWidth] = useState(MAIN_SIDEBAR.read)
+  const [resizing, setResizing] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
   const openMenu = useCallback(() => setDrawerOpen(true), [])
@@ -53,6 +63,8 @@ export default function AppShell() {
   // In settings, the sidebar is settings' own; its back arrow returns to where you came from.
   const inSettings = location.pathname.startsWith('/settings')
   // A task's header holds the menu button on phones, so the shell's bar would only waste a row.
+  // The new task page's background (and onboarding's, the same page behind it) fills the screen, so the button floats over it.
+  const floatingMenuButton = /^\/(tasks\/new|onboarding)$/.test(location.pathname)
   const ownMenuButton = /^\/tasks\/(?!new$)[^/]+$/.test(location.pathname)
 
   // Whether the page scrolls further up or down: the fades show where it does.
@@ -117,7 +129,9 @@ export default function AppShell() {
     'task.new': () => void navigate('/tasks/new'),
     // The message box showing on this page (the new task page's, or the open chat's).
     'chat.focusComposer': () => {
-      const box = [...document.querySelectorAll<HTMLTextAreaElement>('[data-composer] textarea')].find((el) => el.offsetParent && !el.disabled)
+      const box = [...document.querySelectorAll<HTMLTextAreaElement>('[data-composer] textarea')].find(
+        (el) => el.offsetParent && !el.disabled,
+      )
       if (!box) return false
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
@@ -141,18 +155,33 @@ export default function AppShell() {
     // inset, rounded panel beside it. Phones: the page fills the screen.
     <div className="flex h-dvh overflow-hidden bg-background md:bg-sidebar">
       {/* Slides shut: the column narrows while the sidebar keeps its width, clipped. */}
-      <aside
-        className={cx(
-          'hidden shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-soft select-none motion-reduce:transition-none md:block',
-          collapsed ? 'w-0 opacity-0' : 'w-64',
-        )}
-        inert={collapsed}
-        aria-hidden={collapsed || undefined}
+      <div
+        className="relative hidden shrink-0 md:block"
+        style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
+        data-sidebar-width
       >
-        <div className="h-full w-64">
-          {inSettings ? <SettingsSidebar backTo={backTo} onCollapse={() => setCollapsed(true)} /> : <Sidebar onCollapse={() => setCollapsed(true)} />}
-        </div>
-      </aside>
+        <aside
+          className={cx(
+            'h-full overflow-hidden select-none',
+            // Only opening and closing slide; a drag follows at once.
+            resizing ? 'transition-none' : 'transition-[width,opacity] duration-300 ease-soft motion-reduce:transition-none',
+            collapsed ? 'w-0 opacity-0' : SIDEBAR_WIDTH_CLASS,
+          )}
+          inert={collapsed}
+          aria-hidden={collapsed || undefined}
+        >
+          <div className={cx('h-full', SIDEBAR_WIDTH_CLASS)}>
+            {inSettings ? (
+              <SettingsSidebar backTo={backTo} onCollapse={() => setCollapsed(true)} />
+            ) : (
+              <Sidebar onCollapse={() => setCollapsed(true)} />
+            )}
+          </div>
+        </aside>
+        {!collapsed && (
+          <SidebarResizer edge="right" limits={MAIN_SIDEBAR} width={sidebarWidth} onResize={setSidebarWidth} onDragChange={setResizing} />
+        )}
+      </div>
 
       <AnimatePresence>
         {drawerOpen && (
@@ -194,8 +223,8 @@ export default function AppShell() {
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:rounded-xl md:shadow-card">
           {!ownMenuButton && (
-            <div className="flex h-12 shrink-0 items-center px-2 md:hidden">
-              <IconButton label="Open menu" size="md" onClick={openMenu}>
+            <div className={cx('flex h-12 shrink-0 items-center px-2 md:hidden', floatingMenuButton && 'absolute top-0 left-0 z-30')}>
+              <IconButton label="Open menu" size="md" onClick={openMenu} className={MENU_ICON_CLASS}>
                 <IconMenu />
               </IconButton>
             </div>
@@ -211,7 +240,7 @@ export default function AppShell() {
             </IconButton>
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <main ref={mainRef} onScroll={measureEdges} className="min-h-0 flex-1 overflow-y-auto">
+            <main ref={mainRef} onScroll={measureEdges} className={cx('min-h-0 flex-1 overflow-y-auto', inSettings && 'roomy')}>
               <Outlet context={{ sidebarCollapsed: collapsed, openMenu } satisfies ShellContext} />
             </main>
             {/* Every page fades at an edge while there's more to scroll that way (none shows on a page that doesn't scroll). */}
@@ -232,8 +261,9 @@ export default function AppShell() {
           </div>
         </div>
       </div>
-      <QuickInputHost />
+      <StudentDialog />
       <TiunLicenseSync />
+      <QuickInputHost />
       <CommandPaletteHost onOpen={closeDrawer} />
     </div>
   )

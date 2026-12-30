@@ -57,7 +57,6 @@ export const superserveProvider: SandboxProvider = {
     capabilities: { portsAtCreate: false, pauseWhenIdle: true, snapshots: true },
     // Sized by the template.
     sizes: [],
-    beta: true,
   },
 
   verify: (credentials) =>
@@ -73,7 +72,9 @@ export const superserveProvider: SandboxProvider = {
         ...(input.snapshot ? { fromSnapshot: input.snapshot } : { fromTemplate: input.template || TEMPLATE }),
         envVars: input.env,
         metadata: input.labels,
-        ...(input.pauseWhenIdle ? { idleTimeoutSeconds: Math.ceil(input.timeoutMs / 1000) } : { timeoutSeconds: Math.ceil(input.timeoutMs / 1000) }),
+        ...(input.pauseWhenIdle
+          ? { idleTimeoutSeconds: Math.ceil(input.timeoutMs / 1000) }
+          : { timeoutSeconds: Math.ceil(input.timeoutMs / 1000) }),
       })
       return { externalId: sandbox.id, state: 'RUNNING' as const }
     }),
@@ -81,7 +82,9 @@ export const superserveProvider: SandboxProvider = {
   getState: (credentials, externalId) =>
     call(async () => {
       try {
-        return toState((await Sandbox.connect(externalId, options(credentials))).status)
+        // From the list: connecting would wake a paused one, just to ask.
+        const found = (await Sandbox.list(options(credentials))).find((sandbox) => sandbox.id === externalId)
+        return found ? toState(found.status) : 'TERMINATED'
       } catch (error) {
         if (isGone(error)) return 'TERMINATED'
         throw error
@@ -94,6 +97,13 @@ export const superserveProvider: SandboxProvider = {
       const sandbox = await Sandbox.connect(externalId, options(credentials))
       const result = await sandbox.commands.run(input.command, { cwd: input.cwd, env: input.env, timeoutMs: input.timeoutMs })
       return { exitCode: result.exitCode, stdout: truncateOutput(result.stdout), stderr: truncateOutput(result.stderr) }
+    }),
+
+  getBrowserUrl: (credentials, externalId, port) =>
+    call(async () => {
+      const sandbox = await Sandbox.connect(externalId, options(credentials))
+      await sandbox.publishPreviewPort(port, { access: 'public' })
+      return { url: sandbox.getPreviewUrl(port) }
     }),
 
   keepAwake: (credentials, externalId) =>

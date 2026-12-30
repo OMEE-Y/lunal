@@ -5,7 +5,8 @@
 # sandboxes that lack it or run an older one (core/src/services/daemon-binary.ts).
 # Needs the R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET
 # secrets for that; without them only the image is built. Runs when the daemon
-# or the image changes, or by hand.
+# or the image changes, by hand, and twice a week: the agents in the image are
+# updated in each new sandbox once they're a week old, which is slow.
 name: Sandbox image
 
 on:
@@ -15,30 +16,47 @@ on:
       - daemon/**
       - shared/**
       - core/sandbox-image/**
-      - core/sandbox-image/Dockerfile.dockerignore
       - .github/workflows/sandbox-image.yml
+      - .github/scripts/check-sandbox-revision.sh
+  schedule:
+    - cron: '23 4 * * 1,4'
   workflow_dispatch:
 
 concurrency:
   group: sandbox-image
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  packages: write
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - name: Verify the revision before compiling
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          bash .github/scripts/check-sandbox-revision.sh "$GITHUB_SHA" FETCH_HEAD
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
 
@@ -49,6 +67,14 @@ jobs:
           pnpm --filter daemon compile:linux-arm64
           pnpm --filter daemon compile:linux-x64-musl
           pnpm --filter daemon compile:linux-arm64-musl
+          pnpm --filter daemon compile:darwin-arm64
+          pnpm --filter daemon compile:darwin-x64
+          pnpm --filter daemon compile:windows-x64
+
+      - name: Verify the publish revision
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          bash .github/scripts/check-sandbox-revision.sh "$GITHUB_SHA" FETCH_HEAD
 
       - name: Publish the daemon to R2
         env:
@@ -56,6 +82,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          VERSIONED_DAEMON: ${{ vars.R2_VERSIONED_DAEMON }}
           AWS_DEFAULT_REGION: auto
           # R2 takes only the checksums it asks for.
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
@@ -63,36 +90,73 @@ jobs:
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ]; then echo "No R2 secrets: skipping."; exit 0; fi
           endpoint="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
-          hashes=""
-          for target in linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl; do
-            aws s3 cp "daemon/dist/lunal-daemon-$target" "s3://$R2_BUCKET/daemon/lunal-daemon-$target" --endpoint-url "$endpoint" --content-type application/octet-stream
-            hashes="$hashes${hashes:+,}\"$target\":\"$(sha256sum "daemon/dist/lunal-daemon-$target" | cut -c1-64)\""
+          prefix="daemon/$GITHUB_SHA"
+          manifest="$RUNNER_TEMP/daemon-manifest.json"
+          jq -n --arg build "$GITHUB_SHA" '{build: $build, sha256: {}}' > "$manifest"
+          for target in linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl darwin-arm64 darwin-x64 windows-x64; do
+            binary="daemon/dist/lunal-daemon-$target"
+            if [[ "$target" == windows-* ]]; then binary="$binary.exe"; fi
+            key="$prefix/lunal-daemon-$target"
+            local_hash=$(sha256sum "$binary" | cut -c1-64)
+            if [[ "$VERSIONED_DAEMON" != true ]]; then
+              hash="$local_hash"
+              aws s3 cp "$binary" "s3://$R2_BUCKET/daemon/lunal-daemon-$target" --endpoint-url "$endpoint" --content-type application/octet-stream
+            elif ! hash=$(aws s3api head-object --bucket "$R2_BUCKET" --endpoint-url "$endpoint" \
+              --key "$key" --query Metadata.sha256 --output text); then
+              hash="$local_hash"
+              aws s3api put-object --bucket "$R2_BUCKET" --endpoint-url "$endpoint" \
+                --key "$key" --body "$binary" --if-none-match '*' \
+                --content-type application/octet-stream --metadata "sha256=$hash"
+            fi
+            if [[ ! "$hash" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Missing SHA-256 metadata for $key."
+              exit 1
+            fi
+            if [[ "$hash" != "$local_hash" ]]; then
+              # A retry must bake the same bytes already recorded for this build.
+              aws s3 cp "s3://$R2_BUCKET/$key" "$binary" --endpoint-url "$endpoint"
+              if [[ "$(sha256sum "$binary" | cut -c1-64)" != "$hash" ]]; then
+                echo "::error::Stored daemon checksum does not match $key."
+                exit 1
+              fi
+            fi
+            jq --arg target "$target" --arg hash "$hash" '.sha256[$target] = $hash' "$manifest" > "$manifest.tmp"
+            mv "$manifest.tmp" "$manifest"
           done
-          # The manifest last, so it never names binaries that aren't there yet.
-          printf '{"build":"%s","sha256":{%s}}' "$GITHUB_SHA" "$hashes" > manifest.json
-          aws s3 cp manifest.json "s3://$R2_BUCKET/daemon/manifest.json" --endpoint-url "$endpoint" --content-type application/json
+          if [[ "$VERSIONED_DAEMON" != true ]]; then
+            aws s3 cp "$manifest" "s3://$R2_BUCKET/daemon/manifest.json" --endpoint-url "$endpoint" --content-type application/json
+            exit 0
+          fi
+          # The first manifest marks this bundle complete. Publish the current pointer last.
+          aws s3 cp "$manifest" "s3://$R2_BUCKET/$prefix/manifest.json" --endpoint-url "$endpoint" --content-type application/json
+          aws s3 cp "$manifest" "s3://$R2_BUCKET/daemon/manifest-v2.json" --endpoint-url "$endpoint" --content-type application/json
 
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}/sandbox
           tags: |
             type=raw,value=latest
             type=sha,format=short
 
-      - uses: docker/build-push-action@v6
+      # The same from Monday to Wednesday, and from Thursday on: builds in between reuse the agents' layer.
+      - id: agents
+        run: echo "of=$(date -u +%G-%V)-$(( $(date -u +%u) >= 4 ))" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: core/sandbox-image/Dockerfile
           platforms: linux/amd64
           push: true
+          build-args: AGENTS_OF=${{ steps.agents.outputs.of }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

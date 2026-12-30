@@ -18,6 +18,7 @@ const READY_TIMEOUT_MS = 3 * 60_000
 interface Instance {
   id: string
   status: 'pending' | 'ready' | 'paused' | 'saving' | 'error'
+  networking?: { http_services?: { name: string; port: number; url: string }[] }
 }
 
 const call = <T>(fn: () => Promise<T>) => withProviderErrors(ID, classifyHttp, fn)
@@ -53,7 +54,6 @@ export const morphProvider: SandboxProvider = {
     defaultTemplate: BASE_IMAGE,
     capabilities: { portsAtCreate: false, pauseWhenIdle: true, snapshots: true },
     sizes: sizeOptions(),
-    beta: true,
   },
 
   verify: (credentials) =>
@@ -112,12 +112,24 @@ export const morphProvider: SandboxProvider = {
 
   exec: (credentials, externalId, input) =>
     call(async () => {
-      const result = await api(credentials)<{ exit_code: number; stdout: string; stderr: string }>(
-        'POST',
-        `/instance/${externalId}/exec`,
-        { body: { command: ['/bin/sh', '-c', shellScript(input)] }, timeoutMs: input.timeoutMs + 30_000 },
-      )
+      const result = await api(credentials)<{ exit_code: number; stdout: string; stderr: string }>('POST', `/instance/${externalId}/exec`, {
+        body: { command: ['/bin/sh', '-c', shellScript(input)] },
+        timeoutMs: input.timeoutMs + 30_000,
+      })
       return { exitCode: result.exit_code, stdout: truncateOutput(result.stdout ?? ''), stderr: truncateOutput(result.stderr ?? '') }
+    }),
+
+  getBrowserUrl: (credentials, externalId, port) =>
+    call(async () => {
+      const request = api(credentials)
+      const find = async () =>
+        (await request<Instance>('GET', `/instance/${externalId}`)).networking?.http_services?.find((service) => service.port === port)
+      let service = await find()
+      if (!service) {
+        await request('POST', `/instance/${externalId}/http`, { body: { name: 'lunal', port } })
+        service = await find()
+      }
+      return service ? { url: service.url } : null
     }),
 
   keepAwake: (credentials, externalId, timeoutMs) =>
@@ -132,7 +144,15 @@ export const morphProvider: SandboxProvider = {
     }),
 
   snapshot: (credentials, externalId) =>
-    call(async () => (await api(credentials)<{ id: string }>('POST', `/instance/${externalId}/snapshot`, { body: { metadata: {} }, timeoutMs: 10 * 60_000 })).id),
+    call(
+      async () =>
+        (
+          await api(credentials)<{ id: string }>('POST', `/instance/${externalId}/snapshot`, {
+            body: { metadata: {} },
+            timeoutMs: 10 * 60_000,
+          })
+        ).id,
+    ),
 
   deleteSnapshot: (credentials, snapshotId) =>
     call(async () => {

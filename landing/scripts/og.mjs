@@ -16,6 +16,9 @@ const { agents } = await import(pathToFileURL(join(landing, 'src/lib/marks.ts'))
 const font = pathToFileURL(join(landing, 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')).href
 const logo = `data:image/png;base64,${readFileSync(join(landing, 'public/logo.png')).toString('base64')}`
 
+// The hero's painted ceiling, a little stronger than on the page so it still shows in a small preview.
+const ceiling = pathToFileURL(join(landing, 'src/assets/ceiling.webp')).href
+
 // A plain charcoal, a step lighter than the page's dark mode.
 const c = { bg: '#131315', ink: '#ededed', text: '#c8c8cc', muted: '#8b8b92', surface: '#1c1c1f', border: '#2d2d32' }
 
@@ -23,7 +26,9 @@ const mark = (name, size) => {
   const m = agents.find((a) => a.name === name)
   return `<svg viewBox="${m.viewBox ?? '0 0 24 24'}" width="${size}" height="${size}" style="color:${m.color ?? c.ink};flex:none"><path d="${m.path}" fill="currentColor"${m.evenodd ? ' fill-rule="evenodd"' : ''}/></svg>`
 }
-const chips = ['Claude Code', 'Codex', 'Gemini', 'Cursor', 'Copilot', 'OpenCode'].map((n) => `<span class="chip">${mark(n, 26)}</span>`).join('')
+const chips = ['Claude Code', 'Codex', 'Gemini', 'Cursor', 'Copilot', 'OpenCode']
+  .map((n) => `<span class="chip">${mark(n, 26)}</span>`)
+  .join('')
 
 const html = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -32,6 +37,7 @@ const html = `<!doctype html>
 html, body { width: 1200px; height: 630px; overflow: hidden; }
 body { font-family: Inter, sans-serif; background: ${c.bg}; color: ${c.ink}; -webkit-font-smoothing: antialiased;
   display: flex; flex-direction: column; justify-content: center; padding-left: 214px; }
+body::before { content: ''; position: absolute; inset: 0; z-index: -1; background: url(${ceiling}) top / cover; opacity: 0.2; }
 .lockup { display: flex; align-items: center; gap: 36px; }
 .lockup img { width: 168px; height: 168px; border-radius: 40px; }
 .lockup span { font-size: 196px; line-height: 1; font-weight: 700; letter-spacing: -0.055em; margin-top: -12px; }
@@ -47,8 +53,18 @@ p { margin-top: 40px; max-width: 790px; font-size: 32px; line-height: 1.35; colo
 
 const page = join(mkdtempSync(join(tmpdir(), 'lunal-og-')), 'og.html')
 writeFileSync(page, html)
-execFileSync(chrome, [
-  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
-  '--window-size=1200,630', `--screenshot=${out}`, '--virtual-time-budget=2000', pathToFileURL(page).href,
-], { stdio: 'ignore' })
+execFileSync(
+  chrome,
+  [
+    '--headless=new',
+    '--disable-gpu',
+    '--hide-scrollbars',
+    '--force-device-scale-factor=1',
+    '--window-size=1200,630',
+    `--screenshot=${out}`,
+    '--virtual-time-budget=2000',
+    pathToFileURL(page).href,
+  ],
+  { stdio: 'ignore' },
+)
 console.log(out)

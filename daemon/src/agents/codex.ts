@@ -1,10 +1,33 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AccessMode, AgentCommand, AgentLimits, AgentModel, FileChange, LimitWindow, PromptPart, RequestReply, StepBody, TodoItem } from '@lunal/shared'
+import type {
+  AccessMode,
+  AgentCommand,
+  AgentLimits,
+  AgentModel,
+  FileChange,
+  LimitWindow,
+  PromptPart,
+  RequestReply,
+  StepBody,
+  TodoItem,
+} from '@lunal/shared'
 import { VERSION } from '../config.ts'
-import { promptText, reason, Requests, type Driver, type DriverFactory, type Emit, type RunOutcome, type RunRequest } from './driver.ts'
+import {
+  afterwards,
+  promptText,
+  reason,
+  Requests,
+  type Driver,
+  type DriverFactory,
+  type Emit,
+  type RunOutcome,
+  type RunRequest,
+} from './driver.ts'
 import { LineRpc, RpcError, spawnAgent } from './line-rpc.ts'
+import { describeLunalTool, goesAhead, lunalStep, SERVER } from './lunal-tools.ts'
+import { ToolBridge } from './tool-bridge.ts'
 
 /*
  * Codex, through its own server: `codex app-server`, JSON-RPC over stdio.
@@ -21,20 +44,45 @@ const windowOf = (raw: unknown, fallback: string): LimitWindow | null => {
   if (!window || typeof window.usedPercent !== 'number') return null
   const minutes = Number(window.windowDurationMins) || 0
   const [id, label] =
-    minutes === 300 ? ['five_hour', '5-hour'] : minutes === 10_080 ? ['weekly', 'Weekly'] : minutes === 43_200 ? ['monthly', 'Monthly'] : minutes ? [`${minutes}m`, minutes % 1440 === 0 ? `${minutes / 1440}-day` : `${Math.round(minutes / 60)}-hour`] : [fallback, fallback === 'primary' ? 'Short-term' : 'Long-term']
-  return { id, label, usedPercent: Math.min(100, window.usedPercent), resetsAt: typeof window.resetsAt === 'number' ? window.resetsAt * 1000 : undefined }
+    minutes === 300
+      ? ['five_hour', '5-hour']
+      : minutes === 10_080
+        ? ['weekly', 'Weekly']
+        : minutes === 43_200
+          ? ['monthly', 'Monthly']
+          : minutes
+            ? [`${minutes}m`, minutes % 1440 === 0 ? `${minutes / 1440}-day` : `${Math.round(minutes / 60)}-hour`]
+            : [fallback, fallback === 'primary' ? 'Short-term' : 'Long-term']
+  return {
+    id,
+    label,
+    usedPercent: Math.min(100, window.usedPercent),
+    resetsAt: typeof window.resetsAt === 'number' ? window.resetsAt * 1000 : undefined,
+  }
 }
 
 /** The account's limits from a Codex rate-limit snapshot (ChatGPT sign-ins; API keys have none). */
 const limitsOf = (raw: unknown): AgentLimits | null => {
   const snapshot = raw as Json | null
   if (!snapshot) return null
-  const windows = [windowOf(snapshot.primary, 'primary'), windowOf(snapshot.secondary, 'secondary')].filter((window): window is LimitWindow => window !== null)
+  const windows = [windowOf(snapshot.primary, 'primary'), windowOf(snapshot.secondary, 'secondary')].filter(
+    (window): window is LimitWindow => window !== null,
+  )
   const credits = snapshot.credits as Json | null
-  const balance = credits?.unlimited ? 'Unlimited credits' : credits?.hasCredits && str(credits.balance) ? `${str(credits.balance)} credits left` : undefined
+  const balance = credits?.unlimited
+    ? 'Unlimited credits'
+    : credits?.hasCredits && str(credits.balance)
+      ? `${str(credits.balance)} credits left`
+      : undefined
   if (!windows.length && !balance) return null
   const plan = str(snapshot.planType)
-  return { plan: plan && plan !== 'unknown' ? plan : undefined, windows, credits: balance, blocked: Boolean(snapshot.rateLimitReachedType), at: Date.now() }
+  return {
+    plan: plan && plan !== 'unknown' ? plan : undefined,
+    windows,
+    credits: balance,
+    blocked: Boolean(snapshot.rateLimitReachedType),
+    at: Date.now(),
+  }
 }
 
 /** Our access modes in Codex's terms. */
@@ -77,7 +125,15 @@ const stepOf = (item: Json): StepBody | null => {
     case 'fileChange':
       return { kind: 'edit', changes: fileChanges(item.changes) }
     case 'mcpToolCall':
-      return { kind: 'tool', name: str(item.tool), source: str(item.server) || undefined, input: item.arguments, output: '' }
+      return (
+        (item.server === SERVER ? lunalStep(str(item.tool), item.arguments) : null) ?? {
+          kind: 'tool',
+          name: str(item.tool),
+          source: str(item.server) || undefined,
+          input: item.arguments,
+          output: '',
+        }
+      )
     case 'dynamicToolCall':
       return { kind: 'tool', name: str(item.tool), source: str(item.namespace) || undefined, input: item.arguments, output: '' }
     case 'webSearch': {
@@ -116,8 +172,7 @@ const finalOf = (item: Json, step: StepBody): Partial<StepBody> & { kind: StepBo
   }
 }
 
-const stateOf = (status: unknown) =>
-  status === 'declined' ? 'refused' : status === 'failed' ? 'failed' : ('ok' as const)
+const stateOf = (status: unknown) => (status === 'declined' ? 'refused' : status === 'failed' ? 'failed' : ('ok' as const))
 
 export const codexDriver: DriverFactory = (setup) => {
   let rpc: LineRpc | null = null
@@ -126,13 +181,18 @@ export const codexDriver: DriverFactory = (setup) => {
 
   // The current run.
   let emit: Emit = () => {}
+  let access: AccessMode = 'full'
   let turnId: string | null = null
+  let stopping = false
   /** Steers sent so far, to name their images. */
   let steers = 0
+  /** MCP tools asked about so far, to name the requests. */
+  let asks = 0
   let finish: ((outcome: RunOutcome) => void) | null = null
   let steps = new Map<string, StepBody>()
   let todoOpen = false
   const requests = new Requests(() => emit)
+  const tools = new ToolBridge(() => access)
 
   const onNotification = (method: string, raw: unknown) => {
     const params = (raw ?? {}) as Json
@@ -156,10 +216,12 @@ export const codexDriver: DriverFactory = (setup) => {
       }
       case 'item/agentMessage/delta':
       case 'item/reasoning/summaryTextDelta':
-        if (steps.has(str(params.itemId))) emit({ type: 'step.stream', stepId: str(params.itemId), field: 'text', chunk: str(params.delta) })
+        if (steps.has(str(params.itemId)))
+          emit({ type: 'step.stream', stepId: str(params.itemId), field: 'text', chunk: str(params.delta) })
         return
       case 'item/commandExecution/outputDelta':
-        if (steps.has(str(params.itemId))) emit({ type: 'step.stream', stepId: str(params.itemId), field: 'output', chunk: str(params.delta) })
+        if (steps.has(str(params.itemId)))
+          emit({ type: 'step.stream', stepId: str(params.itemId), field: 'output', chunk: str(params.delta) })
         return
       case 'item/completed': {
         const item = params.item as Json
@@ -169,7 +231,8 @@ export const codexDriver: DriverFactory = (setup) => {
           // Some items only ever arrive finished.
           const opened = stepOf(item)
           if (!opened) {
-            if (item.type === 'contextCompaction') emit({ type: 'notice', level: 'info', text: 'Compacted the conversation to free up context.' })
+            if (item.type === 'contextCompaction')
+              emit({ type: 'notice', level: 'info', text: 'Compacted the conversation to free up context.' })
             return
           }
           step = opened
@@ -236,7 +299,13 @@ export const codexDriver: DriverFactory = (setup) => {
     const params = (raw ?? {}) as Json
     const id = `${method}:${str(params.itemId)}:${str(params.approvalId) || Date.now()}`
     const decision = (reply: RequestReply | null) =>
-      reply?.kind === 'permission' ? (reply.decision === 'allow' ? 'accept' : reply.decision === 'allow-always' ? 'acceptForSession' : 'decline') : 'cancel'
+      reply?.kind === 'permission'
+        ? reply.decision === 'allow'
+          ? 'accept'
+          : reply.decision === 'allow-always'
+            ? 'acceptForSession'
+            : 'decline'
+        : 'cancel'
 
     switch (method) {
       case 'item/commandExecution/requestApproval': {
@@ -273,7 +342,11 @@ export const codexDriver: DriverFactory = (setup) => {
                   kind: 'choice',
                   question: text,
                   multiple: false,
-                  options: options.map((option) => ({ id: str(option.label), label: str(option.label), hint: str(option.description) || undefined })),
+                  options: options.map((option) => ({
+                    id: str(option.label),
+                    label: str(option.label),
+                    hint: str(option.description) || undefined,
+                  })),
                 }
               : { id: `${id}:${str(question.id)}`, kind: 'text', question: text },
           )
@@ -282,8 +355,24 @@ export const codexDriver: DriverFactory = (setup) => {
         }
         return { answers }
       }
-      case 'mcpServer/elicitation/request':
-        return { action: 'decline', content: null, _meta: null }
+      case 'mcpServer/elicitation/request': {
+        // How Codex asks before an MCP tool that does something. Anything else a server asks for isn't offered.
+        const meta = (params._meta ?? {}) as Json
+        if (meta.codex_approval_kind !== 'mcp_tool_call') return { action: 'decline', content: null, _meta: null }
+        // Its message is all that names the tool: Allow the <server> MCP server to run tool "<tool>"?
+        const tool = /tool "([^"]+)"/.exec(str(params.message))?.[1] ?? ''
+        const ours = params.serverName === SERVER
+        if (ours && goesAhead(tool, access)) return { action: 'accept', content: null, _meta: null }
+        const reply = await requests.ask({
+          id: `${id}:${++asks}`,
+          kind: 'permission',
+          action: 'tool',
+          summary: (ours && describeLunalTool(tool, meta.tool_params)) || str(params.message) || 'Use a tool',
+        })
+        if (reply?.kind !== 'permission') return { action: 'cancel', content: null, _meta: null }
+        if (reply.decision === 'deny') return { action: 'decline', content: null, _meta: null }
+        return { action: 'accept', content: null, _meta: reply.decision === 'allow-always' ? { persist: 'session' } : null }
+      }
       default:
         throw new RpcError(-32601, `Lunal doesn’t handle ${method}.`)
     }
@@ -317,7 +406,10 @@ export const codexDriver: DriverFactory = (setup) => {
 
   /** After a run, the account's limits, where Codex has them (a ChatGPT sign-in). */
   const readLimits = async () => {
-    const answer = (await Promise.race([rpc?.request('account/rateLimits/read').catch(() => null), Bun.sleep(5_000).then(() => null)])) as Json | null
+    const answer = (await Promise.race([
+      rpc?.request('account/rateLimits/read').catch(() => null),
+      Bun.sleep(5_000).then(() => null),
+    ])) as Json | null
     const limits = limitsOf(answer?.rateLimits)
     if (limits) emit({ type: 'limits', limits })
   }
@@ -330,13 +422,24 @@ export const codexDriver: DriverFactory = (setup) => {
     const models: AgentModel[] = []
     let cursor: string | null = null
     for (let page = 0; page < 10; page++) {
-      const answer = (await Promise.race([rpc.request('model/list', { cursor, limit: 100 }).catch(() => null), Bun.sleep(5_000).then(() => null)])) as { data?: Json[]; nextCursor?: string | null } | null
+      const answer = (await Promise.race([
+        rpc.request('model/list', { cursor, limit: 100 }).catch(() => null),
+        Bun.sleep(5_000).then(() => null),
+      ])) as { data?: Json[]; nextCursor?: string | null } | null
       if (!answer?.data) break
       for (const model of answer.data) {
         const id = str(model.model) || str(model.id)
         if (id && model.hidden !== true) {
-          const efforts = Array.isArray(model.supportedReasoningEfforts) ? (model.supportedReasoningEfforts as Json[]).map((option) => str(option.reasoningEffort)).filter(Boolean) : undefined
-          models.push({ id, label: str(model.displayName) || id, description: str(model.description) || undefined, efforts, defaultEffort: str(model.defaultReasoningEffort) || undefined })
+          const efforts = Array.isArray(model.supportedReasoningEfforts)
+            ? (model.supportedReasoningEfforts as Json[]).map((option) => str(option.reasoningEffort)).filter(Boolean)
+            : undefined
+          models.push({
+            id,
+            label: str(model.displayName) || id,
+            description: str(model.description) || undefined,
+            efforts,
+            defaultEffort: str(model.defaultReasoningEffort) || undefined,
+          })
         }
       }
       cursor = answer.nextCursor ?? null
@@ -346,11 +449,19 @@ export const codexDriver: DriverFactory = (setup) => {
   }
 
   /** The thread this conversation uses: the one to continue, or a new one. */
-  const thread = async (request: RunRequest) => {
+  const thread = async (request: Pick<RunRequest, 'access' | 'model'>) => {
     const policy = POLICY[request.access]
+    const bridge = await tools.command()
+    const config = bridge ? { [`mcp_servers.${SERVER}`]: { ...bridge, tool_timeout_sec: 120 } } : undefined
     if (threadId) {
       try {
-        await rpc!.request('thread/resume', { threadId, cwd: setup.cwd, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox })
+        await rpc!.request('thread/resume', {
+          threadId,
+          cwd: setup.cwd,
+          approvalPolicy: policy.approvalPolicy,
+          sandbox: policy.sandbox,
+          config,
+        })
         return
       } catch {
         // Gone (a new sandbox): start over.
@@ -362,6 +473,7 @@ export const codexDriver: DriverFactory = (setup) => {
       model: request.model,
       approvalPolicy: policy.approvalPolicy,
       sandbox: policy.sandbox,
+      config,
     })
     threadId = started.thread.id
   }
@@ -372,7 +484,10 @@ export const codexDriver: DriverFactory = (setup) => {
   const readSkills = async () => {
     if (skillsRead || !rpc) return
     skillsRead = true
-    const answer = (await Promise.race([rpc.request('skills/list', { cwds: [setup.cwd] }).catch(() => null), Bun.sleep(5_000).then(() => null)])) as { data?: { skills?: Json[] }[] } | null
+    const answer = (await Promise.race([
+      rpc.request('skills/list', { cwds: [setup.cwd] }).catch(() => null),
+      Bun.sleep(5_000).then(() => null),
+    ])) as { data?: { skills?: Json[] }[] } | null
     const commands: AgentCommand[] = []
     for (const entry of answer?.data ?? []) {
       for (const skill of entry.skills ?? []) {
@@ -391,7 +506,10 @@ export const codexDriver: DriverFactory = (setup) => {
     const text = promptText(parts)
     const invoked = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(text)
     if (invoked && skills.has(invoked[1]!)) {
-      return [{ type: 'skill', name: invoked[1]!, path: skills.get(invoked[1]!)! }, ...(invoked[2]!.trim() ? [{ type: 'text', text: invoked[2]!, text_elements: [] }] : [])]
+      return [
+        { type: 'skill', name: invoked[1]!, path: skills.get(invoked[1]!)! },
+        ...(invoked[2]!.trim() ? [{ type: 'text', text: invoked[2]!, text_elements: [] }] : []),
+      ]
     }
     return [{ type: 'text', text, text_elements: [] }]
   }
@@ -414,9 +532,11 @@ export const codexDriver: DriverFactory = (setup) => {
   const driver: Driver = {
     async run(request) {
       emit = request.emit
+      access = request.access
       steps = new Map()
       todoOpen = false
       turnId = null
+      stopping = false
       const outcome = new Promise<RunOutcome>((resolve) => {
         finish = (value) => {
           finish = null
@@ -430,22 +550,35 @@ export const codexDriver: DriverFactory = (setup) => {
         await thread(request)
         if (firstThread || threadId !== setup.sessionId) emit({ type: 'run.session', sessionId: threadId! })
         const policy = POLICY[request.access]
+        const input = [...(await textInputs(request.parts)), ...(await imageInputs(request.parts, request.runId))]
+        // Stopped before there was a turn to stop.
+        if (stopping) throw new Error('Stopped.')
         const started = await rpc!.request<{ turn: { id: string } }>('turn/start', {
           threadId,
-          input: [...(await textInputs(request.parts)), ...(await imageInputs(request.parts, request.runId))],
+          input,
           model: request.model,
           effort: request.effort,
           approvalPolicy: policy.approvalPolicy,
           sandboxPolicy: policy.sandboxPolicy,
         })
         turnId = started.turn.id
+        if (stopping) driver.stop()
       } catch (error) {
-        finish?.({ result: 'failed', error: reason(error) })
+        finish?.(stopping ? { result: 'stopped' } : { result: 'failed', error: reason(error) })
       }
       const result = await outcome
       requests.drop()
-      await Promise.all([readLimits(), readModels()])
+      afterwards(readLimits(), readModels())
       return result
+    },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!rpc || !ready) ready = start()
+      await ready
+      // A thread to continue is loaded now. A new one is quick, and starts with its first turn.
+      if (threadId) await thread(request)
+      await readSkills()
     },
     async steer(parts) {
       if (!rpc || !threadId || !turnId || !finish) return false
@@ -460,15 +593,17 @@ export const codexDriver: DriverFactory = (setup) => {
       }
     },
     stop() {
+      stopping = true
       requests.drop()
+      // Its turn may be on its way: stopped once it has a name (run).
       if (rpc && threadId && turnId) void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
-      else finish?.({ result: 'stopped' })
     },
     reply(requestId, reply) {
       requests.answer(requestId, reply)
     },
     close() {
       requests.drop()
+      tools.close()
       rpc?.kill()
       rpc = null
     },

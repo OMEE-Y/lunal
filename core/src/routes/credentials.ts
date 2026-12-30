@@ -8,8 +8,8 @@ import {
   getCredential,
   revealCredentials,
   listCredentials,
-  refreshMissingModels,
   refreshStaleLimits,
+  refreshStaleModels,
   reverifyCredential,
   toCredentialDto,
   updateCredential,
@@ -30,8 +30,8 @@ credentialsRouter.get('/', async (req, res) => {
   const credentials = await listCredentials(req.user!.id, query.kind)
   // Usage older than a few minutes is read again in the background; the next listing has it.
   refreshStaleLimits(credentials)
-  // So are the models of agent keys that have none listed yet.
-  refreshMissingModels(credentials)
+  // So are the models of agent keys: all where none are listed yet, else those that came out since.
+  refreshStaleModels(credentials)
   res.json({ data: credentials.map(toCredentialDto) })
 })
 
@@ -74,9 +74,7 @@ credentialsRouter.get('/:id/sizes', async (req, res) => {
 
 credentialsRouter.delete('/:id', async (req, res) => {
   const { id } = idParam.parse(req.params)
-  const { destroySandboxes } = z
-    .object({ destroySandboxes: z.enum(['true', 'false']).default('false') })
-    .parse(req.query)
+  const { destroySandboxes } = z.object({ destroySandboxes: z.enum(['true', 'false']).default('false') }).parse(req.query)
   await deleteCredential(req.user!.id, id, destroySandbox, { destroySandboxes: destroySandboxes === 'true' })
   res.status(204).end()
 })

@@ -23,6 +23,7 @@ For anything bigger than a small fix, please [open an issue](https://github.com/
 | `shared/` | Types and protocol code shared by web, core and the daemon (`@lunal/shared`).                  | Anywhere             |
 | `cli/`    | `lunal-cli` on npm: signs agents in with your own plans.                                       | Node                 |
 | `landing/`| The website, lunal.cloud (Astro).                                                              | Cloudflare           |
+| `mobile/` | The mobile app (Expo, React Native). Start it with `pnpm dev:mobile`.                          | iOS and Android      |
 
 ## Local setup
 
@@ -85,11 +86,11 @@ It hands the daemon its sandbox's token without showing it, so the token never l
 Run the checks before you push:
 
 ```sh
-pnpm check              # typecheck (shared, core, web, daemon, cli), lint web, run the tests
+pnpm check              # typecheck the workspace, lint, check formatting, and run tests
 pnpm build              # optional: build every package that has a build script
 ```
 
-Or one at a time: `pnpm typecheck`, `pnpm lint`, `pnpm test`.
+Run individual checks with `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `pnpm test`. Use `pnpm format` to format changed JavaScript and TypeScript files.
 
 ### Tests
 

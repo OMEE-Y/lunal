@@ -3,7 +3,21 @@ import { FaGithub } from 'react-icons/fa'
 import { LuBraces } from 'react-icons/lu'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useEnvironmentsBase } from '@/hooks/useEnvironmentsBase'
-import { IconAdd, IconBranch, IconChevronRight, IconClose, IconLayers, IconDelete, IconEye, IconEyeOff, IconFile, IconFolder, IconGlobe, IconMore, IconSearch } from '@/icons'
+import {
+  IconAdd,
+  IconBranch,
+  IconChevronRight,
+  IconClose,
+  IconLayers,
+  IconDelete,
+  IconEye,
+  IconEyeOff,
+  IconFile,
+  IconFolder,
+  IconGlobe,
+  IconMore,
+  IconSearch,
+} from '@/icons'
 import ChipSelect from '@/components/tasks/ChipSelect'
 import Segmented from '@/components/ui/Segmented'
 import Button, { IconButton } from '@/components/ui/Button'
@@ -11,11 +25,14 @@ import { EmptyState } from '@/components/ui/Card'
 import { cardClass, rowsClass, SettingRow, SettingsSection } from '@/components/settings/SettingsFrame'
 import Dialog from '@/components/ui/Dialog'
 import Menu, { MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/Menu'
+import PhoneText from '@/components/ui/PhoneText'
+import SaveBar from '@/components/ui/SaveBar'
 import { Loading } from '@/components/ui/Spinner'
 import { buttonClass, fieldClass } from '@/components/ui/classes'
 import { cx } from '@/components/ui/cx'
 import { useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
 import {
+  EMPTY_PROJECT,
   useCreateEnvironment,
   useDeleteEnvironment,
   useEnvironment,
@@ -26,6 +43,7 @@ import {
 import api from '@/lib/api'
 import { apiErrorMessage } from '@/lib/apiError'
 import { parseDotenv } from '@/lib/dotenv'
+import { environmentKey, savedVarKey, type SavedVars } from '@/lib/environmentChanges'
 import { toast } from '@/lib/toast'
 
 /** /environments/new, or /environments/:id to edit one. */
@@ -33,6 +51,8 @@ export default function EnvironmentPage() {
   const base = useEnvironmentsBase()
   const { environmentId } = useParams()
   const environment = useEnvironment(environmentId)
+  /** Bumped to drop the form's changes. */
+  const [discards, setDiscards] = useState(0)
 
   if (!environmentId) return <EnvironmentForm />
   if (environment.isLoading) return <Loading className="py-32" />
@@ -45,8 +65,14 @@ export default function EnvironmentPage() {
       </EmptyState>
     )
   }
-  // Keyed: the form starts from what's saved.
-  return <EnvironmentForm key={environment.data.updatedAt} environment={environment.data} />
+  // Keyed: the form starts from what's saved, again after a save or a discard.
+  return (
+    <EnvironmentForm
+      key={`${environment.data.updatedAt}:${discards}`}
+      environment={environment.data}
+      onDiscard={() => setDiscards((count) => count + 1)}
+    />
+  )
 }
 
 /** A variable: shared by every repo (repo ''), or one repo's own ("owner/name"), written to a .env in its folder. */
@@ -60,7 +86,7 @@ const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 /** Repos one environment can hold (the server's limit). */
 const MAX_REPOS = 10
 
-function EnvironmentForm({ environment }: { environment?: Environment }) {
+function EnvironmentForm({ environment, onDiscard }: { environment?: Environment; onDiscard?: () => void }) {
   const base = useEnvironmentsBase()
   const navigate = useNavigate()
   const github = useGithubStatus()
@@ -78,6 +104,7 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
   const [updateScript, setUpdateScript] = useState(environment?.updateScript ?? '')
   const [startScript, setStartScript] = useState(environment?.startScript ?? '')
   const [newBranchPerTask, setNewBranchPerTask] = useState(environment?.newBranchPerTask ?? false)
+  const [startDuringSetup, setStartDuringSetup] = useState(environment?.startDuringSetup ?? false)
   // Each repo's own scripts, run in its folder; and which scripts the boxes show ('' the environment's).
   const [repoScripts, setRepoScripts] = useState<Record<string, RepoScripts>>(environment?.repoScripts ?? {})
   const [scriptFor, setScriptFor] = useState('')
@@ -88,6 +115,8 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
       keys.map((key) => ({ id: newRowId(), key, value: '', saved: true, repo })),
     ),
   ])
+  /** What the variables are saved as, to tell what changed. */
+  const [savedVars, setSavedVars] = useState<SavedVars>(() => new Map(vars.map((row) => [savedVarKey(row.repo, row.key), undefined])))
   // The saved values, fetched on their own (never cached), filled into rows not touched yet.
   useEffect(() => {
     if (!environment || (!environment.envVarNames.length && !Object.keys(environment.repoEnvVarNames).length)) return
@@ -97,6 +126,13 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
       .then(({ data }) => {
         if (cancelled) return
         const { shared, repos } = data.data as { shared: Record<string, string>; repos: Record<string, Record<string, string>> }
+        setSavedVars(
+          new Map(
+            [['', shared] as const, ...Object.entries(repos)].flatMap(([repo, values]) =>
+              Object.entries(values).map(([key, value]) => [savedVarKey(repo, key), value] as const),
+            ),
+          ),
+        )
         setVars((rows) =>
           rows.map((row) => {
             const value = row.repo ? repos[row.repo]?.[row.key] : shared[row.key]
@@ -109,6 +145,12 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
       cancelled = true
     }
   }, [environment?.id, environment?.envVarNames, environment?.repoEnvVarNames])
+  const formKey = environmentKey(
+    { name, repoRows, setupScript, updateScript, startScript, newBranchPerTask, startDuringSetup, repoScripts, vars },
+    savedVars,
+  )
+  const [startKey] = useState(formKey)
+  const changed = !!environment && formKey !== startKey
   // Values are hidden until you show them, one row at a time.
   const [shown, setShown] = useState<Set<string>>(new Set())
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -130,17 +172,13 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
     '',
     ...repoNames.flatMap((repo) => [
       ...(repoNames.length > 1 ? [repo] : []),
-      ...[
-        ...new Set(
-          [...Object.keys(repoScripts), ...newFolders].filter((key) => key.startsWith(`${repo}#`)),
-        ),
-      ].sort(),
+      ...[...new Set([...Object.keys(repoScripts), ...newFolders].filter((key) => key.startsWith(`${repo}#`)))].sort(),
     ]),
   ]
   const scriptTarget = scriptPlaces.includes(scriptFor) ? scriptFor : ''
   // In plain words: "Whole environment", "furlo" (the whole repo), "furlo › core" (a folder in it).
   const scriptLabel = (key: string) => {
-    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? 'Repo')
+    if (!key) return repoNames.length > 1 ? 'Whole environment' : (repoNames[0]?.split('/')[1] ?? 'Project')
     const [repo = '', folder] = key.split('#')
     const name = repo.split('/')[1] ?? repo
     return folder ? `${name} › ${folder.split('/').join(' › ')}` : name
@@ -153,6 +191,11 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
   }
   const hasScripts = (key: string) =>
     !!(repoScripts[key]?.setup.trim() || repoScripts[key]?.update.trim() || repoScripts[key]?.start?.trim())
+  /** Whether a task has scripts to get through before its agent (start scripts aren't waited for). */
+  const hasSetup = ['', ...repoNames, ...scriptPlaces].some((key) => {
+    const scripts = key ? repoScripts[key] : { setup: setupScript, update: updateScript }
+    return !!(scripts?.setup.trim() || scripts?.update.trim())
+  })
   const setScript = (which: 'setup' | 'update' | 'start', value: string) => {
     if (!scriptTarget) return { setup: setSetupScript, update: setUpdateScript, start: setStartScript }[which](value)
     setRepoScripts((all) => {
@@ -197,7 +240,9 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
   const countIn = (key: string) => vars.filter((row) => row.repo === key && row.key.trim()).length
   const visible = vars
     .map((row, index) => ({ row, index }))
-    .filter(({ row }) => (filter === 'all' || row.repo === filter) && (!query || row.key.toLowerCase().includes(query.trim().toLowerCase())))
+    .filter(
+      ({ row }) => (filter === 'all' || row.repo === filter) && (!query || row.key.toLowerCase().includes(query.trim().toLowerCase())),
+    )
   const placeOptions = places.map((key) => ({ value: key, label: placeLabel(key), hint: key ? undefined : 'every repo' }))
   const newFileAction = { label: 'New env file…', icon: <IconAdd />, onSelect: () => setNewFileOpen(true) }
   const setVar = (index: number, change: Partial<VarRow>) => setVars((rows) => rows.map((r, i) => (i === index ? { ...r, ...change } : r)))
@@ -229,7 +274,6 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
   const saving = create.isPending || update.isPending
 
   const save = async () => {
-    if (!picked.length) return toast.error('Pick a repository')
     if (badVar) return toast.error(`${badVar.key} isn't a valid variable name`)
     if (twice) return toast.error(`${twice.key} is there twice${twice.repo ? ` for ${twice.repo}` : ''}`)
     // A saved variable left blank keeps its value.
@@ -254,10 +298,9 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
       updateScript,
       startScript,
       newBranchPerTask,
+      startDuringSetup,
       // Only repos still in the environment (their roots and folders).
-      repoScripts: Object.fromEntries(
-        Object.entries(repoScripts).filter(([key]) => repoNames.includes(key.split('#')[0]!)),
-      ),
+      repoScripts: Object.fromEntries(Object.entries(repoScripts).filter(([key]) => repoNames.includes(key.split('#')[0]!))),
       envVars,
       repoEnvVars,
     }
@@ -290,10 +333,11 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-3 pb-8 md:py-8">
+    // As tall as the page at least, so the bar of unsaved changes is at its bottom.
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-3 pb-8 md:py-8">
       <Link
         to={base}
-        className="-ml-2 inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-[13px] text-fg-muted transition-colors hover:bg-wash hover:text-foreground"
+        className="-ml-2 inline-flex h-7 items-center gap-1 self-start rounded-[6px] px-2 text-[13px] text-fg-muted transition-colors hover:bg-wash hover:text-foreground"
       >
         <IconChevronRight className="size-3.5 rotate-180" /> Environments
       </Link>
@@ -303,9 +347,13 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
           <IconLayers />
         </span>
         <div className="min-w-0">
-          <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{environment ? environment.name : 'New environment'}</h1>
+          <h1 className="truncate text-[20px] leading-7 font-semibold tracking-[-0.02em]">
+            {environment ? environment.name : 'New environment'}
+          </h1>
           <p className="text-[13px] text-fg-muted">
-            Where tasks run: the repos they clone, and the variables they need.
+            <PhoneText phone="The repos and variables of its tasks.">
+              Where tasks run: the repos they clone, and the variables they need.
+            </PhoneText>
           </p>
         </div>
       </header>
@@ -318,7 +366,7 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
               aria-label="Name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={picked.map((row) => row.fullName).join(', ') || 'my-app'}
+              placeholder={picked.map((row) => row.fullName).join(', ') || EMPTY_PROJECT}
               maxLength={80}
               className={fieldClass('sm', 'w-full sm:max-w-64')}
             />
@@ -343,8 +391,12 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
         {/* Compact rows like the variables: the repo, a "from <branch>" tag only when it isn't the default, a menu. */}
         <div className={cx(cardClass, 'py-1.5')}>
           {repoRows.map((row, i) => (
-            <div key={i} className="flex items-center gap-2 px-4 py-1">
-              <div className="min-w-0 flex-1">
+            // A phone: the repo (and its ×), its branch on a line of its own under it.
+            <div
+              key={i}
+              className="flex items-center gap-2 px-4 py-1 max-sm:flex-wrap max-sm:py-2.5 max-sm:not-first:border-t max-sm:not-first:border-border"
+            >
+              <div className="min-w-0 flex-1 max-sm:basis-2/3">
                 <ChipSelect
                   variant="field"
                   small
@@ -362,25 +414,32 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                 />
               </div>
               {/* The branch tasks start from: the repo's real branches, its default unless another is picked. */}
-              <div className="w-32 shrink-0 sm:w-44">
+              <div className="w-full shrink-0 max-sm:order-1 sm:w-44">
                 <BranchSelect repo={row.fullName || null} value={row.branch} onChange={(branch) => setRow(i, { branch })} />
               </div>
-              {repoRows.length > 1 && (
-                <IconButton
-                  label={`Remove ${row.fullName || 'repository'}`}
-                  // Red on hover: it removes.
-                  className="hover:bg-danger-soft! hover:text-danger!"
-                  onClick={() => setRepoRows((rows) => rows.filter((_, j) => j !== i))}
-                >
-                  <IconClose />
-                </IconButton>
-              )}
+              {/* The last one too: without repos, tasks start in an empty project. */}
+              <IconButton
+                label={`Remove ${row.fullName || 'repository'}`}
+                // Red on hover: it removes.
+                className="hover:bg-danger-soft! hover:text-danger!"
+                onClick={() => setRepoRows((rows) => rows.filter((_, j) => j !== i))}
+              >
+                <IconClose />
+              </IconButton>
             </div>
           ))}
+          {/* A repo is optional: a row left blank counts as none. */}
+          {!picked.length && (
+            <p className="flex min-h-9 items-center gap-2.5 px-4 py-1 text-[13px] text-fg-muted">
+              <IconFolder className="size-4 shrink-0 text-fg-subtle" />
+              No repo: each task starts in its own empty project. No GitHub needed.
+            </p>
+          )}
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Branches" description="Where the agent commits and pushes.">
+      {/* An empty project has one branch, and nowhere to push. */}
+      <SettingsSection title="Branches" description="Where the agent commits and pushes." className={cx(!picked.length && 'hidden')}>
         <div className={rowsClass}>
           <SettingRow
             title="Work on"
@@ -392,6 +451,7 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
           >
             <Segmented<'base' | 'own'>
               label="Where tasks work"
+              fill
               size="sm"
               value={newBranchPerTask ? 'own' : 'base'}
               onChange={(value) => setNewBranchPerTask(value === 'own')}
@@ -406,11 +466,15 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
 
       <SettingsSection
         title="Scripts"
-        description="Bash, with your variables, when a task’s sandbox starts: the environment’s first, then each repo’s in its folder."
+        description={
+          <PhoneText phone="Bash, run when a task’s sandbox starts.">
+            Bash, with your variables, when a task’s sandbox starts: the environment’s first, then each repo’s in its folder.
+          </PhoneText>
+        }
       >
         {/* Whose scripts the boxes edit: the environment's, a repo's root (./), or a folder in a repo (core/). */}
         {repoNames.length > 0 && (
-          <div className="mb-3 w-64">
+          <div className="mb-3 sm:w-64">
             <ChipSelect
               label="Scripts for"
               variant="field"
@@ -427,7 +491,9 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                   !key && repoNames.length > 1
                     ? 'all repos'
                     : key.includes('#')
-                      ? hasScripts(key) ? 'folder · has scripts' : 'folder'
+                      ? hasScripts(key)
+                        ? 'folder · has scripts'
+                        : 'folder'
                       : hasScripts(key) || (!key && (setupScript.trim() || updateScript.trim() || startScript.trim()))
                         ? 'whole repo · has scripts'
                         : 'whole repo',
@@ -441,6 +507,7 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
             key={`setup-${scriptTarget}`}
             id="env-setup"
             title="Setup script"
+            phoneLine={scriptTarget ? `In ${scriptWhere(scriptTarget)}. No servers here.` : 'Install dependencies. No servers here.'}
             line={
               scriptTarget
                 ? `Runs in ${scriptWhere(scriptTarget)}. It must finish: no servers (pnpm dev) here.`
@@ -464,12 +531,36 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
             key={`start-${scriptTarget}`}
             id="env-start"
             title="Start script"
+            phoneLine="For dev servers: it can keep running."
             line="Runs in a terminal each time the sandbox starts, after the others. For dev servers: it can keep running."
             value={scriptTarget ? (repoScripts[scriptTarget]?.start ?? '') : startScript}
             onChange={(value) => setScript('start', value)}
             placeholder={scriptTarget || repoNames.length < 2 ? 'pnpm dev' : `cd ${repoNames[0]!.split('/')[1]} && pnpm dev`}
             rows={2}
           />
+          {/* Only with something to wait for. */}
+          {hasSetup && (
+            <SettingRow
+              title="Agent starts"
+              description={
+                startDuringSetup
+                  ? 'Right away: it reads the code while the scripts run, and waits for them before it builds or tests.'
+                  : 'Once setup and update are done.'
+              }
+            >
+              <Segmented<'after' | 'during'>
+                label="When the agent starts"
+                fill
+                size="sm"
+                value={startDuringSetup ? 'during' : 'after'}
+                onChange={(value) => setStartDuringSetup(value === 'during')}
+                options={[
+                  { value: 'after', label: 'After setup' },
+                  { value: 'during', label: 'Right away' },
+                ]}
+              />
+            </SettingRow>
+          )}
         </div>
       </SettingsSection>
 
@@ -486,7 +577,11 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
 
       <SettingsSection
         title="Environment variables"
-        description="Shared ones apply everywhere; the rest go in a repo's .env files. Encrypted."
+        description={
+          <PhoneText phone="Encrypted. Shared ones apply everywhere.">
+            Shared ones apply everywhere; the rest go in a repo's .env files. Encrypted.
+          </PhoneText>
+        }
         action={
           <div className="flex items-center gap-2">
             <Button size="sm" icon={<LuBraces />} onClick={() => setImporting(true)}>
@@ -500,7 +595,7 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
       >
         {/* One list of every variable, filtered by where it goes; each row says where. Built for hundreds. */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-52 shrink-0">
+          <div className="w-full shrink-0 sm:w-52">
             <ChipSelect
               label="Show"
               icon={filter === 'all' ? <IconFolder /> : filter ? <IconFile /> : <IconGlobe />}
@@ -563,7 +658,8 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                   </header>
                 )}
                 {rows.map(({ row, index }) => (
-                  <div key={row.id} className="flex items-center gap-2 px-4 py-1">
+                  // A phone: the name (and ⋯), its value (and the eye) under it, each wide enough to read.
+                  <div key={row.id} className="flex items-center gap-2 px-4 py-1 max-sm:flex-wrap max-sm:py-2">
                     <input
                       value={row.key}
                       onChange={(event) => setVar(index, { key: event.target.value, saved: false })}
@@ -572,7 +668,10 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                       aria-label="Variable name"
                       className={fieldClass(
                         'sm',
-                        cx('w-2/5 min-w-0 font-mono text-[12.5px]', row.key.trim() && !VAR_NAME.test(row.key.trim()) && 'text-danger'),
+                        cx(
+                          'w-2/5 min-w-0 font-mono text-[12.5px] max-sm:flex-1 max-sm:basis-2/3',
+                          row.key.trim() && !VAR_NAME.test(row.key.trim()) && 'text-danger',
+                        ),
                       )}
                     />
                     <input
@@ -583,9 +682,13 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                       type={shown.has(rowId(row)) ? 'text' : 'password'}
                       autoComplete="off"
                       aria-label={`Value of ${row.key || 'variable'}`}
-                      className={fieldClass('sm', 'min-w-0 flex-1 font-mono text-[12.5px]')}
+                      className={fieldClass('sm', 'min-w-0 flex-1 font-mono text-[12.5px] max-sm:order-1 max-sm:basis-2/3')}
                     />
-                    <IconButton label={shown.has(rowId(row)) ? 'Hide value' : 'Show value'} onClick={() => toggleShown(row)}>
+                    <IconButton
+                      label={shown.has(rowId(row)) ? 'Hide value' : 'Show value'}
+                      className="max-sm:order-1"
+                      onClick={() => toggleShown(row)}
+                    >
                       {shown.has(rowId(row)) ? <IconEyeOff /> : <IconEye />}
                     </IconButton>
                     <Menu
@@ -602,7 +705,11 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
                           {places
                             .filter((place) => place !== row.repo)
                             .map((place) => (
-                              <MenuItem key={place || 'shared'} icon={place ? <IconFile /> : <IconGlobe />} onSelect={() => setVar(index, { repo: place, saved: false })}>
+                              <MenuItem
+                                key={place || 'shared'}
+                                icon={place ? <IconFile /> : <IconGlobe />}
+                                onSelect={() => setVar(index, { repo: place, saved: false })}
+                              >
                                 <span className={place ? 'font-mono text-[12.5px]' : undefined}>{placeLabel(place)}</span>
                               </MenuItem>
                             ))}
@@ -647,11 +754,15 @@ function EnvironmentForm({ environment }: { environment?: Environment }) {
             Delete environment
           </Button>
         )}
-        <span className="flex-1" />
-        <Button variant="primary" size="sm" loading={saving} onClick={save} disabled={!picked.length}>
-          {environment ? 'Save changes' : 'Create environment'}
-        </Button>
+        <span className="flex-1 max-sm:hidden" />
+        {!environment && (
+          <Button variant="primary" size="sm" className="max-sm:w-full" loading={saving} onClick={save}>
+            Create environment
+          </Button>
+        )}
       </div>
+
+      {environment && <SaveBar open={changed} saving={saving} onSave={save} onDiscard={onDiscard} />}
 
       <Dialog
         open={confirmDelete}
@@ -703,7 +814,15 @@ function RawEnvEditor({
   const [wasOpen, setWasOpen] = useState(false)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) setText(all ? toSections(rows) : rows.filter((row) => row.key.trim()).map(dotenvLine).join('\n'))
+    if (open)
+      setText(
+        all
+          ? toSections(rows)
+          : rows
+              .filter((row) => row.key.trim())
+              .map(dotenvLine)
+              .join('\n'),
+      )
   }
   const parsed = all ? fromSections(text, repos) : parseDotenv(text).map(([key, value]) => ({ key, value, repo: scope }))
   // Keeps each kept row's identity (and so its eye) and whether it's saved.
@@ -723,15 +842,17 @@ function RawEnvEditor({
       width="lg"
       title={all ? 'Raw Editor · All variables' : `Raw Editor · ${placeLabel(scope)}`}
       description={
-        all
-          ? 'One NAME=value a line. Shared ones at the top; a file’s under its “# furlo/core/.env” line. Remove a line to remove the variable.'
-          : 'One NAME=value a line; paste the whole file. Remove a line to remove the variable.'
+        <PhoneText phone={all ? 'One NAME=value a line, a file’s under its “#\u00a0repo/.env” line.' : 'One NAME=value a line.'}>
+          {all
+            ? 'One NAME=value a line. Shared ones at the top; a file’s under its “# furlo/core/.env” line. Remove a line to remove the variable.'
+            : 'One NAME=value a line; paste the whole file. Remove a line to remove the variable.'}
+        </PhoneText>
       }
       footer={
         <>
           <label className="mr-auto">
             <span className={buttonClass({ size: 'sm', variant: 'ghost', className: 'cursor-pointer' })}>
-              <IconFile /> Add from file
+              <IconFile /> <PhoneText phone="From file">Add from file</PhoneText>
             </span>
             <input
               type="file"
@@ -758,7 +879,7 @@ function RawEnvEditor({
               onClose()
             }}
           >
-            Update variables
+            <PhoneText phone="Update">Update variables</PhoneText>
           </Button>
         </>
       }
@@ -784,7 +905,10 @@ const toSections = (rows: VarRow[]) => {
   const keys = [...new Set(named.map((row) => row.repo))].sort()
   return keys
     .map((key) => {
-      const lines = named.filter((row) => row.repo === key).map(dotenvLine).join('\n')
+      const lines = named
+        .filter((row) => row.repo === key)
+        .map(dotenvLine)
+        .join('\n')
       return key ? `# ${sectionName(key)}\n${lines}` : lines
     })
     .join('\n\n')
@@ -842,7 +966,7 @@ function BranchSelect({ repo, value, onChange }: { repo: string | null; value: s
       // '' is the default branch, which follows the repo if its default ever changes.
       value={value || defaultBranch}
       onChange={(branch) => onChange(branch === defaultBranch ? '' : branch)}
-      placeholder={!repo ? 'Branch' : branches.isLoading ? 'Loading…' : branches.isError ? (value || 'Default') : 'Branch'}
+      placeholder={!repo ? 'Branch' : branches.isLoading ? 'Loading…' : branches.isError ? value || 'Default' : 'Branch'}
       searchable={(branches.data?.branches.length ?? 0) > 6}
       menuWidth="w-72"
       options={(branches.data?.branches ?? (value ? [value] : [])).map((name) => ({
@@ -888,8 +1012,7 @@ function FolderDialog({
   const root = clean === '' || clean === '.'
   const valid =
     !!repo &&
-    (root ||
-      (/^[\w./-]+$/.test(clean) && segments[0] !== '.git' && !segments.some((part) => !part || part === '.' || part === '..')))
+    (root || (/^[\w./-]+$/.test(clean) && segments[0] !== '.git' && !segments.some((part) => !part || part === '.' || part === '..')))
   const create = () => valid && onCreate(root ? repo : `${repo}#${clean}`)
 
   return (
@@ -944,7 +1067,9 @@ function FolderDialog({
           {folder.trim() && !valid ? (
             <p className="mt-1.5 text-[12px] text-danger">A path inside the repo, like core or apps/web.</p>
           ) : (
-            <p className="mt-1.5 text-[12px] text-fg-subtle">From the repo’s root, like core or apps/web. Leave empty for the whole repo.</p>
+            <p className="mt-1.5 text-[12px] text-fg-subtle">
+              From the repo’s root, like core or apps/web. Leave empty for the whole repo.
+            </p>
           )}
         </div>
       </form>
@@ -977,7 +1102,11 @@ function NewEnvFileDialog({
   const clean = path.trim().replace(/^\.\//, '')
   const segments = clean.split('/')
   const valid =
-    !!repo && !!clean && /^[\w./-]+$/.test(clean) && segments[0] !== '.git' && !segments.some((part) => !part || part === '.' || part === '..')
+    !!repo &&
+    !!clean &&
+    /^[\w./-]+$/.test(clean) &&
+    segments[0] !== '.git' &&
+    !segments.some((part) => !part || part === '.' || part === '..')
   const create = () => valid && onCreate(clean === '.env' ? repo : `${repo}#${clean}`)
 
   return (
@@ -1038,6 +1167,7 @@ function ScriptRow({
   id,
   title,
   line,
+  phoneLine = line,
   value,
   onChange,
   placeholder,
@@ -1046,6 +1176,8 @@ function ScriptRow({
   id: string
   title: string
   line: string
+  /** Shorter, on a phone. */
+  phoneLine?: string
   value: string
   onChange: (value: string) => void
   placeholder: string
@@ -1056,7 +1188,9 @@ function ScriptRow({
       <label htmlFor={id} className="text-sm font-medium tracking-[-0.01em]">
         {title} <span className="font-normal text-fg-subtle">(optional)</span>
       </label>
-      <p className="mt-0.5 text-[13px] leading-5 text-fg-muted">{line}</p>
+      <p className="mt-0.5 text-[13px] leading-5 text-fg-muted">
+        <PhoneText phone={phoneLine}>{line}</PhoneText>
+      </p>
       <textarea
         id={id}
         value={value}
@@ -1069,4 +1203,3 @@ function ScriptRow({
     </div>
   )
 }
-

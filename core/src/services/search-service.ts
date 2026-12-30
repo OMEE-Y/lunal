@@ -21,7 +21,11 @@ const exec = (userId: string, sandboxId: string, command: string, env?: Record<s
 /** Every file, for Quick Open (⌘P). */
 export const fileIndex = async (userId: string, taskId: string) => {
   const { sandboxId, root } = await repoOf(userId, taskId)
-  const result = await exec(userId, sandboxId, `cd ${quote(root)} && rg --files --hidden -g '!.git/' 2>/dev/null | head -n ${MAX_INDEX + 1}`)
+  const result = await exec(
+    userId,
+    sandboxId,
+    `cd ${quote(root)} && rg --files --hidden -g '!.git/' 2>/dev/null | head -n ${MAX_INDEX + 1}`,
+  )
   const paths = result.stdout.split('\n').filter(Boolean)
   return { paths: paths.slice(0, MAX_INDEX).sort(), truncated: paths.length > MAX_INDEX }
 }
@@ -145,9 +149,14 @@ export const replaceInFiles = async (userId: string, taskId: string, input: Sear
   const pattern = jsPattern(input)
   let paths = input.paths?.map(cleanPath).filter(Boolean)
   if (!paths) {
-    const listed = await exec(userId, sandboxId, `cd ${quote(root)} && rg -l ${rgFlags(input)} -e "$Q" 2>/dev/null | head -n ${MAX_REPLACE_FILES}`, {
-      Q: input.query,
-    })
+    const listed = await exec(
+      userId,
+      sandboxId,
+      `cd ${quote(root)} && rg -l ${rgFlags(input)} -e "$Q" 2>/dev/null | head -n ${MAX_REPLACE_FILES}`,
+      {
+        Q: input.query,
+      },
+    )
     paths = listed.stdout.split('\n').filter(Boolean).map(cleanPath)
   }
   if (paths.length > MAX_REPLACE_FILES) throw badRequest('too_many_files', `Replace in at most ${MAX_REPLACE_FILES} files at once.`)
@@ -164,13 +173,23 @@ export const replaceInFiles = async (userId: string, taskId: string, input: Sear
     if (buffer.subarray(0, 8000).includes(0)) continue
     const text = buffer.toString('utf8')
     let hits = 0
-    // The replace string: $1, $& and so on in regex mode, literal otherwise.
-    const next = text.replace(pattern, (...args) => {
+    // Regex mode expands $$, $& and numbered captures ($1–$99). Other tokens stay literal.
+    // Plain text mode inserts the entire replacement as typed.
+    const next = text.replace(pattern, (match, ...args) => {
       hits++
       if (!input.regex) return input.replace
-      return input.replace.replace(/\$(\d+|&)/g, (whole, group: string) =>
-        group === '&' ? (args[0] as string) : ((args[Number(group)] as string | undefined) ?? whole),
-      )
+      // After the captures, JS passes the offset, the entire file and, for named groups, a groups object.
+      const count = args.length - (typeof args.at(-1) === 'object' ? 3 : 2)
+      return input.replace.replace(/\$(\$|&|\d{1,2})/g, (token, ref: string) => {
+        if (ref === '$') return '$'
+        if (ref === '&') return match
+        const index = Number(ref)
+        if (index > 0 && index <= count) return args[index - 1] ?? ''
+        // With just one capture, $10 means $1 followed by a literal 0.
+        const first = Number(ref[0])
+        if (ref.length === 2 && first > 0 && first <= count) return (args[first - 1] ?? '') + ref[1]
+        return token
+      })
     })
     if (!hits) continue
     await callSandbox(userId, sandboxId, 'fs.write', { path: absolute(root, path), base64: Buffer.from(next).toString('base64') })

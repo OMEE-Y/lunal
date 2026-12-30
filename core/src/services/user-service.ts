@@ -1,18 +1,17 @@
 import type { User as ClerkUser } from '@clerk/express'
 import { clerk } from '../lib/clerk.js'
 import { prisma } from '../lib/prisma.js'
+import { deletePrefix } from '../lib/r2.js'
+import { deleteUserWithSlackCleanup } from './slack-install-service.js'
 import type { User } from '../generated/prisma/client.js'
 
 const isStatus = (error: unknown, status: number) =>
   typeof error === 'object' && error !== null && 'status' in error && error.status === status
 
-const isUniqueViolation = (error: unknown) =>
-  typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
+const isUniqueViolation = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
 
 const toUserData = (clerkUser: ClerkUser) => {
-  const primary = clerkUser.emailAddresses.find(
-    (address) => address.id === clerkUser.primaryEmailAddressId,
-  )
+  const primary = clerkUser.emailAddresses.find((address) => address.id === clerkUser.primaryEmailAddressId)
   if (!primary) throw new Error(`Clerk user ${clerkUser.id} has no primary email`)
 
   return {
@@ -75,7 +74,10 @@ export const syncUserFromClerk = async (clerkId: string): Promise<User | null> =
 }
 
 export const deleteUserByClerkId = async (clerkId: string) => {
-  await prisma.user.deleteMany({ where: { clerkId } })
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true } })
+  await deleteUserWithSlackCleanup({ clerkId })
+  // Their student ID doesn't outlive the account.
+  if (user) await deletePrefix(`students/${user.id}/`).catch((error) => console.warn('Couldn’t delete student documents', error))
 }
 
 export const getOrProvisionUser = async (clerkId: string): Promise<User | null> => {

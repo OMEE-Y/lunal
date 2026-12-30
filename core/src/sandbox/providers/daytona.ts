@@ -14,6 +14,9 @@ import { statusToKind, truncateOutput, withProviderErrors } from '../util.js'
 
 const ID = 'daytona'
 const DEFAULT_API_URL = 'https://app.daytona.io/api'
+/** Whether each key's organization has its internet limited, as last checked: a tier changes rarely. */
+const egressChecked = new Map<string, { limited: boolean; at: number }>()
+const EGRESS_CACHE_MS = 5 * 60_000
 /** How long a signed port URL (terminals straight from the daemon) works for. */
 const SIGNED_URL_SECONDS = 60 * 60
 
@@ -29,8 +32,7 @@ const classify = (error: unknown) => {
 
 const call = <T>(fn: () => Promise<T>) => withProviderErrors(ID, classify, fn)
 
-const client = (credentials: Credentials) =>
-  new Daytona({ apiKey: credentials.apiKey, target: credentials.target || undefined })
+const client = (credentials: Credentials) => new Daytona({ apiKey: credentials.apiKey, target: credentials.target || undefined })
 
 const toState = (state: string | undefined): SandboxState => {
   switch (state) {
@@ -92,6 +94,31 @@ export const daytonaProvider: SandboxProvider = {
       for await (const _ of client(credentials).list({ limit: 1 })) break
     }),
 
+  // Tiers 1 and 2 let sandboxes reach only package registries and the like, not Lunal's server or the daemon's download.
+  // Daytona doesn't say the tier, but it does say whether that limit is on.
+  preflight: async (credentials) => {
+    const cached = egressChecked.get(credentials.apiKey!)
+    let limited = cached && Date.now() - cached.at < EGRESS_CACHE_MS ? cached.limited : undefined
+    if (limited === undefined) {
+      const response = await fetch(`${process.env.DAYTONA_API_URL || DEFAULT_API_URL}/organizations`, {
+        headers: { authorization: `Bearer ${credentials.apiKey}` },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null)
+      if (!response?.ok) return
+      const organizations = (await response.json().catch(() => [])) as { sandboxLimitedNetworkEgress?: boolean }[]
+      // Every organization the key reaches is limited: one that isn't may be the key's.
+      limited = organizations.length > 0 && organizations.every((organization) => organization.sandboxLimitedNetworkEgress === true)
+      egressChecked.set(credentials.apiKey!, { limited, at: Date.now() })
+    }
+    if (limited) {
+      throw new ProviderError(
+        'network_limited',
+        'Your Daytona organization limits its sandboxes’ internet access, as Daytona does on Tiers 1 and 2. Lunal’s sandboxes need it to connect. Move up to Tier 3 in Daytona, or ask support@daytona.io for unrestricted access.',
+        ID,
+      )
+    }
+  },
+
   // The organization's per-sandbox caps, which depend on its tier.
   sizeLimits: async (credentials) => {
     const response = await fetch(`${process.env.DAYTONA_API_URL || DEFAULT_API_URL}/organizations`, {
@@ -114,13 +141,14 @@ export const daytonaProvider: SandboxProvider = {
       }
       const named = input.snapshot || input.template
       const spec = MACHINE_SPECS[input.size ?? 'small']
-      const sandbox = await (named
-        ? client(credentials).create({ ...base, snapshot: named }, { timeout: 120 })
-        : // Daytona turns the image into a snapshot the first time, which takes a few minutes; later starts are fast.
-          client(credentials).create(
-            { ...base, image: env.SANDBOX_IMAGE, resources: { cpu: spec.cpus, memory: spec.memoryGB } },
-            { timeout: 900 },
-          )
+      const sandbox = await (
+        named
+          ? client(credentials).create({ ...base, snapshot: named }, { timeout: 120 })
+          : // Daytona turns the image into a snapshot the first time, which takes a few minutes; later starts are fast.
+            client(credentials).create(
+              { ...base, image: env.SANDBOX_IMAGE, resources: { cpu: spec.cpus, memory: spec.memoryGB } },
+              { timeout: 900 },
+            )
       ).catch((error: unknown) => {
         // A build that failed because the image couldn't be pulled says why, instead of "unexpected error".
         const message = error instanceof Error ? error.message : ''
@@ -133,7 +161,12 @@ export const daytonaProvider: SandboxProvider = {
           )
         }
         if (/build_failed/.test(message)) {
-          throw new ProviderError('invalid_request', `Daytona couldn't build the sandbox: ${message.replace(/^.*error reason:\s*/s, '').slice(0, 240)}`, ID, error)
+          throw new ProviderError(
+            'invalid_request',
+            `Daytona couldn't build the sandbox: ${message.replace(/^.*error reason:\s*/s, '').slice(0, 240)}`,
+            ID,
+            error,
+          )
         }
         throw error
       })
@@ -171,12 +204,7 @@ export const daytonaProvider: SandboxProvider = {
   exec: (credentials, externalId, input) =>
     call(async () => {
       const sandbox = await getRunning(credentials, externalId)
-      const result = await sandbox.process.executeCommand(
-        input.command,
-        input.cwd,
-        input.env,
-        Math.ceil(input.timeoutMs / 1000),
-      )
+      const result = await sandbox.process.executeCommand(input.command, input.cwd, input.env, Math.ceil(input.timeoutMs / 1000))
       // Daytona returns stdout and stderr merged.
       return { exitCode: result.exitCode, stdout: truncateOutput(result.result), stderr: '' }
     }),

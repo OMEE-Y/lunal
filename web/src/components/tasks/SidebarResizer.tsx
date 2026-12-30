@@ -1,26 +1,44 @@
-import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_WIDTH_KEY } from '@/lib/sidebarWidth'
+import { useRef } from 'react'
+import { cx } from '@/components/ui/cx'
+import { TASK_SIDEBAR, type SidebarWidth } from '@/lib/sidebarWidth'
 
 /**
- * The sidebar's left edge: drag it to resize (the width is remembered), or
- * focus it and use the arrow keys. Wide screens only; below that the sidebar
- * covers the page.
+ * A sidebar's inner edge: drag it to resize (the width is remembered), or
+ * focus it and use the arrow keys; a double-click puts it back. Wide screens
+ * only; below that the sidebar covers the page.
  */
 export default function SidebarResizer({
   width,
   onResize,
   onDragChange,
+  edge = 'left',
+  limits = TASK_SIDEBAR,
 }: {
   width: number
   onResize: (width: number) => void
-  /** True while dragging: the sidebar shouldn't animate its width then. */
+  /** True while its width changes here: the sidebar shouldn't animate it then. */
   onDragChange?: (dragging: boolean) => void
+  /** The side of the sidebar it's on: left for one at the window's right, and the other way round. */
+  edge?: 'left' | 'right'
+  limits?: SidebarWidth
 }) {
-  const save = (value: number) => {
-    try {
-      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(value))
-    } catch {
-      // Storage blocked: the width just doesn't persist.
-    }
+  const settling = useRef(0)
+  const start = () => {
+    cancelAnimationFrame(settling.current)
+    onDragChange?.(true)
+  }
+  // Two frames on, once the new width is painted: any sooner and the last step would animate.
+  const settle = () => {
+    settling.current = requestAnimationFrame(() => {
+      settling.current = requestAnimationFrame(() => onDragChange?.(false))
+    })
+  }
+  /** Straight to a width, for the keys and the double-click. */
+  const jump = (value: number) => {
+    start()
+    onResize(value)
+    limits.save(value)
+    settle()
   }
   return (
     <div
@@ -28,15 +46,18 @@ export default function SidebarResizer({
       aria-orientation="vertical"
       aria-label="Resize sidebar"
       aria-valuenow={width}
-      aria-valuemin={SIDEBAR_MIN}
+      aria-valuemin={limits.min}
       tabIndex={0}
-      className="group absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none outline-none lg:block"
+      className={cx(
+        'group absolute inset-y-0 z-10 hidden w-2 cursor-col-resize touch-none outline-none',
+        edge === 'left' ? '-left-1 lg:block' : '-right-1 md:block',
+      )}
       onPointerDown={(event) => {
         event.preventDefault()
         const handle = event.currentTarget
         // Captured, so the drag keeps going over the editor, browser or desktop frames.
         handle.setPointerCapture(event.pointerId)
-        const right = handle.parentElement!.getBoundingClientRect().right
+        const sidebar = handle.parentElement!.getBoundingClientRect()
         // While dragging, the width goes straight onto the element that sets
         // --sidebar-width, once a frame, with no React render: the page
         // re-rendering on every move is what made dragging lag. React gets the
@@ -44,9 +65,9 @@ export default function SidebarResizer({
         const sized = handle.closest<HTMLElement>('[data-sidebar-width]')
         let latest = width
         let frame = 0
-        onDragChange?.(true)
+        start()
         const move = (e: PointerEvent) => {
-          latest = clampSidebar(right - e.clientX)
+          latest = limits.clamp(edge === 'left' ? sidebar.right - e.clientX : e.clientX - sidebar.left)
           if (!sized) return onResize(latest)
           if (!frame) {
             frame = requestAnimationFrame(() => {
@@ -64,8 +85,8 @@ export default function SidebarResizer({
           document.body.style.removeProperty('cursor')
           document.body.style.removeProperty('user-select')
           onResize(latest)
-          onDragChange?.(false)
-          save(latest)
+          settle()
+          limits.save(latest)
         }
         document.body.style.cursor = 'col-resize'
         document.body.style.userSelect = 'none'
@@ -73,16 +94,11 @@ export default function SidebarResizer({
         handle.addEventListener('pointerup', up)
         handle.addEventListener('pointercancel', up)
       }}
-      onDoubleClick={() => {
-        onResize(SIDEBAR_DEFAULT)
-        save(SIDEBAR_DEFAULT)
-      }}
+      onDoubleClick={() => jump(limits.initial)}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
         event.preventDefault()
-        const next = clampSidebar(width + (event.key === 'ArrowLeft' ? 24 : -24))
-        onResize(next)
-        save(next)
+        jump(limits.clamp(width + (event.key === (edge === 'left' ? 'ArrowLeft' : 'ArrowRight') ? 24 : -24)))
       }}
     >
       {/* A line that shows on hover, while dragging and on keyboard focus. */}

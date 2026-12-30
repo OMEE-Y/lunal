@@ -5,6 +5,7 @@ import api from '@/lib/api'
 import { toast } from '@/lib/toast'
 import { cx } from '@/components/ui/cx'
 import ImageViewer from '@/components/ui/ImageViewer'
+import { formatBytes } from '@/lib/formatBytes'
 
 /** What a prompt can carry: the server's limits. */
 const MAX_ATTACHMENTS = 10
@@ -37,9 +38,6 @@ export interface AttachmentPayload {
 }
 
 const isImage = (mime: string) => mime.startsWith('image/')
-
-const formatBytes = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 const toBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -109,11 +107,23 @@ export function useAttachments() {
   const take = useCallback(async () => {
     const taken = itemsRef.current
     const payload: AttachmentPayload[] = await Promise.all(
-      taken.map(async (item) => ({ name: item.file.name, mime: item.file.type || 'application/octet-stream', base64: await toBase64(item.file) })),
+      taken.map(async (item) => ({
+        name: item.file.name,
+        mime: item.file.type || 'application/octet-stream',
+        base64: await toBase64(item.file),
+      })),
     )
     setItems([])
     const restore = () => setItems((all) => [...taken, ...all])
-    return { payload, info: taken.map((item) => ({ id: item.id, name: item.file.name, mime: item.file.type, size: item.file.size, preview: item.preview ?? undefined })),
+    return {
+      payload,
+      info: taken.map((item) => ({
+        id: item.id,
+        name: item.file.name,
+        mime: item.file.type,
+        size: item.file.size,
+        preview: item.preview ?? undefined,
+      })),
       restore,
     }
   }, [])
@@ -173,7 +183,8 @@ function FileChip({ name, size, mime, className }: { name: string; size: number;
 const useAttachmentUrl = (taskId: string, file: AttachmentInfo) =>
   useQuery({
     queryKey: ['attachment', taskId, file.id],
-    queryFn: async () => URL.createObjectURL((await api.get(`/tasks/${taskId}/attachments/${file.id}`, { responseType: 'blob' })).data as Blob),
+    queryFn: async () =>
+      URL.createObjectURL((await api.get(`/tasks/${taskId}/attachments/${file.id}`, { responseType: 'blob' })).data as Blob),
     enabled: !file.preview,
     staleTime: Infinity,
     gcTime: Infinity,

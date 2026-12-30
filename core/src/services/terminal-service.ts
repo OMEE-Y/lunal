@@ -8,12 +8,13 @@ import { clerkEnabled, env } from '../config/env.js'
 import { clerk } from '../lib/clerk.js'
 import { terminalTicket } from '../lib/crypto.js'
 import { HttpError } from '../lib/http-error.js'
-import { authorizedPartiesFor, isAllowedOrigin } from '../lib/origins.js'
+import { authorizedPartiesFor, isAllowedOrigin, isNativeAzp, isNativeSocket } from '../lib/origins.js'
 import { prisma } from '../lib/prisma.js'
 import { callDaemon, daemonStatus, daemonTokenVersion, followDaemon, notifyDaemon, waitForDaemon } from './daemon-gateway.js'
 import { ensureDaemon } from './daemon-service.js'
 import { freshenGitLogin } from './git-login.js'
-import { getSandboxBrowserUrl, sandboxToucher, withSandboxAwake } from './sandbox-service.js'
+import { daemonSocketUrl, getSandboxBrowserUrl, sandboxToucher, withSandboxAwake } from './sandbox-service.js'
+import { liveSharedVars } from './sandbox-vars.js'
 import { taskSandbox } from './task-service.js'
 import { getOrProvisionUser } from './user-service.js'
 
@@ -48,7 +49,7 @@ import { getOrProvisionUser } from './user-service.js'
  *   { type: 'close' }                               kill the shell (closing the socket only detaches)
  * Server → client:
  *   binary frames                         terminal output
- *   { type: 'ready' } | { type: 'exit', code } | { type: 'error', message }
+ *   { type: 'ready' } | { type: 'exit', code } | { type: 'error', message, code? }   code 'taken': another window has it now
  *   { type: 'reconnecting' }              the sandbox's link dropped; 'reset' + output + 'ready' follow when it's back
  *   { type: 'reset' }                     clear the screen: the output that follows is the shell's whole recent history
  *   { type: 'direct', url, ticket }       the shell can be had straight from the daemon (DAEMON_TERMINAL_PORT in @lunal/shared)
@@ -78,7 +79,14 @@ const clientMessage = z.discriminatedUnion('type', [
     ...size,
   }),
   z.object({ type: z.literal('direct-off') }),
-  z.object({ type: z.literal('ack'), bytes: z.number().int().min(0).max(1 << 30) }),
+  z.object({
+    type: z.literal('ack'),
+    bytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(1 << 30),
+  }),
   z.object({ type: z.literal('input'), data: z.string().max(MAX_MESSAGE_BYTES) }),
   z.object({ type: z.literal('resize'), ...size }),
   z.object({ type: z.literal('close') }),
@@ -148,27 +156,27 @@ const send = (socket: WebSocket, message: object) => {
 }
 
 /** Sends a final status message and closes. */
-const fail = (socket: WebSocket, message: string) => {
-  send(socket, { type: 'error', message })
+const fail = (socket: WebSocket, message: string, code?: 'taken') => {
+  send(socket, { type: 'error', message, code })
   socket.close(1008, 'error')
 }
 
-/** Same checks as requireAuth, for a token that didn't come in a header. */
-const authenticate = async (token: string, origin?: string) => {
+/** Same checks as requireAuth, for a token that didn't come in a header. `native`: it may be the mobile app's, whose tokens name no origin. */
+const authenticate = async (token: string, origin: string | undefined, native: boolean) => {
   if (!clerkEnabled) return null
   const state = await clerk.authenticateRequest(
     new Request('http://localhost/api/terminal', { headers: { authorization: `Bearer ${token}` } }),
-    { authorizedParties: authorizedPartiesFor(origin), acceptsToken: 'session_token' },
+    { authorizedParties: native ? [] : authorizedPartiesFor(origin), acceptsToken: 'session_token' },
   )
   const auth = state.toAuth()
   if (!auth?.isAuthenticated || !auth.userId) return null
+  if (native && !isNativeAzp(auth.sessionClaims.azp, origin)) return null
   const user = await getOrProvisionUser(auth.userId)
   if (!user || user.blocked || !user.emailVerified) return null
   return user
 }
 
-const errorMessage = (error: unknown) =>
-  error instanceof HttpError ? error.message : 'Couldn’t open a terminal in this sandbox.'
+const errorMessage = (error: unknown) => (error instanceof HttpError ? error.message : 'Couldn’t open a terminal in this sandbox.')
 
 /**
  * Points a shell at its task's current sandbox when the task has moved to a
@@ -321,8 +329,17 @@ const link = (shell: Shell): Promise<void> => {
         shell.linked = true
         replay(shell, Buffer.from(picked.data, 'base64'))
       } else {
-        const sandbox = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { repoPath: true } })
-        await callDaemon(sandboxId, 'terminal.open', { id: shell.id, cols: shell.cols, rows: shell.rows, cwd: sandbox?.repoPath ?? undefined })
+        const [sandbox, env] = await Promise.all([
+          prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { repoPath: true } }),
+          liveSharedVars(sandboxId),
+        ])
+        await callDaemon(sandboxId, 'terminal.open', {
+          id: shell.id,
+          cols: shell.cols,
+          rows: shell.rows,
+          cwd: sandbox?.repoPath ?? undefined,
+          env,
+        })
         shell.linked = true
         if (hadShell) replay(shell, Buffer.alloc(0), 'The sandbox restarted. This is a new shell.')
       }
@@ -402,7 +419,7 @@ const createShell = (userId: string, taskId: string, id: string, cols: number, r
   return shell
 }
 
-const handleConnection = (socket: WebSocket, taskId: string, origin?: string) => {
+const handleConnection = (socket: WebSocket, taskId: string, origin: string | undefined, native: boolean) => {
   /** The shell this browser is attached to. */
   let attached: Shell | null = null
   let starting = false
@@ -423,11 +440,8 @@ const handleConnection = (socket: WebSocket, taskId: string, origin?: string) =>
     // The daemon that will check the ticket: it may have changed while the URL was fetched.
     const version = daemonTokenVersion(sandboxId)
     if (!base || version === undefined || shell.dead || shell.socket !== socket || shell.sandboxId !== sandboxId) return
-    const url = new URL(base)
-    url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:'
-    url.pathname = `${url.pathname.replace(/\/+$/, '')}${DAEMON_TERMINAL_PATH}`
     shell.offeredTo = socket
-    send(socket, { type: 'direct', url: url.toString(), ticket: terminalTicket(sandboxId, version, shell.id) })
+    send(socket, { type: 'direct', url: daemonSocketUrl(base, DAEMON_TERMINAL_PATH), ticket: terminalTicket(sandboxId, version, shell.id) })
   }
 
   /** Hands the shell to this browser: replays what it has missed, then goes live. */
@@ -458,7 +472,7 @@ const handleConnection = (socket: WebSocket, taskId: string, origin?: string) =>
     attached = shell
     if (shell.expiry) clearTimeout(shell.expiry)
     shell.expiry = null
-    if (previous && previous !== socket) fail(previous, 'This terminal was opened in another window.')
+    if (previous && previous !== socket) fail(previous, 'This terminal was opened in another window.', 'taken')
 
     shell.offeredTo = null
     shell.direct = false
@@ -482,7 +496,7 @@ const handleConnection = (socket: WebSocket, taskId: string, origin?: string) =>
 
   const start = async (token: string, terminal: string, cols: number, rows: number, wake: boolean, flow: boolean, direct: boolean) => {
     starting = true
-    const user = await authenticate(token, origin).catch(() => null)
+    const user = await authenticate(token, origin, native).catch(() => null)
     clearTimeout(authTimer)
     if (!user) return fail(socket, 'Sign in again to use the terminal.')
 
@@ -535,7 +549,8 @@ const handleConnection = (socket: WebSocket, taskId: string, origin?: string) =>
     if (message.type === 'input') {
       notifyDaemon(shell.sandboxId, 'terminal.input', { id: shell.id, data: message.data })
       shell.touch?.()
-    } else if (message.type === 'resize') notifyDaemon(shell.sandboxId, 'terminal.resize', { id: shell.id, cols: message.cols, rows: message.rows })
+    } else if (message.type === 'resize')
+      notifyDaemon(shell.sandboxId, 'terminal.resize', { id: shell.id, cols: message.cols, rows: message.rows })
   })
 
   socket.on('close', () => {
@@ -565,13 +580,15 @@ export const createTerminalServer = () => {
   const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const match = PATH.exec(req.url?.split('?')[0] ?? '')
     if (!match) return false
-    // Cross-site WebSocket hijacking: only our own web origins may connect.
-    if (!isAllowedOrigin(req.headers.origin)) {
+    // Cross-site WebSocket hijacking: only our own web origins and the mobile app may connect.
+    const origin = req.headers.origin
+    const native = isNativeSocket(origin, req.headers.host, req.headers['x-forwarded-host'])
+    if (!isAllowedOrigin(origin) && !native) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
       socket.destroy()
       return true
     }
-    wss.handleUpgrade(req, socket, head, (ws) => handleConnection(ws, match[1]!, req.headers.origin))
+    wss.handleUpgrade(req, socket, head, (ws) => handleConnection(ws, match[1]!, origin, native))
     return true
   }
 
