@@ -630,6 +630,68 @@ export const startAgentRun = async (input: StartAgentInput) => {
   })()
 }
 
+/** How long to listen for a login an agent refreshed as it was started ahead: the daemon looks for 45 seconds. */
+const WARM_LISTEN_MS = 60_000
+/** Agents being started ahead, by chat: typing on asks again. */
+const warming = new Set<string>()
+
+/**
+ * Starts the chat's agent in its sandbox without a message: one is being
+ * typed. As that message would start it, so it finds this one. Only makes
+ * things quicker: it never fails, and does nothing where it can't.
+ */
+export const warmAgent = async (
+  input: Pick<StartAgentInput, 'userId' | 'chatId' | 'sandbox' | 'cwd' | 'agentCredentialId' | 'sessionId' | 'model' | 'effort' | 'access'>,
+) => {
+  const { userId, chatId, sandbox } = input
+  const idle = () => !liveRunForChat(chatId)
+  if (warming.has(chatId) || !idle()) return
+  warming.add(chatId)
+  try {
+    const [credential, shared, held] = await Promise.all([
+      getCredential(userId, input.agentCredentialId, 'AGENT'),
+      liveSharedVars(sandbox.id),
+      holdSandbox(userId, sandbox.id, sandbox),
+    ])
+    const { runtime } = requireAgent(credential.provider)
+    const updateSettings = await ensureAgentInstalled({ userId, sandboxId: sandbox.id, credential, setup: setupOf(sandbox) })
+    const history = input.sessionId && HISTORY_FALLBACK.has(runtime.kind) ? await chatHistory(chatId, []) : undefined
+    // Sent meanwhile: the message starts it.
+    if (!idle()) return
+    // It may refresh its login as it starts, which cancels the copy kept here.
+    const unfollow = followDaemon(sandbox.id, {
+      onEvent: (name, data) => {
+        if (name === 'agent.login') void keepRefreshedLogin(userId, data as { id: string; content: string }).catch(() => {})
+      },
+      onDisconnect: () => {},
+    })
+    setTimeout(unfollow, WARM_LISTEN_MS).unref()
+    const setup = agentSetup(credential)
+    await callSandbox(
+      userId,
+      sandbox.id,
+      'agent.warm',
+      {
+        chatId,
+        agent: runtime.kind,
+        cwd: input.cwd,
+        ...setup,
+        env: { ...shared, ...setup.env, ...updateSettings },
+        sessionId: input.sessionId ?? undefined,
+        history,
+        prompt: { model: input.model ?? undefined, effort: input.effort ?? undefined, access: input.access },
+      },
+      { held },
+    )
+  } catch (error) {
+    // A sandbox whose daemon predates this: its agent starts with the message.
+    if (error instanceof HttpError && error.code === 'daemon_unknown_method') return
+    console.warn('[agent] not started ahead', chatId, error instanceof Error ? error.message : error)
+  } finally {
+    warming.delete(chatId)
+  }
+}
+
 /** More from the user for a run, the agent's way: what it typed, and its files' parts once the sandbox is known. */
 export interface Steer {
   steerId: string

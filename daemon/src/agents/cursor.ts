@@ -229,6 +229,11 @@ export const cursorDriver: DriverFactory = (setup) => {
       afterwards(readModels())
       return outcome
     },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!agent) await open(request.model)
+    },
     async steer(parts) {
       const current = run
       if (!current?.steer || stopping) return false

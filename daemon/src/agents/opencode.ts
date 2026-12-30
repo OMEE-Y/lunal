@@ -537,6 +537,13 @@ export const opencodeDriver: DriverFactory = (setup) => {
       afterwards(readModels())
       return result
     },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!proc || !ready) ready = start()
+      await ready
+      await Promise.all([readModels(), readCommands()])
+    },
     async steer(parts: PromptPart[]) {
       if (!running || stopping || !client || !sessionId) return false
       const files = parts.flatMap((part) =>

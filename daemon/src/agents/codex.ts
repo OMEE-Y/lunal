@@ -448,7 +448,7 @@ export const codexDriver: DriverFactory = (setup) => {
   }
 
   /** The thread this conversation uses: the one to continue, or a new one. */
-  const thread = async (request: RunRequest) => {
+  const thread = async (request: Pick<RunRequest, 'access' | 'model'>) => {
     const policy = POLICY[request.access]
     const bridge = await tools.command()
     const config = bridge ? { [`mcp_servers.${SERVER}`]: { ...bridge, tool_timeout_sec: 120 } } : undefined
@@ -564,6 +564,15 @@ export const codexDriver: DriverFactory = (setup) => {
       requests.drop()
       afterwards(readLimits(), readModels())
       return result
+    },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!rpc || !ready) ready = start()
+      await ready
+      // A thread to continue is loaded now. A new one is quick, and starts with its first turn.
+      if (threadId) await thread(request)
+      await readSkills()
     },
     async steer(parts) {
       if (!rpc || !threadId || !turnId || !finish) return false

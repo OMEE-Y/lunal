@@ -77,11 +77,11 @@ export default function Sandboxes() {
             <Running sandboxes={list} credentials={credentials.data} providers={providers.data} checking={sync.isFetching} />
             {settings.data && draft.settings && <Idle settings={draft.settings} saved={settings.data} onChange={draft.change} />}
             {draft.settings && (
-              <Section title="New tasks" footer="It uses your own provider account, for a few minutes at a time.">
+              <Section title="Faster starts" footer="It uses your own provider account, for a few minutes at a time.">
                 <PickRow
                   first
                   label="Get ready ahead"
-                  line="Starts a sandbox while you type a new task, and lets it go if you don’t send it. Saves each environment once it’s set up."
+                  line="Starts a sandbox while you type a new task, and lets it go if you don’t send it. Wakes a task’s sandbox while you type in it. Saves each environment once it’s set up."
                   value={draft.settings.prepareAhead ? 'on' : 'off'}
                   options={[
                     { id: 'on', label: 'On' },

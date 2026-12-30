@@ -301,6 +301,11 @@ export const piDriver: DriverFactory = (setup) => {
       readCommands()
       return outcome
     },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!session) await open(request.model)
+    },
     async steer(parts) {
       const current = session
       // Taken in after the tool calls running now, before the model's next call; the prompt goes on until it has.

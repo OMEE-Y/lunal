@@ -33,6 +33,12 @@ export interface Driver {
    */
   run(request: RunRequest): Promise<RunOutcome>
   /**
+   * Starts the agent and opens its session, for the prompt that's coming to
+   * find it up. Never called while a run is on, and a run waits for it. May
+   * throw: the run then starts a fresh one. Called again, it does what's missing.
+   */
+  warm?(request: Omit<RunRequest, 'runId' | 'parts'>): Promise<void>
+  /**
    * Gives the turn that's running more from the user, for the agent to take in
    * at its next step. True once the agent has it; false when it can't take it
    * now (no turn running, or the turn is ending): the manager sends it as the

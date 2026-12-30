@@ -16,6 +16,10 @@ const state = vi.hoisted(() => ({
   saving: null as Promise<void> | null,
   daemon: [] as { method: string; params: Record<string, any>; held: boolean }[],
   follow: null as null | { onEvent: (name: string, data: unknown) => void },
+  /** Whether the sandbox's daemon is connected, and what waking it waits for. */
+  connected: true,
+  waking: null as Promise<void> | null,
+  wakes: 0,
 }))
 
 vi.mock('../src/lib/prisma.js', () => {
@@ -60,7 +64,7 @@ vi.mock('../src/lib/prisma.js', () => {
   }
 })
 vi.mock('../src/services/daemon-gateway.js', () => ({
-  daemonStatus: () => ({ connected: true }),
+  daemonStatus: () => ({ connected: state.connected }),
   followDaemon: (_id: string, follow: typeof state.follow) => {
     state.follow = follow
     return () => {}
@@ -70,7 +74,12 @@ vi.mock('../src/services/daemon-gateway.js', () => ({
   callDaemon: vi.fn(async () => ({ events: [] })),
 }))
 vi.mock('../src/services/daemon-service.js', () => ({
-  ensureDaemon: async () => {},
+  ensureDaemon: async () => {
+    state.wakes++
+    await state.waking
+    state.connected = true
+    Object.assign(state.task.sandbox as Row, { status: 'RUNNING' })
+  },
   callSandbox: async (_user: string, _id: string, method: string, params: Record<string, any>, options?: { held?: unknown }) => {
     state.daemon.push({ method, params, held: !!options?.held })
     if (method === 'exec') return { exitCode: 0, stdout: '', stderr: '' }
@@ -78,6 +87,7 @@ vi.mock('../src/services/daemon-service.js', () => ({
   },
 }))
 vi.mock('../src/services/sandbox-service.js', () => ({
+  refreshSandbox: async () => state.task.sandbox,
   holdSandbox: async () => ({ touch: () => {}, awake: (_ms: number, fn: () => unknown) => fn() }),
 }))
 vi.mock('../src/services/credential-service.js', () => ({
@@ -110,7 +120,7 @@ const startSandbox = vi.hoisted(() => vi.fn())
 vi.mock('../src/services/start-sandbox.js', () => ({ startSandbox, cloneWork: vi.fn(), writeEnvFiles: vi.fn() }))
 vi.mock('../src/services/push-service.js', () => ({ notifyRunEnded: async () => {} }))
 
-const { sendMessage } = await import('../src/services/task-service.ts')
+const { prepareMessage, sendMessage } = await import('../src/services/task-service.ts')
 const licensed = { selfHostLicensedAt: new Date(), studentUntil: null } as never
 
 const ops = (name: string) => state.calls.filter(({ op }) => op === name)
@@ -139,11 +149,16 @@ beforeEach(() => {
     model: 'opus',
     effort: null,
     environment: null,
+    os: 'linux',
+    sandboxId: 'box',
     sandbox: { id: 'box', userId: 'u', status: 'RUNNING', repos, repoPath: '/w/b', setup: { 'agent:x': true } },
   }
   state.calls = []
   state.daemon = []
   state.saving = null
+  state.connected = true
+  state.waking = null
+  state.wakes = 0
   startSandbox.mockReset()
 })
 
@@ -213,6 +228,71 @@ test('the account’s limits are kept when they come after the reply has ended',
   expect(ops('providerCredential.update').map(({ args }) => args.where)).toEqual([{ id: 'key' }])
   // Only that: the reply is over.
   expect(ops('taskMessage.update')).toEqual([])
+})
+
+describe('while a follow-up is typed', () => {
+  const typing = { selfHostLicensedAt: new Date(), studentUntil: null, prepareAhead: true } as never
+  const prepare = (more: Row = {}, user = typing) => prepareMessage('u', 't', { chatId: state.chat.id as string, ...more }, user)
+  const warmed = () => state.daemon.filter(({ method }) => method === 'agent.warm')
+
+  test('the chat’s agent is started, as the message then starts it', async () => {
+    expect(await prepare({ model: 'haiku', effort: 'high', access: 'confirm' })).toBe(true)
+    await settle()
+    expect(warmed()).toHaveLength(1)
+    // Nothing of the task is changed by typing.
+    expect(ops('taskChat.update').concat(ops('task.update'), ops('taskMessage.create'))).toEqual([])
+
+    const picks = { model: 'haiku', effort: 'high', access: 'confirm' as const }
+    await sendMessage('u', 't', { prompt: 'go', chatId: state.chat.id as string, ...picks }, licensed)
+    await settle()
+    // Anything different, and the daemon would start the agent over.
+    const { runId: _run, prompt, ...start } = started()[0]!.params
+    const { parts: _parts, ...sent } = prompt
+    expect(warmed()[0]!.params).toEqual({ ...start, prompt: sent })
+  })
+
+  test('nothing is, when it’s turned off, at work, archived or going to another key', async () => {
+    expect(await prepare({}, { ...(typing as Row), prepareAhead: false } as never)).toBe(false)
+    state.chat.status = 'RUNNING'
+    expect(await prepare()).toBe(false)
+    state.chat.status = 'IDLE'
+    state.task.archivedAt = new Date()
+    expect(await prepare()).toBe(false)
+    state.task.archivedAt = null
+    await prepare({ agentCredentialId: 'other' })
+    await settle()
+    expect(state.daemon).toEqual([])
+  })
+
+  test('a sandbox that’s asleep is woken once, and a message sent meanwhile waits for that, and says so', async () => {
+    let up = () => {}
+    state.waking = new Promise((resolve) => (up = resolve))
+    state.connected = false
+    Object.assign(state.task.sandbox as Row, { status: 'STOPPED' })
+    await prepare()
+    await prepare()
+    await settle()
+    expect(state.wakes).toBe(1)
+
+    await sendMessage('u', 't', { prompt: 'go', chatId: state.chat.id as string }, licensed)
+    await settle()
+    const phases = () => ops('taskMessage.update').map(({ args }) => args.data.phase)
+    expect(started()).toHaveLength(0)
+    expect(phases()).toEqual(['Connecting to the sandbox'])
+    up()
+    await settle()
+    expect(started()).toHaveLength(1)
+    expect(startSandbox).not.toHaveBeenCalled()
+  })
+
+  test('a Mac that’s asleep is left alone', async () => {
+    state.connected = false
+    state.task.os = 'macos'
+    Object.assign(state.task.sandbox as Row, { status: 'STOPPED' })
+    expect(await prepare()).toBe(false)
+    await settle()
+    expect(state.wakes).toBe(0)
+  })
 })
 
 describe('a message sent while the agent works', () => {

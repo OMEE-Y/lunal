@@ -76,7 +76,9 @@ import {
 } from '@/hooks/useTasks'
 import { EMPTY_PROJECT } from '@/hooks/useEnvironments'
 import { useHarnesses } from '@/hooks/useHarnesses'
+import { usePrepareMessage } from '@/hooks/usePrepareTask'
 import { effortChoices, resolveModel } from '@/hooks/useProviders'
+import { useSettings } from '@/hooks/useSettings'
 import { useAccessMode } from '@/lib/accessMode'
 import { accessPicker, agentPicker } from '@/lib/commandPickers'
 import { apiErrorMessage, apiErrorCode } from '@/lib/apiError'
@@ -401,6 +403,7 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
   const emptyAgent = chat && !messages.length && !steering[chat.id]?.length && agentOf(harness).id ? agentOf(harness) : null
   const running = chat?.status === 'RUNNING'
   const [access, setAccess] = useAccessMode()
+  const settings = useSettings()
   const refreshTask = useRefreshTask(task.id)
   const replyToAgent = useReplyToAgent(task.id)
   const lastReply = messages.findLast((m) => m.role === 'AGENT')
@@ -575,14 +578,23 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
     }
   }
 
+  // An effort the model doesn't take (picked for another model) becomes the model's own default.
+  const { efforts, defaultEffort } = effortChoices(agentInfo, model)
+  const sentEffort = !effort || efforts.includes(effort) ? effort : defaultEffort
+  // While a follow-up is typed, its sandbox is woken and its agent started. At work, both are up.
+  const canPrepare = settings.data?.prepareAhead && chat && !running && !unsaved(chat.id) && !task.archived && !send.isPending
+  usePrepareMessage(
+    task.id,
+    chat?.id ?? '',
+    prompt,
+    canPrepare ? { chatId: chat.id, model, effort: sentEffort, access, agentCredentialId: pick.harness } : null,
+  )
+
   const sendPrompt = async (
     text: string,
     files: { attachments?: AttachmentPayload[]; reuseAttachments?: string[]; attachmentInfo?: AttachmentInfo[]; steerId?: string },
   ) => {
     nearBottom.current = true
-    // An effort the model doesn't take (picked for another model) becomes the model's own default.
-    const { efforts, defaultEffort } = effortChoices(agentInfo, model)
-    const sentEffort = !effort || efforts.includes(effort) ? effort : defaultEffort
     return send.mutateAsync({
       prompt: text,
       model,

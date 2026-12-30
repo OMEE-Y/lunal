@@ -32,6 +32,7 @@ import {
   deleteTask,
   getTask,
   listTasks,
+  prepareMessage,
   prepareTask,
   sendMessage,
   stopChat,
@@ -142,6 +143,29 @@ tasksRouter.post('/prepare', async (req, res) => {
     })
     .parse(req.body)
   const preparing = await prepareTask(req.user!.id, body, req.user!).catch((error: unknown) => {
+    if (error instanceof HttpError) return false
+    throw error
+  })
+  res.status(202).json({ data: { preparing } })
+})
+
+/**
+ * A message is being typed in a chat: wakes the task's sandbox and starts the
+ * chat's agent, with the picks the message would go with. Like /prepare, for
+ * a task that's there: send it again now and then while they type.
+ */
+tasksRouter.post('/:id/prepare', async (req, res) => {
+  const { id } = idParam.parse(req.params)
+  const body = z
+    .object({
+      chatId: z.string().min(1).max(64).optional(),
+      model: model.optional(),
+      effort: effort.optional(),
+      access: access.optional(),
+      agentCredentialId: z.string().min(1).max(64).optional(),
+    })
+    .parse(req.body ?? {})
+  const preparing = await prepareMessage(req.user!.id, id, body, req.user!).catch((error: unknown) => {
     if (error instanceof HttpError) return false
     throw error
   })

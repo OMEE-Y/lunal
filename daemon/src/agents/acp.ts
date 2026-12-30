@@ -608,6 +608,15 @@ export const acpDriver =
           for (const item of midTurn.splice(0)) item.settle(false)
         }
       },
+      async warm(request) {
+        emit = request.emit
+        access = request.access
+        if (!rpc || !ready) ready = start()
+        await ready
+        if (sessionId) return
+        await openSession()
+        emit({ type: 'run.session', sessionId: sessionId! })
+      },
       async steer(parts) {
         if (!rpc || !sessionId || !finish) return false
         // Qwen's way: it takes them at its next tool boundary, when it asks.

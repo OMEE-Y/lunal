@@ -428,7 +428,7 @@ export const queryDriver =
     }
 
     /** Opens the conversation: the SDK starts the sandbox's agent CLI and reads messages from the inbox. */
-    const start = (request: RunRequest) => {
+    const start = (request: Omit<RunRequest, 'runId' | 'parts'>) => {
       effort = request.effort
       mode = agent.modes[request.access]
       model = request.model ?? null
@@ -569,6 +569,13 @@ export const queryDriver =
         afterwards(readPlanLimits(), readModels(), readCommands())
         return result
       },
+      async warm(request) {
+        // With an empty inbox: the CLI loads, picks its session up, and waits.
+        if (conversation) return
+        emit = request.emit
+        access = request.access
+        start(request)
+      },
       async steer(parts) {
         if (!agent.steers || !finish || !conversation || stopping) return false
         const uuid = crypto.randomUUID()
@@ -600,7 +607,7 @@ export const queryDriver =
       async discover(report) {
         emit = report
         // Opened with nothing in its inbox: the agent starts and answers questions, but has no turn to take.
-        if (!conversation) start({ runId: 'discover', parts: [], access: 'plan', emit: report })
+        if (!conversation) start({ access: 'plan', emit: report })
         // A cold start (the CLI loading, signing in) takes longer than a warm conversation's answer.
         await Promise.all([readModels(DISCOVER_WAIT_MS), readCommands(DISCOVER_WAIT_MS)])
       },

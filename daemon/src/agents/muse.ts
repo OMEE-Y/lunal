@@ -350,6 +350,11 @@ export const museDriver: DriverFactory = (setup) => {
       afterwards(readLimits(), readModels())
       return outcome
     },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!session) await open(request.model)
+    },
     async steer(parts) {
       const live = turn
       if (!live || stopping) return false

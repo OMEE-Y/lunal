@@ -29,6 +29,7 @@ import { useAccessMenu, useAgentMenu } from '@/components/tasks/useAgentMenu'
 import { useBranchMenu } from '@/hooks/useBranchMenu'
 import { useHarnesses } from '@/hooks/useHarnesses'
 import { useNeedsPlan } from '@/hooks/useNeedsPlan'
+import { type MessagePicks, usePrepareMessage } from '@/hooks/usePrepareTask'
 import { effortChoices, resolveModel } from '@/hooks/useProviders'
 import {
   fileIndexQuery,
@@ -46,12 +47,13 @@ import {
   useTask,
   useUpdateTask,
 } from '@/hooks/useTasks'
+import { useSettings } from '@/hooks/useSettings'
 import { apiErrorCode, apiErrorMessage } from '@/lib/api'
 import { useAttachments } from '@/lib/attachments'
 import { confirmDestructive, haptics, notify } from '@/lib/feedback'
 import { lastChat, onOpenChat, rememberChat } from '@/lib/lastChat'
 import { type LiveRun, useLivePart } from '@/lib/liveRun'
-import { getPref, setPref, useAccessMode } from '@/lib/prefs'
+import { getPref, setPref, useAccessMode, usePref } from '@/lib/prefs'
 import { useColors } from '@/lib/theme'
 
 /** A task: its chats with the agent. Its files, changes, terminal, browser and desktop open from the header. */
@@ -142,6 +144,7 @@ function OpenTask({ task }: { task: Task }) {
   }, [ended, queryClient, task.id])
 
   const send = useSendMessage(task.id)
+  const settings = useSettings()
   const needsPlan = useNeedsPlan()
   const stop = useStopRun(task.id)
   const createChat = useCreateChat(task.id)
@@ -200,6 +203,18 @@ function OpenTask({ task }: { task: Task }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.chats])
 
+  // An effort the model doesn't take (picked for another model) becomes the model's own default.
+  const { efforts, defaultEffort } = effortChoices(agent.info, model)
+  const sentEffort = !effort || efforts.includes(effort) ? effort : defaultEffort
+  // While a follow-up is typed, its sandbox is woken and its agent started. At work, both are up.
+  const canPrepare =
+    settings.data?.prepareAhead &&
+    !running &&
+    !isPendingChat(chat?.id) &&
+    !newChats.includes(chat?.id ?? '') &&
+    !task.archived &&
+    !send.isPending
+
   const submit = async (text: string) => {
     if (!chat) return
     const target = chat.id
@@ -216,13 +231,11 @@ function OpenTask({ task }: { task: Task }) {
         [target]: (all[target] ?? []).flatMap((item) => (item.id !== steerId ? [item] : keep ? [{ ...item, sent: true }] : [])),
       }))
     if (steerId) setSteering((all) => ({ ...all, [target]: [...(all[target] ?? []), { id: steerId, text, files: files.info }] }))
-    // An effort the model doesn't take (picked for another model) becomes the model's own default.
-    const { efforts, defaultEffort } = effortChoices(agent.info, model)
     try {
       const sent = await send.mutateAsync({
         prompt: text,
         model,
-        effort: !effort || efforts.includes(effort) ? effort : defaultEffort,
+        effort: sentEffort,
         chatId: target,
         access,
         agentCredentialId: pick.harness,
@@ -368,6 +381,14 @@ function OpenTask({ task }: { task: Task }) {
                 />
               )}
               {chat && (
+                <Prepare
+                  key={`prepare-${chat.id}`}
+                  taskId={task.id}
+                  chatId={chat.id}
+                  picks={canPrepare ? { chatId: chat.id, model, effort: sentEffort, access, agentCredentialId: pick.harness } : null}
+                />
+              )}
+              {chat && (
                 <Composer
                   key={chat.id}
                   draftKey={draftKey(chat.id)}
@@ -419,6 +440,13 @@ function OpenTask({ task }: { task: Task }) {
       </AboveKeyboard>
     </TaskContext.Provider>
   )
+}
+
+/** Follows the box's text on its own, so the screen isn't drawn again with every key. */
+function Prepare({ taskId, chatId, picks }: { taskId: string; chatId: string; picks: MessagePicks | null }) {
+  const [text] = usePref(draftKey(chatId))
+  usePrepareMessage(taskId, chatId, text, picks)
+  return null
 }
 
 /** The task's other views, and its pull requests, in a sheet from the header. */

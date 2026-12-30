@@ -129,15 +129,15 @@ export default function SandboxesSettings() {
       )}
 
       {tab === 'settings' && draft.settings && (
-        <SettingsSection title="New tasks" description="On your own provider account, for a few minutes at a time." className="mt-10">
+        <SettingsSection title="Faster starts" description="On your own provider account, for a few minutes at a time." className="mt-10">
           <div className={rowsClass}>
             <SettingRow
               title="Get ready ahead"
               description={
-                <PhoneText phone="Starts a sandbox while you type a new task, and saves each environment once it’s set up.">
-                  Starts a new task's sandbox while you're still typing it, and lets it go after 5 minutes if you don't send it.
-                  Environments with a setup script are saved once they're set up, where the provider can, so new tasks start with everything
-                  installed.
+                <PhoneText phone="Starts or wakes a task’s sandbox while you type, and saves each environment once it’s set up.">
+                  Starts a new task's sandbox while you're still typing it, and lets it go after 5 minutes if you don't send it. Typing in a
+                  task you have wakes its sandbox and starts its agent. Environments with a setup script are saved once they're set up,
+                  where the provider can, so new tasks start with everything installed.
                 </PhoneText>
               }
             >

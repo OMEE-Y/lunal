@@ -289,7 +289,7 @@ export const copilotDriver: DriverFactory = (setup) => {
   }
 
   /** Starts the CLI and opens (or picks up) the chat's session. */
-  const open = async (request: RunRequest) => {
+  const open = async (request: Pick<RunRequest, 'model' | 'effort'>) => {
     const executable = findCommand('copilot', setup.env.PATH)
     if (!executable) throw new Error('Copilot isn’t installed in the sandbox.')
     const token = setup.env.COPILOT_GITHUB_TOKEN || setup.env.GH_TOKEN || setup.env.GITHUB_TOKEN
@@ -392,6 +392,12 @@ export const copilotDriver: DriverFactory = (setup) => {
       requests.drop()
       afterwards(readLimits(), readModels())
       return result
+    },
+    async warm(request) {
+      emit = request.emit
+      access = request.access
+      if (!session) await open(request)
+      await readCommands()
     },
     async steer(parts) {
       if (!session || !finish || stopping) return false

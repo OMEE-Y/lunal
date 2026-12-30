@@ -29,6 +29,7 @@ import {
   steerChat,
   stopAgentRun,
   titleFromAgent,
+  warmAgent,
 } from './agent-run-service.js'
 import { agentSetup, getCredential } from './credential-service.js'
 import { callDaemon, daemonStatus } from './daemon-gateway.js'
@@ -858,14 +859,40 @@ const readySandbox = async (userId: string, taskId: string) => {
   return envFilesCurrent(sandbox, task.environment) && environmentScriptsDone(sandbox, task.environment) ? sandbox : null
 }
 
+/** Who hears what a task's setup is doing: everyone waiting on it, not only the one it began for. */
+const hearing = new Map<string, { phase: string | null; tell: Set<Phase> }>()
+
+/** Joins the task's setup: hears where it is, and what it does next. `phase` tells everyone who joined. */
+const hearPhases = (taskId: string, waiting: Phase) => {
+  let joined = hearing.get(taskId)
+  if (!joined) hearing.set(taskId, (joined = { phase: null, tell: new Set() }))
+  const group = joined
+  group.tell.add(waiting)
+  // Only the one it's for can fail it.
+  const tell = (one: Phase, phase: string) => (one === waiting ? one(phase) : one(phase).catch(() => {}))
+  if (group.phase) void waiting(group.phase).catch(() => {})
+  return {
+    phase: async (phase: string) => {
+      group.phase = phase
+      await Promise.all([...group.tell].map((one) => tell(one, phase)))
+    },
+    leave: () => {
+      group.phase = null
+      group.tell.delete(waiting)
+      if (!group.tell.size) hearing.delete(taskId)
+    },
+  }
+}
+
 /**
  * Gets the task's sandbox ready to work in: made (or woken) if needed, its
  * work restored or cloned, git signed in, the environment's scripts run, and
  * what was running brought back. What doesn't need something before it goes
  * side by side. One at a time per task.
  */
-const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark = () => {}, agentCredentialId }: ReadyOptions = {}) =>
-  oneAtATime(taskId, async () => {
+const readyTaskSandbox = (userId: string, taskId: string, waiting: Phase, { mark = () => {}, agentCredentialId }: ReadyOptions = {}) => {
+  const { phase, leave } = hearPhases(taskId, waiting)
+  return oneAtATime(taskId, async () => {
     // Read inside the queue: a chat set up just before may have made the sandbox. One query for all three.
     const task = await prisma.task.findFirst({ where: { id: taskId, userId }, include: { sandbox: true, environment: true } })
     if (!task) throw notFoundError('Task not found.')
@@ -912,13 +939,90 @@ const readyTaskSandbox = (userId: string, taskId: string, phase: Phase, { mark =
       )
     })()
     return ready
-  })
+  }).finally(leave)
+}
 
-/** Sandboxes being brought back for the panels, by task: one at a time, shared by whoever asks. */
+/** Sandboxes being brought back for the panels or a message being typed, by task: one at a time, shared by whoever asks. */
 const waking = new Map<string, Promise<Sandbox>>()
 /** A wake that failed, kept a minute so the panels asking again get its reason instead of starting another. */
 const wakeFailed = new Map<string, { error: unknown; at: number }>()
 const WAKE_FAILED_MS = 60_000
+
+/** Brings the task's sandbox back, or joins whoever is. Throws at once if that failed within the last minute. */
+const wakeSandbox = (userId: string, taskId: string, agentCredentialId?: string) => {
+  const current = waking.get(taskId)
+  if (current) return current
+  const failed = wakeFailed.get(taskId)
+  if (failed && Date.now() - failed.at < WAKE_FAILED_MS) {
+    throw failed.error instanceof HttpError
+      ? failed.error
+      : conflict('sandbox_wake_failed', 'Couldn’t start your sandbox. Send a message to try again.')
+  }
+  // Queued behind a message's setup that may be bringing it back already: then it's just there.
+  const wake = readyTaskSandbox(userId, taskId, async () => {}, { agentCredentialId }).finally(() => waking.delete(taskId))
+  waking.set(taskId, wake)
+  wake.then(
+    () => wakeFailed.delete(taskId),
+    (error: unknown) => {
+      wakeFailed.set(taskId, { error, at: Date.now() })
+      console.warn('[task] wake failed', taskId, error instanceof HttpError ? error.message : error)
+    },
+  )
+  return wake
+}
+
+/**
+ * Someone is typing a message in one of the task's chats: its sandbox is
+ * brought back if it's asleep or gone, and the chat's agent started, for the
+ * message to find both up. Unless they've turned getting ready ahead off, or
+ * there's nothing to get ready. Whether it is.
+ */
+export const prepareMessage = async (
+  userId: string,
+  taskId: string,
+  input: { chatId?: string; model?: string; effort?: string; access?: AccessMode; agentCredentialId?: string },
+  user: LicenseFields & { prepareAhead: boolean },
+) => {
+  if (!user.prepareAhead) return false
+  const [, task, chat, up] = await Promise.all([
+    requireLicense(userId, user),
+    findTask(userId, taskId),
+    findChat(taskId, input.chatId),
+    readySandbox(userId, taskId),
+  ])
+  if (task.archivedAt || chat.status === 'RUNNING') return false
+  // Never had one (its first message failed): the next message makes it.
+  if (!task.sandboxId && !task.snapshotId) return false
+  // A Mac is billed by the day: only a message starts one.
+  if (!up && task.os && task.os !== 'linux') return false
+
+  const agentCredentialId = input.agentCredentialId ?? chat.agentCredentialId ?? task.agentCredentialId
+  // Another key for a chat that has begun may mean a new session (sendMessage): left to the message.
+  const sameKey = agentCredentialId === (chat.agentCredentialId ?? task.agentCredentialId)
+  const ownHarness = agentCredentialId === task.agentCredentialId
+  const pick = (typed: string | undefined, own: string | null, tasks: string | null) =>
+    typed !== undefined && typed !== '' ? typed : typed === '' ? null : ownHarness ? (own ?? tasks) : own
+  const ready = up ? Promise.resolve(up) : wakeSandbox(userId, taskId, agentCredentialId)
+  void ready
+    .then(async (sandbox) => {
+      if (!sameKey && chat.agentSessionId) return
+      // Read again after a wake: a replaced sandbox has the session it was saved with, or none.
+      const { agentSessionId } = up ? chat : await findChat(taskId, chat.id)
+      await warmAgent({
+        userId,
+        chatId: chat.id,
+        sandbox,
+        cwd: sandbox.repoPath ?? '/home/user',
+        agentCredentialId,
+        sessionId: agentSessionId,
+        model: pick(input.model, chat.model, task.model),
+        effort: pick(input.effort, chat.effort, task.effort),
+        access: input.access ?? 'full',
+      })
+    })
+    .catch(() => {})
+  return true
+}
 
 /**
  * For the file tree, git, the terminal, the desktop and previews: the task's
@@ -937,26 +1041,9 @@ export const taskSandbox = async (userId: string, taskId: string, options: { wai
   const sandbox = task.sandbox
   if (sandbox && sandbox.status !== 'TERMINATED' && sandbox.status !== 'ERROR') return sandbox
   if (!task.sandboxId && !task.snapshotId) throw conflict('no_sandbox', 'This task has no sandbox yet. Send a message to start one.')
-  let wake = waking.get(taskId)
-  if (!wake) {
-    const failed = wakeFailed.get(taskId)
-    if (failed && Date.now() - failed.at < WAKE_FAILED_MS) {
-      throw failed.error instanceof HttpError
-        ? failed.error
-        : conflict('sandbox_wake_failed', 'Couldn’t start your sandbox. Send a message to try again.')
-    }
-    // Queued behind a message's setup that may be bringing it back already: then it's just there.
-    wake = readyTaskSandbox(userId, taskId, async () => {}).finally(() => waking.delete(taskId))
-    waking.set(taskId, wake)
-    wake.then(
-      () => wakeFailed.delete(taskId),
-      (error: unknown) => {
-        wakeFailed.set(taskId, { error, at: Date.now() })
-        console.warn('[task] wake failed', taskId, error instanceof HttpError ? error.message : error)
-      },
-    )
-  }
+  const wake = wakeSandbox(userId, taskId)
   if (options.wait) return wake
+  wake.catch(() => {})
   throw conflict('sandbox_waking', 'Waking your sandbox…')
 }
 
