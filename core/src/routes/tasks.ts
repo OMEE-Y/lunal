@@ -191,7 +191,7 @@ tasksRouter.post('/:id/messages', async (req, res) => {
         .optional(),
     })
     .parse(req.body)
-  const { task, steered } = await sendMessage(req.user!.id, id, body)
+  const { task, steered } = await sendMessage(req.user!.id, id, body, req.user)
   // steered: it went to the chat's running agent (it shows in that run), not as a new prompt.
   res.status(201).json({ data: toTaskDto(task), steered })
 })

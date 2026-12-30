@@ -22,7 +22,7 @@ import { prisma } from '../lib/prisma.js'
 import { agentSetup, getCredential, keepRefreshedLogin, requireAgent, revealCredentials } from './credential-service.js'
 import { callDaemon, followDaemon, notifyDaemon, waitForDaemon } from './daemon-gateway.js'
 import { callSandbox, ensureDaemon } from './daemon-service.js'
-import { sandboxToucher } from './sandbox-service.js'
+import { holdSandbox, type HeldSandbox } from './sandbox-service.js'
 import { markSetup, setupKey, setupOf, type SandboxSetup } from './sandbox-setup.js'
 import { liveSharedVars } from './sandbox-vars.js'
 import { timeEnd, timeMark } from '../lib/timing.js'
@@ -72,6 +72,8 @@ interface LiveRun {
   startedAt: number
   saveTimer: ReturnType<typeof setTimeout> | null
   unfollow: () => void
+  /** Its sandbox, for calls that needn't read it again. Null if it couldn't be read: they read it themselves, and say why. */
+  holding: Promise<HeldSandbox | null>
   touch: () => void
   /** Keeps the sandbox awake for as long as the run lasts. */
   heartbeat: ReturnType<typeof setInterval>
@@ -263,13 +265,13 @@ const follow = (run: LiveRun) => {
   })
 }
 
-const track = async (
+const track = (
   input: Omit<
     LiveRun,
     'state' | 'seq' | 'listeners' | 'saveTimer' | 'unfollow' | 'touch' | 'heartbeat' | 'catchingUp' | 'ended' | 'started'
   > & { state?: RunState },
 ) => {
-  const touch = await sandboxToucher(input.userId, input.sandboxId).catch(() => () => {})
+  const touch = () => void input.holding.then((sandbox) => sandbox?.touch())
   const run: LiveRun = {
     ...input,
     state: input.state ?? emptyRun(input.runId, Date.now()),
@@ -301,15 +303,14 @@ export interface StartAgentInput {
   taskId: string
   chatId: string
   messageId: string
-  sandboxId: string
-  /** What's already done in the sandbox (its row's `setup`): an agent known installed isn't checked again. */
-  setup?: SandboxSetup
+  /** Its row as just read: what's already done in it (`setup`) isn't checked again. */
+  sandbox: Sandbox
   cwd: string
   agentCredentialId: string
   sessionId: string | null
   /**
-   * The prompt and the pictures sent with it. May still be on its way (its
-   * files being written into the sandbox): the agent is readied meanwhile.
+   * The prompt and the pictures sent with it. May still be on its way (being
+   * saved, its files written into the sandbox): the agent is readied meanwhile.
    */
   message: Promise<{ prompt: string; images?: { mime: string; base64: string }[] }>
   model: string | null
@@ -332,7 +333,7 @@ const startWhenFree = async <T>(start: () => Promise<T>): Promise<T> => {
       return await start()
     } catch (error) {
       if (!(error instanceof HttpError && error.code === 'daemon_busy') || Date.now() > deadline) throw error
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await new Promise((resolve) => setTimeout(resolve, 100))
     }
   }
 }
@@ -504,15 +505,20 @@ const install = async (input: InstallInput, say: (phase: string) => Promise<unkn
 export const startAgentRun = async (input: StartAgentInput) => {
   // Failing here is handled where it's awaited, below.
   input.message.catch(() => {})
+  const sandboxId = input.sandbox.id
+  // None of these needs another: read together.
+  const holding = holdSandbox(input.userId, sandboxId, input.sandbox).catch(() => null)
+  const sharedVars = liveSharedVars(sandboxId)
+  sharedVars.catch(() => {})
   const credential = await getCredential(input.userId, input.agentCredentialId, 'AGENT')
   timeMark(input.messageId, 'key')
   const agent = requireAgent(credential.provider)
   const { runtime } = agent
   const updateSettings = await ensureAgentInstalled({
     userId: input.userId,
-    sandboxId: input.sandboxId,
+    sandboxId,
     credential,
-    setup: input.setup,
+    setup: setupOf(input.sandbox),
     onInstall: (phase) => input.setPhase(phase),
   })
   timeMark(input.messageId, 'installed')
@@ -523,46 +529,57 @@ export const startAgentRun = async (input: StartAgentInput) => {
   const runId = input.messageId
   const startedAt = Date.now()
   // Tracked first, so no event can come before we listen.
-  const run = await track({
+  const run = track({
     runId,
     userId: input.userId,
     taskId: input.taskId,
     chatId: input.chatId,
     messageId: input.messageId,
-    sandboxId: input.sandboxId,
+    sandboxId,
+    holding,
     agentCredentialId: input.agentCredentialId,
     startedAt,
     onEnd: input.onEnd,
   })
   timeMark(input.messageId, 'tracked')
   try {
-    const [history, message, shared] = await Promise.all([
+    const [history, message, shared, sandbox] = await Promise.all([
       input.sessionId && HISTORY_FALLBACK.has(runtime.kind) ? chatHistory(input.chatId, [input.messageId]) : undefined,
       input.message,
-      liveSharedVars(input.sandboxId),
+      sharedVars,
+      holding,
       phased,
     ])
     timeMark(input.messageId, 'files')
     if (input.cancelled?.()) throw new HttpError(409, 'stopped', 'Stopped.')
     const setup = agentSetup(credential)
     await startWhenFree(() =>
-      callSandbox(input.userId, input.sandboxId, 'agent.start', {
-        chatId: input.chatId,
-        runId,
-        agent: runtime.kind,
-        cwd: input.cwd,
-        ...setup,
-        // Shared variables changed since the sandbox was made; the agent's own settings win.
-        env: { ...shared, ...setup.env, ...updateSettings },
-        sessionId: input.sessionId ?? undefined,
-        history,
-        prompt: {
-          parts: [{ kind: 'text', text: message.prompt }, ...(message.images ?? []).map((image) => ({ kind: 'image' as const, ...image }))],
-          model: input.model ?? undefined,
-          effort: input.effort ?? undefined,
-          access: input.access,
+      callSandbox(
+        input.userId,
+        sandboxId,
+        'agent.start',
+        {
+          chatId: input.chatId,
+          runId,
+          agent: runtime.kind,
+          cwd: input.cwd,
+          ...setup,
+          // Shared variables changed since the sandbox was made; the agent's own settings win.
+          env: { ...shared, ...setup.env, ...updateSettings },
+          sessionId: input.sessionId ?? undefined,
+          history,
+          prompt: {
+            parts: [
+              { kind: 'text', text: message.prompt },
+              ...(message.images ?? []).map((image) => ({ kind: 'image' as const, ...image })),
+            ],
+            model: input.model ?? undefined,
+            effort: input.effort ?? undefined,
+            access: input.access,
+          },
         },
-      }),
+        { held: sandbox },
+      ),
     )
     timeMark(input.messageId, 'sent')
   } catch (error) {
@@ -580,7 +597,7 @@ export const startAgentRun = async (input: StartAgentInput) => {
   // Stopped while it was starting: the agent stops too, now that it has a run to stop.
   if (run.ended) {
     held.delete(input.messageId)
-    notifyDaemon(input.sandboxId, 'agent.input', { chatId: input.chatId, input: { type: 'stop', runId } })
+    notifyDaemon(sandboxId, 'agent.input', { chatId: input.chatId, input: { type: 'stop', runId } })
     return
   }
   run.started = true
@@ -617,10 +634,16 @@ const deliver = async (run: LiveRun, steer: Steer) => {
   if (run.ended) return false
   const parts = await steer.parts(run.sandboxId)
   try {
-    const { taken } = await callSandbox(run.userId, run.sandboxId, 'agent.steer', {
-      chatId: run.chatId,
-      input: { type: 'steer', runId: run.runId, steerId: steer.steerId, parts, shown: steer.shown },
-    })
+    const { taken } = await callSandbox(
+      run.userId,
+      run.sandboxId,
+      'agent.steer',
+      {
+        chatId: run.chatId,
+        input: { type: 'steer', runId: run.runId, steerId: steer.steerId, parts, shown: steer.shown },
+      },
+      { held: await run.holding },
+    )
     return taken
   } catch (error) {
     if (error instanceof HttpError && error.code === 'daemon_unknown_method') {
@@ -763,7 +786,11 @@ export const resumeAgentRun = async (input: {
   startedAt: number
   onEnd: LiveRun['onEnd']
 }) => {
-  const run = await track({ ...input, runId: input.messageId })
+  const run = track({
+    ...input,
+    runId: input.messageId,
+    holding: holdSandbox(input.userId, input.sandboxId).catch(() => null),
+  })
   run.started = true
   if (!(await waitForDaemon(input.sandboxId, 60_000))) await ensureDaemon(input.userId, input.sandboxId).catch(() => {})
   await catchUp(run)

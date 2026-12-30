@@ -9,6 +9,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- Follow-up messages reach the agent faster: the run is got ready while your message is being saved, and one sent while the agent works goes straight to it.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
 ## web 0.1.0-beta.39 - 2026-12-30

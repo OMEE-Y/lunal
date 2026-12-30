@@ -320,9 +320,9 @@ export const createSandbox = async (userId: string, input: CreateSandboxRequest)
   }
 }
 
-/** Loads a sandbox the caller owns that is alive on the provider, plus what's needed to talk to it. */
-export const resolveLive = async (userId: string, id: string) => {
-  const sandbox = await getSandbox(userId, id)
+/** Loads a sandbox the caller owns that is alive on the provider, plus what's needed to talk to it. `known`: its row, if just read. */
+export const resolveLive = async (userId: string, id: string, known?: Sandbox) => {
+  const sandbox = known?.id === id && known.userId === userId ? known : await getSandbox(userId, id)
   if (isTerminal(sandbox.status)) throw conflict('sandbox_not_running', `Sandbox is ${sandbox.status.toLowerCase()}.`)
   if (!sandbox.externalId) throw conflict('sandbox_starting', 'Sandbox is still starting.')
 
@@ -597,9 +597,23 @@ export const withSandboxAwake = async <T>(userId: string, id: string, busyMs: nu
  * use of the sandbox, so one that pauses when idle stays awake. Cheap to
  * call often: the provider hears about it about once a minute at most.
  */
-export const sandboxToucher = async (userId: string, id: string) => {
-  const live = await resolveLive(userId, id)
-  return () => void whileAwake(userId, live, 0, async () => {}).catch(() => {})
+export const sandboxToucher = async (userId: string, id: string) => (await holdSandbox(userId, id)).touch
+
+/** A sandbox something works in for a while: its row and keys are read once, not again on every call. */
+export interface HeldSandbox {
+  /** Counts as use of it (see sandboxToucher). */
+  touch: () => void
+  /** withSandboxAwake, without reading anything first. */
+  awake: <T>(busyMs: number, fn: () => Promise<T>) => Promise<T>
+}
+
+/** `known`: its row, if the caller just read it. */
+export const holdSandbox = async (userId: string, id: string, known?: Sandbox): Promise<HeldSandbox> => {
+  const live = await resolveLive(userId, id, known)
+  return {
+    touch: () => void whileAwake(userId, live, 0, async () => {}).catch(() => {}),
+    awake: (busyMs, fn) => whileAwake(userId, live, busyMs, fn),
+  }
 }
 
 /**

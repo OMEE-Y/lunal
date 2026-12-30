@@ -9,7 +9,7 @@ import { daemonManifest } from './daemon-binary.js'
 import { callDaemon, daemonStatus, waitForDaemon } from './daemon-gateway.js'
 import { bumpTokenVersion, currentTokenVersion } from './sandbox-tokens.js'
 import { renewGitLogin } from './git-login.js'
-import { execOnProvider, withSandboxAwake } from './sandbox-service.js'
+import { execOnProvider, withSandboxAwake, type HeldSandbox } from './sandbox-service.js'
 
 /*
  * Gets a sandbox's daemon running and connected. Core starts it with one
@@ -283,18 +283,20 @@ export const ensureDaemon = (userId: string, sandboxId: string) => {
 
 /**
  * Calls a method on the sandbox's daemon, connecting it first if needed.
- * Keeps a sandbox that pauses when idle awake while it runs.
+ * Keeps a sandbox that pauses when idle awake while it runs. `held`: the
+ * sandbox as a run holds it, so nothing is read from the database first.
  */
 export const callSandbox = <M extends DaemonMethod>(
   userId: string,
   sandboxId: string,
   method: M,
   params: DaemonMethods[M]['params'],
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; held?: HeldSandbox | null } = {},
 ): Promise<DaemonMethods[M]['result']> => {
   const timeoutMs = options.timeoutMs ?? 30_000
-  return withSandboxAwake(userId, sandboxId, timeoutMs, async () => {
+  const call = async () => {
     await ensureDaemon(userId, sandboxId)
     return callDaemon(sandboxId, method, params, { timeoutMs })
-  })
+  }
+  return options.held ? options.held.awake(timeoutMs, call) : withSandboxAwake(userId, sandboxId, timeoutMs, call)
 }

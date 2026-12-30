@@ -11,7 +11,7 @@ vi.mock('../src/services/daemon-gateway.js', () => ({
   notifyDaemon: vi.fn(),
   waitForDaemon: vi.fn(),
 }))
-vi.mock('../src/services/sandbox-service.js', () => ({ sandboxToucher: vi.fn() }))
+vi.mock('../src/services/sandbox-service.js', () => ({ holdSandbox: vi.fn() }))
 vi.mock('../src/services/sandbox-vars.js', () => ({ liveSharedVars: vi.fn() }))
 vi.mock('../src/services/sandbox-setup.js', () => ({ markSetup, setupKey: (value: string) => value, setupOf: () => ({}) }))
 vi.mock('../src/services/credential-service.js', async () => {
