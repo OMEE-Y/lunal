@@ -11,6 +11,10 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 - Students get an email when their free year is approved, or when their document couldn't be verified.
+- The desktop opens much faster. Its page gets it ready while you look at it, so turning it on shows it at once. Settings → Sandboxes → **Get ready ahead** turns that off.
+- A Linux desktop starts in under half a second, and the first time in a sandbox takes less than half as long as before. Its viewer comes from Lunal, so your browser keeps it.
+- Windows desktops show in Lunal's own viewer again: it kept reconnecting without a picture, and the provider's slower one took over. It's also smoother now, at up to 60 pictures a second, and scrolling takes about a quarter of the data.
+- The desktop streams the quicker way for where you are: straight from the sandbox, or through Lunal.
 
 ## web 0.1.0-beta.40 - 2026-12-30
 

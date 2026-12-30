@@ -136,8 +136,8 @@ export default function SandboxesSettings() {
               description={
                 <PhoneText phone="Starts or wakes a task’s sandbox while you type, and saves each environment once it’s set up.">
                   Starts a new task's sandbox while you're still typing it, and lets it go after 5 minutes if you don't send it. Typing in a
-                  task you have wakes its sandbox and starts its agent. Environments with a setup script are saved once they're set up,
-                  where the provider can, so new tasks start with everything installed.
+                  task you have wakes its sandbox and starts its agent, and opening its desktop page gets the desktop ready. Environments
+                  with a setup script are saved once they're set up, where the provider can, so new tasks start with everything installed.
                 </PhoneText>
               }
             >

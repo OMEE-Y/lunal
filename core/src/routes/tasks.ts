@@ -7,6 +7,7 @@ import {
   desktopAction,
   desktopScreenshot,
   readyScreen,
+  prepareDesktop,
   startDesktop,
   stopDesktop,
   type DesktopSession,
@@ -378,11 +379,30 @@ const reachableDesktop = async (req: Request, session: DesktopSession) => {
   return { ...session, url, ...(directUrl && { directUrl }) }
 }
 
+/** Even, as its video needs. */
+const screenEdge = z
+  .number()
+  .int()
+  .min(200)
+  .max(7680)
+  .transform((edge) => edge - (edge % 2))
+const desktopSchema = z.object({
+  video: z.boolean().default(false),
+  size: z.object({ width: screenEdge, height: screenEdge }).optional(),
+})
+
 /** Starts the task's desktop and returns the link to its viewer. */
 tasksRouter.post('/:id/desktop', async (req, res) => {
   const { id } = idParam.parse(req.params)
-  const { video } = z.object({ video: z.boolean().default(false) }).parse(req.body ?? {})
-  res.json({ data: await reachableDesktop(req, await startDesktop(req.user!.id, id, { video })) })
+  res.json({ data: await reachableDesktop(req, await startDesktop(req.user!.id, id, desktopSchema.parse(req.body ?? {}))) })
+})
+
+/** Someone is looking at the desktop's page with it off: the same, to be there at once when it's turned on. Null when it isn't to be. */
+tasksRouter.post('/:id/desktop/prepare', async (req, res) => {
+  const { id } = idParam.parse(req.params)
+  const options = desktopSchema.extend({ wake: z.boolean().default(false) }).parse(req.body ?? {})
+  const session = await prepareDesktop(req.user!.id, id, req.user!, options)
+  res.json({ data: session && (await reachableDesktop(req, session)) })
 })
 
 /** A Windows sandbox's screen in Lunal's viewer, or null while it isn't ready. */
