@@ -14,7 +14,17 @@ import type {
   TodoItem,
 } from '@lunal/shared'
 import { VERSION } from '../config.ts'
-import { promptText, reason, Requests, type Driver, type DriverFactory, type Emit, type RunOutcome, type RunRequest } from './driver.ts'
+import {
+  afterwards,
+  promptText,
+  reason,
+  Requests,
+  type Driver,
+  type DriverFactory,
+  type Emit,
+  type RunOutcome,
+  type RunRequest,
+} from './driver.ts'
 import { LineRpc, RpcError, spawnAgent } from './line-rpc.ts'
 import { describeLunalTool, goesAhead, lunalStep, SERVER } from './lunal-tools.ts'
 import { ToolBridge } from './tool-bridge.ts'
@@ -552,7 +562,7 @@ export const codexDriver: DriverFactory = (setup) => {
       }
       const result = await outcome
       requests.drop()
-      await Promise.all([readLimits(), readModels()])
+      afterwards(readLimits(), readModels())
       return result
     },
     async steer(parts) {

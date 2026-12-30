@@ -2,6 +2,7 @@ import type { Subprocess } from 'bun'
 import { createOpencodeClient, type OpencodeClient } from '@opencode-ai/sdk/v2/client'
 import type { AccessMode, AgentCommand, AgentModel, PromptPart, RequestReply, StepBody, StepKind, TodoItem } from '@lunal/shared'
 import {
+  afterwards,
   promptText,
   reason,
   Requests,
@@ -415,12 +416,14 @@ export const opencodeDriver: DriverFactory = (setup) => {
   const onPlan = !!setup.env.XDG_DATA_HOME
 
   /** Once per conversation: the models of every provider OpenCode has a key for, as "provider/model". */
-  let modelsRead = false
+  let models: Promise<void> | null = null
   /** The first of them: what the model picker shows when none is picked, so it's what runs. */
   let firstModel: string | undefined
   const readModels = async () => {
-    if (modelsRead || !client) return
-    modelsRead = true
+    // One that's under way is waited for: a run without a pick needs the first of them.
+    if (client) await (models ??= listModels())
+  }
+  const listModels = async () => {
     const answer = await Promise.race([
       sdk()
         .config.providers()
@@ -531,7 +534,7 @@ export const opencodeDriver: DriverFactory = (setup) => {
       const result = await outcome
       for (const id of steps.keys()) closeStep(id, result.result === 'done' ? 'ok' : 'failed')
       requests.drop()
-      await readModels()
+      afterwards(readModels())
       return result
     },
     async steer(parts: PromptPart[]) {

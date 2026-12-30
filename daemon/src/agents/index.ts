@@ -74,6 +74,8 @@ const IDLE_CLOSE_MS = 30 * 60_000
 const KEEP_ENDED_MS = 10 * 60_000
 /** How often a running agent's login file is checked for a refresh. */
 const LOGIN_CHECK_MS = 30_000
+/** Events about the account, not the run: they may come after its end. */
+const ACCOUNT_EVENTS = new Set<StreamEvent['type']>(['limits', 'models', 'commands'])
 const MAX_EVENTS_PER_RUN = 20_000
 const MAX_CHATS = 20
 /** How long a discovery may take, a cold start included. */
@@ -161,7 +163,8 @@ const restIdle = (chatId: string, chat: Chat) => {
 
 export const registerAgents = (rpc: Rpc) => {
   const record = (runId: string, log: RunLog, body: StreamEvent) => {
-    if (log.ended) return
+    // What's about the account (its limits, models, commands) is read once the run is over: it still goes.
+    if (log.ended && !ACCOUNT_EVENTS.has(body.type)) return
     const event = { ...body, runId, at: Date.now() } as AgentEvent
     const envelope: AgentEventEnvelope = { chatId: log.chatId, seq: ++log.seq, event }
     log.events.push(envelope)

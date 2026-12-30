@@ -1,6 +1,6 @@
 import type { SDKAgent, SDKCustomTool, Run } from '@cursor/sdk'
 import type { AccessMode, AgentModel, StepBody, StepKind, TodoItem } from '@lunal/shared'
-import { promptText, reason, type Driver, type DriverFactory, type Emit, type RunOutcome } from './driver.ts'
+import { afterwards, promptText, reason, type Driver, type DriverFactory, type Emit, type RunOutcome } from './driver.ts'
 import { lunalStep, lunalTools } from './lunal-tools.ts'
 import { loadSdk } from './sdk.ts'
 
@@ -226,7 +226,7 @@ export const cursorDriver: DriverFactory = (setup) => {
       }
       run = null
       for (const id of steps.keys()) closeStep(id, outcome.result === 'done' ? 'ok' : 'failed')
-      await readModels().catch(() => {})
+      afterwards(readModels())
       return outcome
     },
     async steer(parts) {

@@ -34,6 +34,8 @@ vi.mock('../src/lib/prisma.js', () => {
       return { id: data.id }
     },
     'taskMessage.findMany': () => [],
+    'taskMessage.update': () => ({ id: 'm' }),
+    'providerCredential.findUnique': () => ({ limits: null }),
     'taskAttachment.findMany': () => [],
   }
   const model = (name: string) =>
@@ -194,6 +196,23 @@ describe('a follow-up in a sandbox that’s up', () => {
     expect(startSandbox).not.toHaveBeenCalled()
     expect(state.chat.status).toBe('FAILED')
   })
+})
+
+test('the account’s limits are kept when they come after the reply has ended', async () => {
+  await sendMessage('u', 't', { prompt: 'go', chatId: state.chat.id as string }, licensed)
+  await settle()
+  const { runId, chatId } = started()[0]!.params
+  const event = (seq: number, body: Row) => state.follow!.onEvent('agent.event', { chatId, seq, event: { runId, at: 1, ...body } })
+  event(1, { type: 'run.start', agent: 'claude-code' })
+  event(2, { type: 'run.end', result: 'done' })
+  await settle()
+  expect(state.chat.status).toBe('IDLE')
+  state.calls = []
+  event(3, { type: 'limits', limits: { windows: [{ id: 'weekly', label: 'Weekly', usedPercent: 4 }], at: 1 } })
+  await settle()
+  expect(ops('providerCredential.update').map(({ args }) => args.where)).toEqual([{ id: 'key' }])
+  // Only that: the reply is over.
+  expect(ops('taskMessage.update')).toEqual([])
 })
 
 describe('a message sent while the agent works', () => {

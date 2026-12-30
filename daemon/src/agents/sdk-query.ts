@@ -11,6 +11,7 @@ import {
   type StepKind,
 } from '@lunal/shared'
 import {
+  afterwards,
   DISCOVER_WAIT_MS,
   reason,
   Requests,
@@ -565,7 +566,7 @@ export const queryDriver =
         }
         const result = await outcome
         requests.drop()
-        await Promise.all([readPlanLimits(), readModels(), readCommands()])
+        afterwards(readPlanLimits(), readModels(), readCommands())
         return result
       },
       async steer(parts) {

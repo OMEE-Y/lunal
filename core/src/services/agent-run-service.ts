@@ -41,6 +41,8 @@ import { timeEnd, timeMark } from '../lib/timing.js'
 
 /** How often a running reply is written to the database. */
 const SAVE_EVERY_MS = 1_000
+/** How long a run that ended is still listened to, for what the agent reports about the account afterwards (its limits, models). */
+const LISTEN_AFTER_MS = 15_000
 /** How long to wait for a dropped daemon to come back before giving up on the run. */
 const RECONNECT_FOR_MS = 3 * 60_000
 const INSTALL_TIMEOUT_MS = 5 * 60_000
@@ -124,7 +126,7 @@ const scheduleSave = (run: LiveRun) => {
 const finish = async (run: LiveRun) => {
   if (run.ended) return
   run.ended = true
-  run.unfollow()
+  setTimeout(() => run.unfollow(), LISTEN_AFTER_MS).unref()
   clearInterval(run.heartbeat)
   if (run.saveTimer) clearTimeout(run.saveTimer)
   const state = run.state
@@ -161,14 +163,18 @@ const apply = (run: LiveRun, event: AgentEvent) => {
   if (event.type === 'run.session') {
     void prisma.taskChat.update({ where: { id: run.chatId }, data: { agentSessionId: event.sessionId } }).catch(() => {})
   }
-  if (event.type === 'limits') void saveLimits(run, event.limits)
-  if (event.type === 'models') void saveModels(run, event.models)
-  if (event.type === 'commands') void saveCommands(run, event.commands)
+  keepForKey(run, event)
   if (event.type === 'run.end') return finish(run)
   scheduleSave(run)
 }
 
-/** Keeps the account's latest usage limits on the agent key, for Settings to show. */
+/** What an event says about the account: kept on the agent key. */
+const keepForKey = (run: LiveRun, event: AgentEvent) => {
+  if (event.type === 'limits') void saveLimits(run, event.limits)
+  if (event.type === 'models') void saveModels(run, event.models)
+  if (event.type === 'commands') void saveCommands(run, event.commands)
+}
+
 /** The agent key a run uses. */
 const keyOf = async (run: LiveRun) => {
   run.agentCredentialId ??= await prisma.taskChat
@@ -202,6 +208,7 @@ const saveCommands = async (run: LiveRun, commands: AgentCommand[]) => {
   }
 }
 
+/** Keeps the account's latest usage limits on the agent key, for Settings to show. */
 const saveLimits = async (run: LiveRun, limits: AgentLimits) => {
   try {
     const id = await keyOf(run)
@@ -218,6 +225,10 @@ const saveLimits = async (run: LiveRun, limits: AgentLimits) => {
 /** Applies the daemon's events in order; a gap means some were missed, so catch up. */
 const receive = (run: LiveRun, envelope: AgentEventEnvelope) => {
   if (envelope.event.runId !== run.runId || envelope.seq <= run.seq) return
+  if (run.ended) {
+    run.seq = envelope.seq
+    return keepForKey(run, envelope.event)
+  }
   if (envelope.seq > run.seq + 1) return void catchUp(run)
   run.seq = envelope.seq
   apply(run, envelope.event)

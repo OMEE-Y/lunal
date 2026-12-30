@@ -7,6 +7,7 @@ import {
 } from '@microsoft/copilot-sdk'
 import type { AccessMode, AgentCommand, AgentLimits, AgentModel, RequestReply, StepBody, StepKind, TodoItem } from '@lunal/shared'
 import {
+  afterwards,
   promptText,
   reason,
   Requests,
@@ -132,6 +133,12 @@ export const copilotDriver: DriverFactory = (setup) => {
       defaultEffort: model.defaultReasoningEffort,
     }))
     if (models.length) emit({ type: 'models', models })
+  }
+  /** After a run, what's left of the plan. */
+  const readLimits = async () => {
+    const quota = await Promise.race([client?.rpc.account.getQuota({}).catch(() => null), Bun.sleep(5_000).then(() => null)])
+    const limits = limitsOf(quota)
+    if (limits) emit({ type: 'limits', limits })
   }
   let session: CopilotSession | null = null
   let unsubscribe: (() => void) | null = null
@@ -383,10 +390,7 @@ export const copilotDriver: DriverFactory = (setup) => {
       const result = await outcome
       for (const id of steps.keys()) closeStep(id, result.result === 'done' ? 'ok' : 'failed')
       requests.drop()
-      const quota = await Promise.race([client?.rpc.account.getQuota({}).catch(() => null), Bun.sleep(5_000).then(() => null)])
-      const limits = limitsOf(quota)
-      if (limits) emit({ type: 'limits', limits })
-      await readModels()
+      afterwards(readLimits(), readModels())
       return result
     },
     async steer(parts) {
