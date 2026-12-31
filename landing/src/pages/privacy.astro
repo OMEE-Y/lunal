@@ -3,7 +3,7 @@ import LegalPage from '../components/LegalPage.astro'
 import { deleteAccount, discord, github, refund, terms } from '../data/site'
 ---
 
-<LegalPage title="Privacy Policy" description="What Lunal collects, why, who it is shared with, and the choices you have." updated="December 30, 2026">
+<LegalPage title="Privacy Policy" description="What Lunal collects, why, who it is shared with, and the choices you have." updated="December 31, 2026">
   <p>
     This policy explains what information Lunal collects when you use the website at lunal.cloud, the web app at app.lunal.cloud and the Lunal mobile app, how we use it, and the choices you have. We don't sell your information, and we don't show ads.
   </p>
@@ -16,9 +16,14 @@ import { deleteAccount, discord, github, refund, terms } from '../data/site'
   <p><strong>Student verification.</strong> If you ask for the free student plan, we receive your school's name and your school email address, or the student ID or enrollment document you upload. We use them only to check that you are a student, and keep them with your account as a record of it.</p>
   <p><strong>Technical data.</strong> Basic request and error logs, including IP addresses, used to run the Service, keep it secure and limit abuse. We also keep the country and city you last signed in from, worked out from your IP address. If you allow notifications in the mobile app, we keep your phone's notification token to send them.</p>
 
+  <h2>Counting visits</h2>
+  <p>
+    We use PostHog to count visits to the website and the web app: which page was opened and for how long, the site or campaign link you came from, and your browser, device type, screen size, language and time zone. It doesn't use cookies or store anything in your browser, and it isn't linked to your account. PostHog uses your IP address to tell visitors apart for the day, and we don't receive it. In the app we remove task and environment IDs from the address first, and we never send what is on the page: your code, chats, keys and files are not part of it.
+  </p>
+
   <h2>The website</h2>
   <p>
-    The Lunal website doesn't use advertising or analytics trackers. It remembers your light or dark theme choice in your browser's local storage. If you press "Buy lifetime", the page loads our sign-in provider, Clerk, to check whether you are signed in, and Clerk may use cookies for that. The star count on the page comes from GitHub when the site is built.
+    The Lunal website doesn't use advertising trackers, and counts visits as described above. It remembers your light or dark theme choice in your browser's local storage. If you press "Buy lifetime", the page loads our sign-in provider, Clerk, to check whether you are signed in, and Clerk may use cookies for that. The star count on the page comes from GitHub when the site is built.
   </p>
 
   <h2>How we use it</h2>
@@ -34,6 +39,7 @@ import { deleteAccount, discord, github, refund, terms } from '../data/site'
   <ul>
     <li><strong>Clerk</strong>, for sign-in and account management.</li>
     <li><strong>Tiun</strong> and <strong>Polar</strong>, for payments.</li>
+    <li><strong>PostHog</strong>, to count visits. It keeps that data in the United States.</li>
     <li><strong>Apple</strong>, for purchases in the iOS app, and <strong>Google</strong>, for purchases in the Android app.</li>
     <li><strong>Expo, Apple and Google</strong>, to deliver the mobile app's notifications, if you allow them. A notification has the agent's name and the title of your task.</li>
     <li><strong>The sandbox providers you connect.</strong> Your code and tasks run in your account with them, so they process that data under their own terms.</li>

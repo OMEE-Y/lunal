@@ -49,6 +49,10 @@ export const clerkKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_live
 // Set it when the app's VITE_CLERK_PROXY_URL is, to the same address, or the sign-in isn't shared.
 export const clerkProxyUrl = import.meta.env.PUBLIC_CLERK_PROXY_URL || ''
 
+// PostHog's write-only project key, public like the ones above: counts visits,
+// on lunal.cloud only (scripts/analytics.ts). The app uses the same one.
+export const posthogKey = 'phc_osS9w9NuVrAVq6nFFrwWpxBqa7admMZHaBMUQbkth8BG'
+
 // The Self-host price the page is built with, in cents: the charged price
 // (Polar's or Tiun's) and the crossed-out one (the database's selfhost.originalCents).
 // The page swaps in the live pair from the API when it answers.

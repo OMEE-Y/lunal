@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from '@/App'
 import { AppProviders } from '@/components/shared/AppProviders'
+import PageViews from '@/components/shared/PageViews'
 import './index.css'
 import { applyBrand, applyColorTheme } from '@/lib/colorTheme'
 
@@ -22,6 +23,7 @@ window.addEventListener('pageshow', nameTab)
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <PageViews />
       <AppProviders>
         <App />
       </AppProviders>
