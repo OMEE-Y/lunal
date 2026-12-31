@@ -11,6 +11,12 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 
+## web 0.1.0-beta.43 - 2026-12-31
+
+### Counting visits
+
+- lunal.cloud and app.lunal.cloud count visits with PostHog: which page was opened, without cookies and without linking it to your account. What's on the page, and task and environment ids, are never sent. A self-hosted app sends nothing.
+
 ## web 0.1.0-beta.42 - 2026-12-30
 
 ### Checkout through Tiun or Polar
