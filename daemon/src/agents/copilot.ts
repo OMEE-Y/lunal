@@ -425,7 +425,7 @@ export const copilotDriver: DriverFactory = (setup) => {
       else finish?.({ result: 'stopped' })
     },
     reply(requestId, reply) {
-      requests.answer(requestId, reply)
+      return requests.answer(requestId, reply)
     },
     close() {
       requests.drop()

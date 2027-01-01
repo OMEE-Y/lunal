@@ -45,6 +45,8 @@ import {
   slackThreadControlTarget,
 } from './slack-thread-controls.js'
 
+import { openSlackClarification } from './slack-clarifications.js'
+
 type ReviewAction = 'lunal_retry_files' | 'lunal_continue_with_files'
 type ReviewButton = { action_id: 'lunal_choose_route' | ReviewAction; value: string; label: string }
 type FileReview = {
@@ -382,6 +384,7 @@ export const dispatchSlackTaskEvent = async (input: SlackTaskInput) => {
 }
 
 const readSubmission = async (interaction: Extract<Interaction, { type: 'view_submission' }>) => {
+  if (interaction.view.callback_id !== 'lunal_start_task') return { error: 'This form is unavailable.' } as const
   const reference = parseSlackReviewReference(interaction.view.private_metadata)
   const found = await findSlackTaskRequest(reference.id, {
     teamId: interaction.team.id,
@@ -439,6 +442,10 @@ export const dispatchSlackTaskInteraction = async (interaction: Interaction) => 
   }
   if (interaction.type === 'block_actions') {
     const action = interaction.actions[0]
+    if (action.action_id === 'lunal_answer_question') {
+      await openSlackClarification(interaction.trigger_id, action.value, scope)
+      return
+    }
     const channelId = interaction.container?.channel_id
     const channel = interaction.channel?.id
     if (channelId && channel && channelId !== channel) return

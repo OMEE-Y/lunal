@@ -599,7 +599,7 @@ export const codexDriver: DriverFactory = (setup) => {
       if (rpc && threadId && turnId) void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
     },
     reply(requestId, reply) {
-      requests.answer(requestId, reply)
+      return requests.answer(requestId, reply)
     },
     close() {
       requests.drop()
