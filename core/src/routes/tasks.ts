@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express'
 import { z } from 'zod'
+import { taskAttachments as attachments } from '../lib/task-attachments.js'
 import { requireAuth } from '../middleware/auth.js'
 import { SEARCH_QUERY_MAX, searchTasks } from '../services/task-search.js'
 import {
@@ -52,28 +53,6 @@ const model = z.string().trim().max(128)
 const effort = z.string().trim().max(16)
 /** How much the agent may do without asking. */
 const access = z.enum(['full', 'confirm', 'plan'])
-/** Files sent with a prompt: up to 10, 5 MB each, 10 MB together (base64 is a third bigger). */
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-const MAX_ATTACHMENTS_BYTES = 10 * 1024 * 1024
-const attachments = z
-  .array(
-    z.object({
-      name: z.string().trim().min(1).max(255),
-      // Empty means unknown (stored as application/octet-stream). Only spaces and tabs are trimmed: other
-      // characters around it (a line break, say) make it not a media type.
-      mime: z
-        .string()
-        .overwrite((mime) => mime.replace(/^[ \t]+|[ \t]+$/g, ''))
-        .max(MEDIA_TYPE_MAX)
-        .refine((mime) => mime === '' || isMediaType(mime), 'Invalid file type.'),
-      base64: z.string().max(Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4, 'Each file can be up to 5 MB.'),
-    }),
-  )
-  .max(10, 'Up to 10 files at a time.')
-  .refine(
-    (files) => files.reduce((sum, file) => sum + Math.floor((file.base64.length * 3) / 4), 0) <= MAX_ATTACHMENTS_BYTES,
-    'Files can be up to 10 MB together.',
-  )
 const chatParams = idParam.extend({ chatId: z.string().min(1).max(64) })
 
 tasksRouter.get('/', async (req, res) => {

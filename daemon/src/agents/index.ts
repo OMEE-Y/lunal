@@ -159,7 +159,27 @@ const steerShown = (raw: unknown): SteerShown => {
         }
       })
     : undefined
-  return { text: typeof shown.text === 'string' ? shown.text.slice(0, 1_000_000) : '', ...(files?.length && { files }) }
+  const quote = shown.slackContext === undefined ? undefined : p.object(shown.slackContext)
+  const slackContext =
+    quote && Array.isArray(quote.messages)
+      ? {
+          channelId: p.string(quote, 'channelId', 64),
+          threadTs: p.string(quote, 'threadTs', 40),
+          messages: quote.messages.slice(0, 12).map((entry) => {
+            const message = p.object(entry)
+            return {
+              ts: p.string(message, 'ts', 40),
+              text: p.string(message, 'text', 12_000),
+              ...(typeof message.speaker === 'string' && { speaker: message.speaker.slice(0, 100) }),
+            }
+          }),
+        }
+      : undefined
+  return {
+    text: typeof shown.text === 'string' ? shown.text.slice(0, 1_000_000) : '',
+    ...(files?.length && { files }),
+    ...(slackContext && { slackContext }),
+  }
 }
 
 /** The model, effort and access a prompt comes with. */

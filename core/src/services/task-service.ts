@@ -1,4 +1,4 @@
-import { type AccessMode, type PromptPart, type RequestReply } from '@lunal/shared'
+import { type AccessMode, type PromptPart, type RequestReply, type SlackMessageContext } from '@lunal/shared'
 import {
   Prisma,
   type Sandbox,
@@ -14,6 +14,7 @@ import { errorReason } from '../lib/error-reason.js'
 import { badRequest, conflict, HttpError, notFoundError } from '../lib/http-error.js'
 import { newId } from '../lib/id.js'
 import { prisma } from '../lib/prisma.js'
+import { promptWithSlackContext } from '../lib/slack-context-prompt.js'
 import { timeEnd, timeMark, timeStart } from '../lib/timing.js'
 import { requireLicense, type LicenseFields } from './billing-service.js'
 import type { MachineSize, SandboxOs } from '../sandbox/types.js'
@@ -124,6 +125,7 @@ const toMessageDto = (message: TaskMessage & { attachments?: AttachmentInfo[] })
   role: message.role,
   status: message.status,
   content: message.content,
+  ...(message.slackContext && { slackContext: message.slackContext as unknown as SlackMessageContext }),
   phase: message.phase,
   output: message.output,
   steps: message.steps ?? null,
@@ -293,6 +295,7 @@ export interface CreateTaskRequest {
   model?: string
   access?: AccessMode
   attachments?: PromptAttachment[]
+  slackContext?: SlackMessageContext
   /** Picked by the client, so it can open the task's page before this returns. */
   id?: string
 }
@@ -390,6 +393,7 @@ export const createTask = async (
                   taskId,
                   role: 'USER',
                   content: input.prompt,
+                  ...(input.slackContext && { slackContext: { ...input.slackContext } }),
                   createdAt: new Date(now),
                   ...attachmentRows(input.attachments),
                 },
@@ -416,7 +420,14 @@ export const createTask = async (
   })
   timeStart(replyId, arrived)
   timeMark(replyId, 'saved')
-  void runSetup(userId, taskId, chatId, replyId, { id: promptId, content: input.prompt }, input.access ?? 'full')
+  void runSetup(
+    userId,
+    taskId,
+    chatId,
+    replyId,
+    { id: promptId, content: input.prompt, slackContext: input.slackContext },
+    input.access ?? 'full',
+  )
   return task
 }
 
@@ -447,6 +458,7 @@ export const sendMessage = async (
     access?: AccessMode
     agentCredentialId?: string
     attachments?: PromptAttachment[]
+    slackContext?: SlackMessageContext
     /** Files already sent in this task to send again (an edited message keeps its pictures). */
     reuseAttachments?: string[]
     /** Picked by the client for a message that steers a running chat, so it can find it in the run. */
@@ -509,6 +521,7 @@ export const sendMessage = async (
   if (files.length > 10) throw badRequest('too_many_files', 'Up to 10 files at a time.')
   const steered = await startRun(userId, taskId, chat.id, {
     prompt: input.prompt,
+    slackContext: input.slackContext,
     access: input.access ?? 'full',
     attachments: files.length ? files : undefined,
     steerId: input.steerId,
@@ -538,6 +551,7 @@ const settleTask = (taskId: string, ended: TaskStatus) =>
 /** A message on its way to a chat's agent. */
 interface Sending {
   prompt: string
+  slackContext?: SlackMessageContext
   access: AccessMode
   attachments?: PromptAttachment[]
   steerId?: string
@@ -582,7 +596,13 @@ const startRun = async (userId: string, taskId: string, chatId: string, sending:
 }
 
 /** Gives the chat's running reply the user's message. Its files are kept on the reply, and shown in its run. */
-const steerRun = async (userId: string, chatId: string, replyId: string, steerId: string, { prompt, attachments, now }: Sending) => {
+const steerRun = async (
+  userId: string,
+  chatId: string,
+  replyId: string,
+  steerId: string,
+  { prompt, attachments, now, slackContext }: Sending,
+) => {
   const saved = attachments?.length
     ? await prisma.$transaction(
         attachments.map((file) => {
@@ -598,12 +618,13 @@ const steerRun = async (userId: string, chatId: string, replyId: string, steerId
   const outcome = await steerChat(chatId, replyId, {
     steerId,
     now,
-    shown: { text: prompt, ...(saved.length && { files: saved }) },
+    shown: { text: prompt, ...(saved.length && { files: saved }), ...(slackContext && { slackContext }) },
     parts: async (sandboxId): Promise<PromptPart[]> => {
       const { images, paths } = saved.length
         ? await promptFiles(userId, sandboxId, { id: { in: saved.map((file) => file.id) } }, steerId)
         : { images: [], paths: [] }
-      const text = paths.length ? `${prompt}\n\nAttached files:\n${paths.map((path) => `- ${path}`).join('\n')}` : prompt
+      const framed = promptWithSlackContext(prompt, slackContext)
+      const text = paths.length ? `${framed}\n\nAttached files:\n${paths.map((path) => `- ${path}`).join('\n')}` : framed
       return [{ kind: 'text', text }, ...images.map((image) => ({ kind: 'image' as const, ...image }))]
     },
   }).catch(async (error: unknown) => {
@@ -624,7 +645,7 @@ const beginRun = async (
   userId: string,
   taskId: string,
   chatId: string,
-  { prompt, access, attachments, known, arrived }: Pick<Sending, 'prompt' | 'access' | 'attachments' | 'known' | 'arrived'>,
+  { prompt, access, attachments, known, arrived, slackContext }: Sending,
 ) => {
   const promptId = newId()
   const replyId = newId()
@@ -633,7 +654,16 @@ const beginRun = async (
   const now = Date.now()
   const saved = Promise.all([
     prisma.taskMessage.create({
-      data: { id: promptId, taskId, chatId, role: 'USER', content: prompt, createdAt: new Date(now), ...attachmentRows(attachments) },
+      data: {
+        id: promptId,
+        taskId,
+        chatId,
+        role: 'USER',
+        content: prompt,
+        ...(slackContext && { slackContext: { ...slackContext } }),
+        createdAt: new Date(now),
+        ...attachmentRows(attachments),
+      },
       select: { id: true },
     }),
     // A millisecond later, so the two always list in order.
@@ -643,7 +673,7 @@ const beginRun = async (
     }),
     prisma.task.update({ where: { id: taskId }, data: { status: 'RUNNING' }, select: { id: true } }),
   ]).then(() => timeMark(replyId, 'saved'))
-  const setup = runSetup(userId, taskId, chatId, replyId, { id: promptId, content: prompt }, access, {
+  const setup = runSetup(userId, taskId, chatId, replyId, { id: promptId, content: prompt, slackContext }, access, {
     saved,
     phase,
     files: !!attachments?.length,
@@ -829,7 +859,7 @@ const missedPrompts = async (chatId: string, before: string) => {
   const messages = await prisma.taskMessage.findMany({
     where: { chatId, ...(reached && { createdAt: { gt: reached.createdAt } }) },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, role: true, status: true, content: true },
+    select: { id: true, role: true, status: true, content: true, slackContext: true },
   })
   const missed: { id: string; content: string }[] = []
   for (let i = 0; i < messages.length; i++) {
@@ -838,7 +868,11 @@ const missedPrompts = async (chatId: string, before: string) => {
     if (message.role === 'AGENT') continue
     // Its reply has no run (every reply since the last run hasn't): it failed before the agent started.
     const reply = messages[i + 1]
-    if (reply?.role === 'AGENT' && reply.status === 'FAILED') missed.push({ id: message.id, content: message.content })
+    if (reply?.role === 'AGENT' && reply.status === 'FAILED')
+      missed.push({
+        id: message.id,
+        content: promptWithSlackContext(message.content, message.slackContext as unknown as SlackMessageContext | null),
+      })
   }
   return missed
 }
@@ -1056,7 +1090,7 @@ export const prepareSend = async (input: {
   taskId: string
   chatId: string
   messageId: string
-  promptMessage: { id: string; content: string }
+  promptMessage: { id: string; content: string; slackContext?: SlackMessageContext }
   missed: { id: string; content: string }[]
 }) => {
   const { used, quick, chat, taskId, chatId, messageId, promptMessage, missed } = input
@@ -1068,7 +1102,7 @@ export const prepareSend = async (input: {
     ? `This chat continues a conversation whose earlier session couldn't come along (the account changed, or the sandbox was replaced). Here it is, for context; carry on from it.\n\n<conversation>\n${earlier}\n</conversation>\n\n`
     : ''
   // Earlier messages that never reached the agent (missed) go with this one, so "try again" knows what to try.
-  const prompt = promptMessage.content
+  const prompt = promptWithSlackContext(promptMessage.content, promptMessage.slackContext)
   const asked = missed.length
     ? `${conversation}Earlier messages in this chat didn't reach you (the sandbox failed to start), oldest first:\n\n${missed
         .map((message) => `<earlier-message>\n${message.content}\n</earlier-message>`)
@@ -1084,7 +1118,7 @@ const runSetup = async (
   taskId: string,
   chatId: string,
   messageId: string,
-  promptMessage: { id: string; content: string },
+  promptMessage: { id: string; content: string; slackContext?: SlackMessageContext },
   access: AccessMode,
   start: {
     /** The prompt and the reply, still being saved. */
