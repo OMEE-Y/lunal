@@ -10,6 +10,11 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 ## Unreleased
 
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
+
+## web 0.1.0-beta.44 - 2027-01-01
+
+### New repos from Lunal
+
 - Start a project in a new GitHub repo without leaving Lunal: in an environment, pick **New repository…** from the repo picker, name it, and it's created on GitHub and picked. If you connected GitHub before this, approve it once there for your account or organization.
 
 ## web 0.1.0-beta.43 - 2026-12-31
