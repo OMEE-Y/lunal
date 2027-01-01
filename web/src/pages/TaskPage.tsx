@@ -75,8 +75,11 @@ import {
   newChatId,
   useNewChats,
 } from '@/hooks/useTasks'
+import { EMPTY_PROJECT } from '@/hooks/useEnvironments'
 import { useHarnesses } from '@/hooks/useHarnesses'
+import { usePrepareMessage } from '@/hooks/usePrepareTask'
 import { effortChoices, resolveModel } from '@/hooks/useProviders'
+import { useSettings } from '@/hooks/useSettings'
 import { useAccessMode } from '@/lib/accessMode'
 import { accessPicker, agentPicker } from '@/lib/commandPickers'
 import { apiErrorMessage, apiErrorCode } from '@/lib/apiError'
@@ -401,6 +404,7 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
   const emptyAgent = chat && !messages.length && !steering[chat.id]?.length && agentOf(harness).id ? agentOf(harness) : null
   const running = chat?.status === 'RUNNING'
   const [access, setAccess] = useAccessMode()
+  const settings = useSettings()
   const refreshTask = useRefreshTask(task.id)
   const replyToAgent = useReplyToAgent(task.id)
   const lastReply = messages.findLast((m) => m.role === 'AGENT')
@@ -544,7 +548,8 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
   // The marks go with the chat they're in.
   useEffect(() => () => clearWordHighlights(), [chat?.id])
 
-  const submit = async () => {
+  /** `now`: the agent drops what it's doing for it, instead of getting to it at its next step. */
+  const submit = async (now = false) => {
     const text = prompt.trim()
     const target = chat?.id
     const files = await attachments.take()
@@ -564,6 +569,7 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
         attachments: files.payload.length ? files.payload : undefined,
         attachmentInfo: files.info,
         steerId,
+        now: (now && !!steerId) || undefined,
       })
       // It started a run of its own instead (the agent had just finished): the conversation has it.
       settle(sent.steered)
@@ -575,14 +581,29 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
     }
   }
 
+  // An effort the model doesn't take (picked for another model) becomes the model's own default.
+  const { efforts, defaultEffort } = effortChoices(agentInfo, model)
+  const sentEffort = !effort || efforts.includes(effort) ? effort : defaultEffort
+  // While a follow-up is typed, its sandbox is woken and its agent started. At work, both are up.
+  const canPrepare = settings.data?.prepareAhead && chat && !running && !unsaved(chat.id) && !task.archived && !send.isPending
+  usePrepareMessage(
+    task.id,
+    chat?.id ?? '',
+    prompt,
+    canPrepare ? { chatId: chat.id, model, effort: sentEffort, access, agentCredentialId: pick.harness } : null,
+  )
+
   const sendPrompt = async (
     text: string,
-    files: { attachments?: AttachmentPayload[]; reuseAttachments?: string[]; attachmentInfo?: AttachmentInfo[]; steerId?: string },
+    files: {
+      attachments?: AttachmentPayload[]
+      reuseAttachments?: string[]
+      attachmentInfo?: AttachmentInfo[]
+      steerId?: string
+      now?: boolean
+    },
   ) => {
     nearBottom.current = true
-    // An effort the model doesn't take (picked for another model) becomes the model's own default.
-    const { efforts, defaultEffort } = effortChoices(agentInfo, model)
-    const sentEffort = !effort || efforts.includes(effort) ? effort : defaultEffort
     return send.mutateAsync({
       prompt: text,
       model,
@@ -769,7 +790,8 @@ function TaskView({ task, saved }: { task: Task; saved: TaskLayout | null }) {
                         key={chat?.id}
                         value={prompt}
                         onChange={setPrompt}
-                        onSubmit={submit}
+                        onSubmit={() => void submit()}
+                        onSendNow={running ? () => void submit(true) : undefined}
                         pending={send.isPending}
                         onStop={running ? stopRun : undefined}
                         stopping={stop.isPending}
@@ -959,6 +981,8 @@ function TaskHeader({
   onCloseBrowser: (id: string) => void
   onNewBrowser: () => void
 }) {
+  /** Under the title: its repo, if it has one. */
+  const from = task.repoFullName || EMPTY_PROJECT
   const pullRequests = (task.sandbox?.repos ?? []).flatMap((repo) =>
     repo.pullRequestUrl ? [{ repo: repo.fullName, url: repo.pullRequestUrl }] : [],
   )
@@ -1106,9 +1130,9 @@ function TaskHeader({
         <>
           <div className="flex h-12 items-center gap-1">
             <MenuButton />
-            <div className="min-w-0 flex-1 px-1" title={`${task.title}\n${task.repoFullName}`}>
+            <div className="min-w-0 flex-1 px-1" title={`${task.title}\n${from}`}>
               <h1 className="truncate text-sm leading-5 font-medium tracking-[-0.01em]">{task.title}</h1>
-              <p className="truncate text-[12px] leading-4 text-fg-subtle">{task.repoFullName}</p>
+              <p className="truncate text-[12px] leading-4 text-fg-subtle">{from}</p>
             </div>
             {pullRequestLinks}
             {sidebarButton}
@@ -1126,10 +1150,7 @@ function TaskHeader({
       ) : (
         <>
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <h1
-              className="max-w-[40%] min-w-0 shrink-0 truncate text-sm font-medium tracking-[-0.01em]"
-              title={`${task.title}\n${task.repoFullName}`}
-            >
+            <h1 className="max-w-[40%] min-w-0 shrink-0 truncate text-sm font-medium tracking-[-0.01em]" title={`${task.title}\n${from}`}>
               {task.title}
             </h1>
             {viewTabs}

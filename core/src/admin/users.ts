@@ -16,7 +16,10 @@ const findUser = async (id: string) => {
 }
 
 export interface UserChange {
-  /** Give the Self-host license (as if bought), or take it away. Neither charges nor refunds in Polar. */
+  /**
+   * Give the Self-host license (as if bought), or take it away. Neither charges nor refunds.
+   * One bought through Tiun comes back when they next open the app, until it's refunded in Tiun.
+   */
   license?: boolean
   role?: 'USER' | 'ADMIN'
   /** Block (ban in Clerk: signed out, can't sign in or use the API) or unblock. */
@@ -40,7 +43,7 @@ export const changeUser = async (id: string, change: UserChange) => {
         ? user.selfHostLicensedAt
           ? undefined
           : { selfHostLicensedAt: new Date(), selfHostOrderId: null }
-        : { selfHostLicensedAt: null, selfHostOrderId: null }
+        : { selfHostLicensedAt: null, selfHostOrderId: null, tiunUserId: null, appleTransactionId: null, googlePurchaseToken: null }
   const data = {
     ...license,
     ...(change.role && { role: change.role }),
