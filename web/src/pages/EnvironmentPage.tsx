@@ -18,6 +18,7 @@ import {
   IconMore,
   IconSearch,
 } from '@/icons'
+import NewRepoDialog from '@/components/settings/NewRepoDialog'
 import ChipSelect from '@/components/tasks/ChipSelect'
 import Segmented from '@/components/ui/Segmented'
 import Button, { IconButton } from '@/components/ui/Button'
@@ -30,7 +31,7 @@ import SaveBar from '@/components/ui/SaveBar'
 import { Loading } from '@/components/ui/Spinner'
 import { buttonClass, fieldClass } from '@/components/ui/classes'
 import { cx } from '@/components/ui/cx'
-import { useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
+import { repoOwners, useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
 import {
   EMPTY_PROJECT,
   useCreateEnvironment,
@@ -92,6 +93,9 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
   const github = useGithubStatus()
   const githubReady = github.data?.configured === true && github.data.connected && !github.data.needsReconnect
   const repos = useGithubRepos(githubReady)
+  const owners = repoOwners(github.data)
+  /** The row a new repo is being made for. */
+  const [newRepoRow, setNewRepoRow] = useState<number | null>(null)
   const create = useCreateEnvironment()
   const update = useUpdateEnvironment(environment?.id ?? '')
   const remove = useDeleteEnvironment()
@@ -411,6 +415,7 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
                   options={(repos.data ?? [])
                     .filter((r) => r.fullName === row.fullName || !repoRows.some((other) => other.fullName === r.fullName))
                     .map((r) => ({ value: r.fullName, label: r.fullName, hint: r.canPush ? undefined : 'read-only' }))}
+                  actions={owners.length ? [{ label: 'New repository…', icon: <IconAdd />, onSelect: () => setNewRepoRow(i) }] : undefined}
                 />
               </div>
               {/* The branch tasks start from: the repo's real branches, its default unless another is picked. */}
@@ -437,6 +442,16 @@ function EnvironmentForm({ environment, onDiscard }: { environment?: Environment
           )}
         </div>
       </SettingsSection>
+
+      <NewRepoDialog
+        open={newRepoRow !== null}
+        owners={owners}
+        onClose={() => setNewRepoRow(null)}
+        onCreated={(repo) => {
+          if (newRepoRow !== null) setRow(newRepoRow, { fullName: repo.fullName, branch: '' })
+          setNewRepoRow(null)
+        }}
+      />
 
       {/* An empty project has one branch, and nowhere to push. */}
       <SettingsSection title="Branches" description="Where the agent commits and pushes." className={cx(!picked.length && 'hidden')}>

@@ -26,12 +26,13 @@ import {
   useEnvironment,
   useUpdateEnvironment,
 } from '@/hooks/useEnvironments'
-import { useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
+import { repoOwners, useGithubRepos, useGithubStatus, useRepoBranches } from '@/hooks/useGithub'
 import { useLeaveGuard } from '@/hooks/useLeaveGuard'
 import { api, apiErrorMessage } from '@/lib/api'
 import { environmentKey, savedVarKey, type SavedVars } from '@/lib/environmentChanges'
 import { fromText, placeLabel, repoPath, toText } from '@/lib/envText'
 import { confirmDestructive, haptics, notify } from '@/lib/feedback'
+import { openNewRepo } from '@/lib/newRepo'
 import { setPref } from '@/lib/prefs'
 import { openText } from '@/lib/textScreen'
 import { monoFont, noFocusRing, useColors } from '@/lib/theme'
@@ -107,6 +108,7 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
   const github = useGithubStatus().data
   const githubReady = !!github?.configured && github.connected && !github.needsReconnect
   const repos = useGithubRepos(githubReady)
+  const canCreateRepo = repoOwners(github).length > 0
   const create = useCreateEnvironment()
   const update = useUpdateEnvironment(environment?.id ?? '')
   const remove = useDeleteEnvironment()
@@ -285,6 +287,15 @@ function Form({ environment, onDiscard }: { environment?: Environment; onDiscard
                       .map((repo) => ({ id: repo.fullName, label: repo.fullName, hint: repo.canPush ? undefined : 'read-only' }))}
                     onChange={(fullName) => setRow(i, { fullName, branch: '' })}
                     actions={[
+                      ...(canCreateRepo
+                        ? [
+                            {
+                              label: 'New repository…',
+                              icon: <Icon ios="plus" md="add" size={17} color={c.fgMuted} />,
+                              onPress: () => openNewRepo((repo) => setRow(i, { fullName: repo.fullName, branch: '' })),
+                            },
+                          ]
+                        : []),
                       {
                         label: githubReady ? 'Repositories on GitHub' : 'Connect GitHub',
                         icon: <GitHubIcon size={17} color={c.fgMuted} />,

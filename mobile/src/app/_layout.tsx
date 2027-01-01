@@ -157,6 +157,7 @@ function Screens() {
         <Stack.Screen name="connect" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="reveal" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="text" options={{ ...sheet, title: '' }} />
+        <Stack.Screen name="new-repo" options={{ ...sheet, title: 'New repository' }} />
         <Stack.Screen name="plan" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="feedback" options={{ ...sheet, title: '' }} />
         <Stack.Screen name="onboarding" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />

@@ -14,6 +14,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 - Slack task owners can answer agent questions in Slack and open the exact tool approval in Lunal.
 - Slack shows task results and verified GitHub PR status when the conversation's output policy allows it, and retries delayed updates in the background.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
+- Start a project in a new GitHub repo without leaving Lunal: in an environment, pick **New repository…** from the repo picker, name it, and it's created on GitHub and picked. If you connected GitHub before this, approve it once there for your account or organization.
 
 ## web 0.1.0-beta.43 - 2026-12-31
 
