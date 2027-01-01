@@ -119,5 +119,4 @@ export const nav = [
   { label: 'Pricing', href: pricing },
   { label: 'Students', href: students },
   { label: 'Changelog', href: changelog },
-  { label: 'FAQ', href: `${home}#faq` },
 ]
