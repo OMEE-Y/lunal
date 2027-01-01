@@ -1,6 +1,6 @@
 ---
-// Where to get Lunal: the iOS app, with a look at it, and the web app. The
-// platforms it's still coming to are in the closing card below, as on every page.
+// Where to get Lunal: the iOS app, with a look at it, the web app, and the
+// platforms it's still coming to (so the closing card leaves those out here).
 import Sources from '../components/Sources.astro'
 import Base from '../layouts/Base.astro'
 import Button from '../components/Button.astro'
@@ -10,14 +10,14 @@ import PlatformIcon from '../components/PlatformIcon.astro'
 import ceiling from '../assets/ceiling.webp'
 import ceilingPink from '../assets/ceiling-pink.webp'
 import screen from '../assets/app-ios.webp'
-import { downloads } from '../data/platforms'
+import { downloads, platforms } from '../data/platforms'
 import { appStore, tryUrl } from '../data/site'
 
 const ios = downloads.find((platform) => platform.name === 'iOS')!
 const points = ['Start a task and follow your agent', 'Read the changes and open the pull request', 'Get a notification when it’s done']
 ---
 
-<Base title="Download Lunal for iOS · Lunal" description="Get Lunal on your iPhone, or use it in your browser. Start coding agents in the cloud, follow them, and review their changes from anywhere.">
+<Base title="Download Lunal" description="Get Lunal on your devices. Start coding agents in the cloud on one, and follow them and review their changes on another." comingTo={false}>
   <!-- The home page's painted ceiling, behind the nav and the hero. -->
   <div class="relative isolate">
     <picture class="contents"><Sources name="ceiling" /><img class="ceiling" src={ceiling.src} width={ceiling.width} height={ceiling.height} alt="" aria-hidden="true" fetchpriority="low" /></picture>
@@ -27,7 +27,7 @@ const points = ['Start a task and follow your agent', 'Read the changes and open
           Download Lunal
         </h1>
         <p class="mt-4 max-w-[28rem] text-[16px] leading-[1.6] text-balance text-body" data-reveal style="--rise: 10px; --blur: 4px; --dur: 900ms; --delay: 100ms">
-          Start a task on your phone, and pick it up in your browser. Your tasks are the same on both.
+          Get Lunal on your devices. <br class="max-mobile:hidden" />Start a task on one, and pick it up on another.
         </p>
       </div>
 
@@ -66,6 +66,21 @@ const points = ['Start a task and follow your agent', 'Read the changes and open
             <p class="mt-0.5 text-[14px] leading-6 text-pretty text-muted">Everything in your browser, on any computer. Nothing to install.</p>
           </div>
           <Button href={tryUrl} target="_self" rel={undefined} class="!bg-ink/10 !shadow-none hover:!bg-ink/15 max-mobile:w-full"><Globe />Try on Web</Button>
+        </div>
+
+        <div class="card mt-3 p-6">
+          <h2 id="coming-to" class="text-[17px] leading-6 font-semibold tracking-[-0.01em]">Coming to</h2>
+          <p class="mt-0.5 text-[14px] leading-6 text-pretty text-muted">We’re bringing Lunal to more platforms. Until then, use the web app on any device.</p>
+          <ul class="mt-6 grid grid-cols-5 gap-3 max-mobile:gap-x-1 max-[350px]:grid-cols-3 max-[350px]:gap-y-5" aria-labelledby="coming-to">
+            {
+              platforms.map((platform) => (
+                <li class="flex flex-col items-center gap-2.5 text-[14px] font-medium text-body max-mobile:text-[13px]">
+                  <span class="tile"><PlatformIcon platform={{ ...platform, height: platform.height * 1.5 }} /></span>
+                  {platform.name}
+                </li>
+              ))
+            }
+          </ul>
         </div>
       </div>
     </section>

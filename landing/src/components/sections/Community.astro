@@ -9,6 +9,12 @@ import DownloadButton from '../DownloadButton.astro'
 import ComingTo from '../ComingTo.astro'
 import ceiling from '../../assets/ceiling-wide.webp'
 import { tryUrl } from '../../data/site'
+
+interface Props {
+  comingTo?: boolean
+}
+
+const { comingTo = true } = Astro.props
 ---
 
 <section id="community" class="px-6 pt-[10.7rem] max-mobile:px-4 max-mobile:pt-28">
@@ -30,7 +36,7 @@ import { tryUrl } from '../../data/site'
         <Button href={tryUrl} target="_self" rel={undefined} variant="primary"><Globe />Try on Web</Button>
         <DownloadButton class="!bg-ink/10 !shadow-none hover:!bg-ink/15" />
       </div>
-      <ComingTo id="community-platforms" center class="mt-8 text-muted" data-reveal style="--rise: 0px; --delay: 220ms" />
+      {comingTo && <ComingTo id="community-platforms" center class="mt-8 text-muted" data-reveal style="--rise: 0px; --delay: 220ms" />}
     </div>
   </div>
 </section>
