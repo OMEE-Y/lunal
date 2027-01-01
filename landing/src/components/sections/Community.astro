@@ -34,7 +34,7 @@ const { comingTo = true } = Astro.props
       </p>
       <div class="mt-8 flex flex-wrap items-center justify-center gap-2.5" data-reveal style="--rise: 8px; --delay: 160ms">
         <Button href={tryUrl} target="_self" rel={undefined} variant="primary"><Globe />Try on Web</Button>
-        <DownloadButton class="!bg-ink/10 !shadow-none hover:!bg-ink/15" />
+        <DownloadButton class="!bg-ink/10 !shadow-none" />
       </div>
       {comingTo && <ComingTo id="community-platforms" center class="mt-8 text-muted" data-reveal style="--rise: 0px; --delay: 220ms" />}
     </div>

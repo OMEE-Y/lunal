@@ -1,43 +1,53 @@
 ---
-// "Download": a gray button that opens a small menu of the apps people can get
-// (`downloads` in data/platforms). Works without JavaScript, like the phone menu.
-// It has the app's menu look (web/src/components/ui/Menu.tsx).
-import Button from './Button.astro'
+// "Download" in two parts: the words go to the download page, and the arrow
+// opens a small menu of the apps people can get (`downloads` in data/platforms).
+// Works without JavaScript, like the phone menu. The menu has the app's menu
+// look (web/src/components/ui/Menu.tsx).
 import JiggIcon from './JiggIcon.astro'
 import PlatformIcon from './PlatformIcon.astro'
 import { downloads } from '../data/platforms'
+import { download } from '../data/site'
 
 interface Props {
-  // For the button itself, such as another fill.
+  // Another fill for the button.
   class?: string
 }
 
 const { class: className } = Astro.props
 ---
 
-<details class="download group/download relative select-none">
-  <Button as="summary" class={className}>
-    <JiggIcon name="download" />Download
-    <JiggIcon name="chevronDown" still class="-mr-1 !size-4 transition-transform duration-200 ease-smooth group-open/download:rotate-180" />
-  </Button>
-  <ul class="download-menu absolute top-[calc(100%+0.375rem)] left-1/2 z-10 w-40 rounded-[11px] p-[5px] text-left">
-    {
-      downloads.map((platform) => (
-        <li>
-          <a class="flex h-8 items-center gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium text-ink transition-colors duration-150 hover:bg-ink/[0.06] pointer-coarse:h-10" href={platform.href} target="_blank" rel="noopener">
-            <PlatformIcon platform={platform} class="shrink-0" />
-            {platform.name}
-            <span class="ml-auto text-[12px] font-normal text-muted">{platform.store}</span>
-          </a>
-        </li>
-      ))
-    }
-  </ul>
-</details>
+<div
+  class:list={[
+    'download relative inline-flex h-10 rounded-full text-[15px] font-semibold whitespace-nowrap text-ink select-none',
+    'bg-[color-mix(in_srgb,var(--ink)_7%,var(--paper))] shadow-[inset_0_0_0_1px_var(--border)]',
+    className,
+  ]}
+>
+  <a class="flex items-center gap-2 rounded-l-full pr-3 pl-4 max-narrow:gap-1.5 max-narrow:pr-2 max-narrow:pl-3.5 transition-colors duration-150 hover:bg-ink/5" href={download}><JiggIcon name="download" class="size-[1.125rem]" />Download</a>
+  <span class="w-px bg-ink/10" aria-hidden="true"></span>
+  <details class="group/download">
+    <summary class="grid h-full w-10 place-items-center rounded-r-full pr-1 max-narrow:w-8 transition-colors duration-150 hover:bg-ink/5" aria-label="Choose an app">
+      <JiggIcon name="chevronDown" still class="size-4 transition-transform duration-200 ease-smooth group-open/download:rotate-180" />
+    </summary>
+    <ul class="download-menu absolute top-[calc(100%+0.375rem)] left-1/2 z-10 w-40 rounded-[11px] p-[5px] text-left">
+      {
+        downloads.map((platform) => (
+          <li>
+            <a class="flex h-8 items-center gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium text-ink transition-colors duration-150 hover:bg-ink/[0.06] pointer-coarse:h-10" href={platform.href} target="_blank" rel="noopener">
+              <PlatformIcon platform={platform} class="shrink-0" />
+              {platform.name}
+              <span class="ml-auto text-[12px] font-normal text-muted">{platform.store}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </details>
+</div>
 
 <script>
   // Closes on a click or focus outside, on picking an app, and on Escape.
-  for (const menu of document.querySelectorAll<HTMLDetailsElement>('.download')) {
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>('.download details')) {
     const dismissOutside = (event: Event) => {
       if (event.target instanceof Node && !menu.contains(event.target)) menu.open = false
     }
@@ -56,14 +66,14 @@ const { class: className } = Astro.props
 </script>
 
 <style>
-  .download :global(summary) {
+  .download summary {
     cursor: pointer;
     list-style: none;
   }
-  .download :global(summary::-webkit-details-marker) {
+  .download summary::-webkit-details-marker {
     display: none;
   }
-  .download :global(summary:focus-visible) {
+  .download summary:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
@@ -83,7 +93,7 @@ const { class: className } = Astro.props
       0 0 0 0.5px rgb(255 255 255 / 0.1),
       0 18px 40px -12px rgb(0 0 0 / 0.6);
   }
-  .download[open] .download-menu {
+  .download [open] .download-menu {
     animation: download-in 200ms var(--ease);
   }
   @keyframes download-in {
@@ -93,7 +103,7 @@ const { class: className } = Astro.props
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .download[open] .download-menu {
+    .download [open] .download-menu {
       animation: none;
     }
   }
