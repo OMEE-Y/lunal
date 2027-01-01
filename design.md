@@ -170,6 +170,7 @@ What the app actually does. Where these differ from the general notes below, **t
 **Integrations**
 - The Integrations page is one card listing every integration as a row: a logo tile, the name and a line about it, a status chip (green "Connected", gray "Not connected"), and a chevron. The whole row links to the integration's own page (`/settings/integrations/<name>`).
 - An integration's page starts with a "‹ Integrations" back link and a header (a 44px logo tile, the title, a line). Then come sections, each a titled card of rows. For GitHub: Your account (status chip, ⋯ menu with Disconnect), Connections (one row per app install with an "Active" chip and a link to manage it on GitHub, then an "Add an account or organization" row), and Repositories (a search field, then rows showing visibility, default branch, last push and a "Can push" / "Read only" chip, 20 at a time). "Show more" is plain muted text centered **below** the card, with no fill and not a row in it.
+- **Slack's row is there only where the server has Slack on** (`SLACK_ENABLED`). It isn't listed as "Disabled".
 - Status chips: green with a check for good states, gray (`wash-strong`) for neutral ones, never the dark tray.
 
 **Keys and usage** (Agents, Sandboxes)
