@@ -207,6 +207,7 @@ const runSlackRequest = async (
           access: 'confirm',
           steerId: request.id,
         },
+        undefined,
         {
           commitSlackFollowUp: async (tx) => {
             if (!(await claim(request, tx))) throw conflict('slack_already_processed', 'This Slack follow-up was already processed.')

@@ -9,6 +9,7 @@ import { env } from './config/env.js'
 import { prisma } from './lib/prisma.js'
 import { closeDaemonConnections, handleDaemonUpgrade } from './services/daemon-gateway.js'
 import { serveAgentDesktops } from './services/desktop-service.js'
+import { startGoogleRefundCheck } from './services/google-purchase-service.js'
 import { loadLegacyTokenCutoff } from './services/sandbox-tokens.js'
 import { startSlackWorker } from './services/slack-worker.js'
 import { startSandboxSweeper } from './services/sandbox-cleanup.js'
@@ -22,6 +23,7 @@ await loadLegacyTokenCutoff()
 await recoverInterruptedRuns()
 startSandboxSweeper()
 const stopSlackWorker = startSlackWorker()
+startGoogleRefundCheck()
 serveAgentDesktops()
 serveDesktopActivity()
 servePreviewLinks()
