@@ -15,7 +15,7 @@ interface Props {
 const { class: className } = Astro.props
 ---
 
-<details class="download group/download relative">
+<details class="download group/download relative select-none">
   <Button as="summary" class={className}>
     <JiggIcon name="download" />Download
     <JiggIcon name="chevronDown" still class="-mr-1 !size-4 transition-transform duration-200 ease-smooth group-open/download:rotate-180" />
