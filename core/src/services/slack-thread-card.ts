@@ -252,7 +252,11 @@ export const syncSlackThreadCard = async (taskId: string, options: SyncOptions =
   if (!slackEnabled) return
   const binding = await prisma.slackTaskBinding.findUnique({ where: { taskId }, select: { chatId: true } })
   if (!binding || (options.chatId && options.chatId !== binding.chatId)) return
-  await enqueueSlackDelivery('card', `card:${taskId}`, `card:${taskId}`, { taskId, force: options.force }, { coalesce: true })
+  const scope = `card:${taskId}`
+  // A normal projection may coalesce with other normal projections, but it must
+  // not replace an explicit redraw of a card whose saved fingerprint looks current.
+  const key = options.force ? `${scope}:force` : scope
+  await enqueueSlackDelivery('card', key, scope, { taskId, force: options.force }, { coalesce: true })
 }
 
 export const refreshSlackThreadCard = (taskId: string, chatId: string) => {

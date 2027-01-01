@@ -630,6 +630,10 @@ try {
   await until(() => findReply('That run has already ended.', channelId, rootTs))
   assert.equal((await prisma.taskMessage.findUniqueOrThrow({ where: { id: nextRun.id } })).status, 'RUNNING')
 
+  const forcedCardJob = { key: `card:${active.taskId}:force` }
+  // Finish the stale Stop redraw before injecting a failure into the Mute scenario.
+  await until(async () => (await prisma.slackDelivery.findUnique({ where: forcedCardJob }))?.finishedAt)
+
   const muted = control(button('lunal_mute'))
   failMutedCardUpdate = true
   assert.equal(await post('interactions', muted), 200)
@@ -644,7 +648,7 @@ try {
   // A new click on the old card forces a redraw even when the fingerprint matches.
   assert.equal(await post('interactions', control(muted.actions[0])), 200)
   await until(() => findReply('Use the latest Lunal card.', channelId, rootTs))
-  await until(async () => mutedEdits() === 3 && (await prisma.slackDelivery.findUnique({ where: cardJob }))?.finishedAt)
+  await until(async () => mutedEdits() === 3 && (await prisma.slackDelivery.findUnique({ where: forcedCardJob }))?.finishedAt)
   assert.equal((await readTask(rootTs)).controlVersion, 1)
   assert.equal(await post('interactions', control(button('lunal_stop'))), 200)
   await until(async () => (await prisma.taskMessage.findUniqueOrThrow({ where: { id: nextRun.id } })).status === 'DONE')
@@ -849,7 +853,7 @@ try {
       OR: [
         { scope: { startsWith: `${teamId}:` } },
         { key: { contains: `:${teamId}:` } },
-        { key: { in: fixtures.flatMap(({ taskId }) => [`card:${taskId}`, `pull_requests:${taskId}`]) } },
+        { key: { in: fixtures.flatMap(({ taskId }) => [`card:${taskId}`, `card:${taskId}:force`, `pull_requests:${taskId}`]) } },
       ],
     },
   })
