@@ -1,6 +1,7 @@
 ---
 // "Download": a gray button that opens a small menu of the apps people can get
 // (`downloads` in data/platforms). Works without JavaScript, like the phone menu.
+// On phones the menu is centered under the row of buttons, so that row is `relative`.
 import Button from './Button.astro'
 import JiggIcon from './JiggIcon.astro'
 import PlatformIcon from './PlatformIcon.astro'
@@ -14,19 +15,25 @@ interface Props {
 const { class: className } = Astro.props
 ---
 
-<details class="download group/download relative">
+<details class="download group/download relative max-mobile:static">
   <Button as="summary" class={className}>
     <JiggIcon name="download" />Download
     <JiggIcon name="chevronDown" still class="-mr-1 !size-4 transition-transform duration-200 ease-smooth group-open/download:rotate-180" />
   </Button>
-  <ul class="download-menu absolute top-[calc(100%+0.5rem)] left-1/2 z-10 w-52 -translate-x-1/2 rounded-2xl bg-surface p-1.5 text-left shadow-card">
+  <ul class="download-menu absolute top-[calc(100%+0.625rem)] left-1/2 z-10 w-[17.5rem] -translate-x-1/2 rounded-[1.25rem] p-1.5 text-left">
     {
       downloads.map((platform) => (
         <li>
-          <a class="flex items-center gap-2.5 rounded-[0.625rem] px-3 py-2.5 text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-ink/5" href={platform.href} target="_blank" rel="noopener">
-            <PlatformIcon platform={platform} class="shrink-0" />
-            {platform.name}
-            <span class="ml-auto text-[13px] font-normal text-muted">{platform.store}</span>
+          <a class="group/app flex items-center gap-3 rounded-[0.875rem] p-2 pr-3 transition-colors duration-150 hover:bg-brand/12 focus-visible:bg-brand/12" href={platform.href} target="_blank" rel="noopener">
+            <span class="btn-primary grid size-11 shrink-0 place-items-center rounded-[0.75rem] text-white">
+              <PlatformIcon platform={platform} />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-[15px] leading-5 font-semibold text-ink">{platform.name}</span>
+              <span class="block text-[13px] leading-[1.125rem] text-[color-mix(in_srgb,var(--ink)_68%,transparent)]">{platform.store}</span>
+            </span>
+            <!-- FiArrowRight from react-icons, inlined: this site has no React. -->
+            <svg class="size-4 shrink-0 text-brand transition-transform duration-200 ease-smooth group-hover/app:translate-x-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
           </a>
         </li>
       ))
@@ -65,6 +72,20 @@ const { class: className } = Astro.props
   .download :global(summary:focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+  /* Raspberry-tinted, so it stands off the gray page and the row it covers. */
+  .download-menu {
+    background: color-mix(in srgb, var(--brand) 7%, #fff);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent),
+      0 2px 6px rgb(0 0 0 / 0.06),
+      0 20px 44px -12px color-mix(in srgb, var(--brand) 38%, transparent);
+  }
+  :global(:root[data-theme='dark']) .download-menu {
+    background: color-mix(in srgb, var(--brand) 17%, #17171a);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--brand) 34%, transparent),
+      0 24px 48px -12px rgb(0 0 0 / 0.7);
   }
   .download[open] .download-menu {
     animation: download-in 180ms cubic-bezier(0.16, 1, 0.3, 1);

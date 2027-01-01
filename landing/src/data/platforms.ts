@@ -33,5 +33,13 @@ export const platforms: Platform[] = [
 ]
 
 export const downloads: (Platform & { store: string; href: string })[] = [
-  { name: 'iOS', box: [2.2, 0, 19.6, 24], height: 16, lift: 1, svg: `<path d="${apple}"/>`, store: 'App Store', href: appStore },
+  {
+    name: 'iOS',
+    box: [2.2, 0, 19.6, 24],
+    height: 22,
+    lift: 1,
+    svg: `<path d="${apple}"/>`,
+    store: 'Get it on the App Store',
+    href: appStore,
+  },
 ]
