@@ -123,3 +123,31 @@ When the bound chat asks for input, its Slack card shows **Waiting for input**. 
 For a live smoke test, start a task from Slack and ask the agent to request a text clarification, then a multiple-choice clarification. Answer from Slack and check that the prompt clears in the Lunal chat and the Slack card resumes its active status. Trigger a tool approval and open it from Slack while another request is pending. Verify the exact request is focused, complete it in Lunal, then reopen the old link to check the stale state.
 
 During a rolling upgrade the database activates new bindings written by older core processes. A disconnected row keeps its original Slack root for history and uses an inert key for the legacy lookup. After a disconnect and restart, the original unique index remains valid. Older binaries only provide their original Slack behavior. Enable the Slack integration after all webhook workers are running the new binaries.
+
+## 9. Answer clarifications and review approvals
+
+When the bound chat asks for input, its Slack card shows **Waiting for input**. The owner gets a generic private notice, in the bot DM when allowed or as a message visible only to them in the originating channel. A muted thread suppresses these updates until the owner unmutes it. Notifications are deduplicated per active request and linked Slack identity.
+
+- **Answer in Slack** opens a private modal for text, single-choice and multiple-choice clarifications. Questions that exceed the modal limits open in Lunal.
+- **Review in Lunal** opens the exact chat and pending request. A tool permission request must be reviewed and answered in Lunal. If the request has closed or the run changed, the link shows that the request is no longer pending.
+- Slack clarification replies require a sandbox daemon that supports the acknowledged reply method introduced here. Existing daemon builds can still take replies from Lunal. If Slack reaches an older daemon, it directs the owner back to Lunal.
+- The daemon consumes a pending request once. If the owner replies from two surfaces at the same time, only the first accepted response reaches the agent.
+
+For a live smoke test, start a task from Slack and ask the agent to request a text clarification, then a multiple-choice clarification. Answer from Slack and check that the prompt clears in the Lunal chat and the Slack card resumes its active status. Trigger a tool approval and open it from Slack while another request is pending. Verify the exact request is focused, complete it in Lunal, then reopen the old link to check the stale state.
+
+## 10. Results and GitHub pull requests
+
+Channels initially show the task status and an authenticated Lunal link. To disclose a short run result and verified public PR status, set that channel's **Output visibility** to **Summaries and verified PRs**. The workspace **Direct message output** setting applies to the linked owner's bot DM. Private PR details may appear only in that authorized DM. GitHub access is evaluated using the task owner's GitHub connection. The app needs access to the repositories and permission to read pull requests and their check status.
+
+Each verified PR gets one card. It shows its open, draft, merged, or closed state, review decision, and the checks for the head shown. Cards for active PRs can continue to refresh after the agent finishes. A check failure, provider error, or revoked access can produce **Unknown** with the last successful check time. GitHub and Slack permissions are evaluated independently. Full agent output, logs, and diffs remain in Lunal.
+
+## 11. Deploy and monitor
+
+1. Apply database migrations with `SLACK_ENABLED=false`. Deploy the new core to every webhook worker and refresh daemon builds before enabling Slack clarifications.
+2. Enable Slack in the test deployment and authorize the bot. Exercise mentions, **Ask Lunal**, and DMs. Verify task routing, selected context and attachments, the Slack backlink, Slack and web follow-ups, all thread controls, clarifications, and the exact approval link.
+3. For results, compare a channel with the default status/link setting against one with summaries and PR cards enabled. Open a PR from the task, push a new commit, submit a review, and merge while observing the same card. Check a DM separately. Verify that unlinking and disabling the channel or installation block later actions and deliveries.
+4. To pause processing, set `SLACK_ENABLED=false` on all core processes. Existing Lunal tasks remain accessible. On resume, queued work is checked against current permissions and stale inbound work expires. Older builds should be rolled back with Slack disabled.
+
+Slack jobs retain encrypted, normalized input only while pending. Completed rows retain receipt and outcome metadata for seven days. Check the available time, age, attempt count, and outcome in `SlackDelivery` when troubleshooting. Monitor acknowledgement warnings near the three-second limit, old pending jobs, rate-limit retries, and uncertain initial posts. Where policy and Slack scopes permit history lookup, core can reconcile a posted card by its bot metadata. If it cannot establish whether the post landed, it preserves the reservation and avoids a duplicate. Inspect the original thread before clearing an uncertain reservation.
+
+Idle follow-ups commit their prompt and receipt together. Steering a live agent crosses the daemon boundary. If a worker loses confirmation after committing a steering receipt, Lunal preserves the receipt rather than resending the message into a different run. Check the task for the accepted steer before retrying it from Slack.

@@ -4,6 +4,9 @@ import { prisma } from '../lib/prisma.js'
 import type { SlackTaskInput, SlackThreadAction } from '../lib/slack-task-input.js'
 import { authorizeBoundSlackInput, bindingSlackInput, syncSlackThreadCard } from './slack-thread-card.js'
 import { slackTaskInstallation } from './slack-task-routing.js'
+import { liveRunForChat } from './agent-run-service.js'
+import { daemonStatus } from './daemon-gateway.js'
+import { SlackDaemonNotLocal } from './slack-delivery.js'
 import { stopChat } from './task-service.js'
 
 type ControlScope = Pick<SlackTaskInput, 'teamId' | 'appId' | 'userId'> & {
@@ -33,7 +36,7 @@ export const refreshStaleSlackCard = async (
   notice = 'These thread controls changed. Use the latest Lunal card.',
 ) => {
   try {
-    await syncSlackThreadCard(binding.taskId, { showMutedOrDisconnected: true, force: true })
+    await syncSlackThreadCard(binding.taskId, { force: true })
     return notice
   } catch (error) {
     logSlackTaskFailure('refresh stale thread card', binding.id, error)
@@ -60,6 +63,13 @@ export const applySlackThreadControl = async (
       select: { id: true },
     })
     if (!active) return refreshStaleCard()
+    const running = await prisma.taskMessage.findFirst({
+      where: { id: expectedMessageId, chatId: binding.chatId, role: 'AGENT', status: 'RUNNING' },
+      select: { run: true, task: { select: { sandboxId: true } } },
+    })
+    if (running?.run && (!liveRunForChat(binding.chatId) || !running.task.sandboxId || !daemonStatus(running.task.sandboxId).connected)) {
+      throw new SlackDaemonNotLocal()
+    }
     try {
       await stopChat(binding.ownerId, binding.taskId, binding.chatId, expectedMessageId)
       return response('Stop requested for that run.')
@@ -85,7 +95,7 @@ export const applySlackThreadControl = async (
     lunal_disconnect: 'This thread is disconnected. Your task is still available in Lunal.',
   }
   try {
-    await syncSlackThreadCard(binding.taskId, { showMutedOrDisconnected: true })
+    await syncSlackThreadCard(binding.taskId, {})
     return response(notices[action])
   } catch (error) {
     logSlackTaskFailure('thread control card', binding.id, error)

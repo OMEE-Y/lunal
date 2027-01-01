@@ -21,7 +21,10 @@ process.env.GITHUB_APP_PRIVATE_KEY = generateKeyPairSync('rsa', {
 const { checkSlackLiveSteer } = await import('./slack-thread-steer-fixture.mjs')
 const { app } = await import('../src/app.js')
 const { checkSlackClarifications } = await import('./slack-clarifications-fixture.mjs')
-const { syncSlackThreadCard } = await import('../src/services/slack-thread-card.js')
+const { deliverSlackThreadCard: syncSlackThreadCard } = await import('../src/services/slack-thread-card.js')
+const { startSlackWorker } = await import('../src/services/slack-worker.js')
+const { checkSlackDelivery } = await import('./slack-delivery-fixture.mjs')
+const { checkSlackPullRequests } = await import('./slack-pull-requests-fixture.mjs')
 const { getTask, toTaskDto } = await import('../src/services/task-service.js')
 const { encrypt } = await import('../src/lib/crypto.js')
 const { prisma } = await import('../src/lib/prisma.js')
@@ -37,6 +40,8 @@ const appId = 'A1234'
 const origFetch = globalThis.fetch
 const calls = []
 const users = []
+await checkSlackDelivery()
+let stopSlackWorker = startSlackWorker()
 
 const server = http.createServer(app)
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -60,7 +65,7 @@ const post = async (path, payload, valid = true) => {
 }
 
 const until = async (look) => {
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 240; attempt++) {
     const found = await look()
     if (found) return found
     await delay(25)
@@ -123,7 +128,7 @@ try {
   const owner = await makeUser(person)
   const neighbor = await makeUser(otherPerson)
   let channelError
-  let failCardUpdate = false
+  let failMutedCardUpdate = false
   let historyResponse
   let rateLimitHistory = false
   const downloadableFile = 'FVALID62'
@@ -148,7 +153,7 @@ try {
     assert.equal(endpoint.hostname, 'slack.com', 'test must never reach a sandbox provider')
     const name = endpoint.pathname.split('/').at(-1)
     const body = options?.body ? JSON.parse(options.body) : {}
-    calls.push({ name, body })
+    calls.push({ name, body, channel: endpoint.searchParams.get('channel') })
     if (name === 'conversations.info') {
       if (channelError) return Response.json({ ok: false, error: channelError })
       return Response.json({
@@ -190,9 +195,13 @@ try {
       assert.equal(body.users, person)
       return Response.json({ ok: true, channel: { id: dmId } })
     }
-    if (name === 'chat.update' && failCardUpdate) {
-      failCardUpdate = false
+    if (name === 'chat.update' && failMutedCardUpdate && body.text?.startsWith('Slack updates muted')) {
+      failMutedCardUpdate = false
       return Response.json({ ok: false, error: 'ratelimited' }, { status: 429, headers: { 'Retry-After': '1' } })
+    }
+    if (name === 'conversations.open') {
+      assert.equal(body.users, person)
+      return Response.json({ ok: true, channel: { id: dmId } })
     }
     if (name === 'chat.postMessage') return Response.json({ ok: true, ts: `1771234567.${String(calls.length).padStart(6, '0')}` })
     if (name === 'views.open') return Response.json({ ok: true, view: { id: `V${calls.length}` } })
@@ -621,15 +630,25 @@ try {
   await until(() => findReply('That run has already ended.', channelId, rootTs))
   assert.equal((await prisma.taskMessage.findUniqueOrThrow({ where: { id: nextRun.id } })).status, 'RUNNING')
 
+  const forcedCardJob = { key: `card:${active.taskId}:force` }
+  // Finish the stale Stop redraw before injecting a failure into the Mute scenario.
+  await until(async () => (await prisma.slackDelivery.findUnique({ where: forcedCardJob }))?.finishedAt)
+
   const muted = control(button('lunal_mute'))
-  failCardUpdate = true
+  failMutedCardUpdate = true
   assert.equal(await post('interactions', muted), 200)
-  await until(() => findReply('The Slack card could not refresh.', channelId, rootTs))
+  await until(() => findReply('Slack updates are muted.', channelId, rootTs))
   assert.ok((await readTask(rootTs)).mutedAt)
   assert.equal((await readTask(rootTs)).controlVersion, 1)
   assert.equal(await post('interactions', muted), 200)
+  const mutedEdits = () => cardEdits().filter(({ body }) => body.text.startsWith('Slack updates muted')).length
+  const cardJob = { key: `card:${active.taskId}` }
+  // First wait for the rate-limited edit and its successful retry.
+  await until(async () => mutedEdits() === 2 && (await prisma.slackDelivery.findUnique({ where: cardJob }))?.finishedAt)
+  // A new click on the old card forces a redraw even when the fingerprint matches.
+  assert.equal(await post('interactions', control(muted.actions[0])), 200)
   await until(() => findReply('Use the latest Lunal card.', channelId, rootTs))
-  assert.ok(cardEdits().filter(({ body }) => body.text.startsWith('Slack updates muted')).length >= 2)
+  await until(async () => mutedEdits() === 3 && (await prisma.slackDelivery.findUnique({ where: forcedCardJob }))?.finishedAt)
   assert.equal((await readTask(rootTs)).controlVersion, 1)
   assert.equal(await post('interactions', control(button('lunal_stop'))), 200)
   await until(async () => (await prisma.taskMessage.findUniqueOrThrow({ where: { id: nextRun.id } })).status === 'DONE')
@@ -788,7 +807,7 @@ try {
   assert.equal(await post('interactions', dmMute), 200)
   await until(() => findReply('Slack updates are muted.', dmId, dmRoot))
   assert.equal(
-    calls.slice(beforeDmCard).some(({ name }) => name === 'conversations.info'),
+    calls.slice(beforeDmCard).some(({ name, channel }) => name === 'conversations.info' && channel === dmId),
     false,
   )
   await prisma.task.delete({ where: { id: dmCardTask.id } })
@@ -796,10 +815,14 @@ try {
   assert.equal(await post('interactions', dmMute), 200)
   await delay(50)
   assert.equal(
-    calls.slice(beforeDeleted).some(({ name }) => name === 'chat.update'),
+    calls.slice(beforeDeleted).some(({ name, body }) => name === 'chat.update' && body.ts === dmCardTs),
     false,
   )
   await prisma.slackInstallation.update({ where: { id: installationId }, data: { grantedScopes: restoredScopes } })
+
+  stopSlackWorker()
+  await checkSlackPullRequests({ installationId, channelId, owner, calls })
+  stopSlackWorker = startSlackWorker()
 
   const missingTs = '1771111111.000011'
   const callsBeforeMissing = calls.length
@@ -821,8 +844,19 @@ try {
 
   console.log('PASS: signed Slack starts, context, controls, clarifications, exact approval links, and revocation')
 } finally {
+  stopSlackWorker()
   globalThis.fetch = origFetch
   await new Promise((resolve) => server.close(resolve))
+  const fixtures = await prisma.slackTaskBinding.findMany({ where: { installationId }, select: { taskId: true } })
+  await prisma.slackDelivery.deleteMany({
+    where: {
+      OR: [
+        { scope: { startsWith: `${teamId}:` } },
+        { key: { contains: `:${teamId}:` } },
+        { key: { in: fixtures.flatMap(({ taskId }) => [`card:${taskId}`, `card:${taskId}:force`, `pull_requests:${taskId}`]) } },
+      ],
+    },
+  })
   await prisma.slackInstallation.deleteMany({ where: { id: installationId } })
   await prisma.user.deleteMany({ where: { id: { in: users } } })
   await prisma.$disconnect()

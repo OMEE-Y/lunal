@@ -489,6 +489,7 @@ export const sendMessage = async (
     now?: boolean
   },
   user?: LicenseFields,
+  options?: { commitSlackFollowUp: (db: Prisma.TransactionClient) => Promise<void> },
 ) => {
   const arrived = Date.now()
   // Together, one wait. Without a chat, the task's first one.
@@ -541,16 +542,22 @@ export const sendMessage = async (
   ])
   const files = [...reused.map(reusedAttachment), ...(input.attachments ?? [])]
   if (files.length > 10) throw badRequest('too_many_files', 'Up to 10 files at a time.')
-  const steered = await startRun(userId, taskId, chat.id, {
-    prompt: input.prompt,
-    slackContext: input.slackContext,
-    access: input.access ?? 'full',
-    attachments: files.length ? files : undefined,
-    steerId: input.steerId,
-    now: input.now,
-    known: keepSession && !!chat.agentSessionId,
-    arrived,
-  })
+  const steered = await startRun(
+    userId,
+    taskId,
+    chat.id,
+    {
+      prompt: input.prompt,
+      slackContext: input.slackContext,
+      access: input.access ?? 'full',
+      attachments: files.length ? files : undefined,
+      steerId: input.steerId,
+      now: input.now,
+      known: keepSession && !!chat.agentSessionId,
+      arrived,
+    },
+    options?.commitSlackFollowUp,
+  )
   // A new run just moved its task to the top of the list; a steer does too.
   const current = steered
     ? await prisma.task.update({ where: { id: taskId }, data: { updatedAt: new Date() }, include: TASK_INCLUDE })
@@ -591,27 +598,82 @@ interface Sending {
  * that ended as it came takes it as a new run, as if it had been idle.
  * Whether it steered.
  */
-const startRun = async (userId: string, taskId: string, chatId: string, sending: Sending): Promise<boolean> => {
-  const { steerId = crypto.randomUUID() } = sending
-  // Its agent is at work, as far as this server sees: straight to it, with nothing to look up first.
-  const live = liveRunForChat(chatId)
-  if (live?.started && !live.ended && (await steerRun(userId, chatId, live.messageId, steerId, sending)) !== 'ended') return true
-  for (let attempt = 0; ; attempt++) {
-    const { count } = await prisma.taskChat.updateMany({
-      where: { id: chatId, taskId, task: { userId }, status: { not: 'RUNNING' } },
-      data: { status: 'RUNNING' },
-    })
-    if (count) {
-      await beginRun(userId, taskId, chatId, sending)
-      return false
+const startRun = async (
+  userId: string,
+  taskId: string,
+  chatId: string,
+  sending: Sending,
+  commitSlackFollowUp?: (db: Prisma.TransactionClient) => Promise<void>,
+): Promise<boolean> => {
+  const { steerId = crypto.randomUUID(), prompt, access, attachments, slackContext } = sending
+  let slackSteerClaimed = false
+  const steer = async (replyId: string) => {
+    if (commitSlackFollowUp && !slackSteerClaimed) {
+      // An uncertain daemon response must not start a new turn on delivery retry.
+      await prisma.$transaction(commitSlackFollowUp)
+      slackSteerClaimed = true
     }
-    // The chat is running: its reply takes the prompt in. (Not there yet for a moment, while it's written.)
+    return steerRun(userId, chatId, replyId, steerId, sending)
+  }
+  const live = liveRunForChat(chatId)
+  if (live?.started && !live.ended && (await steer(live.messageId)) !== 'ended') return true
+  for (let attempt = 0; ; attempt++) {
+    const arrived = sending.arrived ?? Date.now()
+    if (commitSlackFollowUp) {
+      // An idle Slack turn is visible with its receipt or neither survives a crash.
+      const started = await prisma.$transaction(async (tx) => {
+        const claimedChat = await tx.taskChat.updateManyAndReturn({
+          where: { id: chatId, taskId, task: { userId }, status: { not: 'RUNNING' } },
+          data: { status: 'RUNNING' },
+          select: { agentSessionId: true },
+        })
+        if (!claimedChat.length) return null
+        if (!slackSteerClaimed) await commitSlackFollowUp(tx)
+        const sent = await tx.taskMessage.create({
+          data: {
+            taskId,
+            chatId,
+            role: 'USER',
+            content: prompt,
+            ...(slackContext && { slackContext: { ...slackContext } }),
+            ...attachmentRows(attachments),
+          },
+          select: { id: true },
+        })
+        const reply = await tx.taskMessage.create({
+          data: {
+            taskId,
+            chatId,
+            role: 'AGENT',
+            status: 'RUNNING',
+            phase: claimedChat[0]?.agentSessionId ? 'Thinking' : 'Starting',
+            createdAt: new Date(Date.now() + 1),
+          },
+          select: { id: true },
+        })
+        await tx.task.update({ where: { id: taskId }, data: { status: 'RUNNING' } })
+        return { sent, reply }
+      })
+      if (started) {
+        launchSavedRun(userId, taskId, chatId, started.reply.id, { ...started.sent, content: prompt, slackContext }, access, arrived)
+        return false
+      }
+    } else {
+      const { count } = await prisma.taskChat.updateMany({
+        where: { id: chatId, taskId, task: { userId }, status: { not: 'RUNNING' } },
+        data: { status: 'RUNNING' },
+      })
+      if (count) {
+        await beginRun(userId, taskId, chatId, sending)
+        return false
+      }
+    }
     const reply = await prisma.taskMessage.findFirst({
       where: { chatId, role: 'AGENT', status: 'RUNNING' },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     })
-    if (reply && (await steerRun(userId, chatId, reply.id, steerId, sending)) !== 'ended') return true
+    if (reply && (await steer(reply.id)) !== 'ended') return true
     if (attempt >= 100) throw conflict('chat_running', 'The agent is finishing up. Send it again in a moment.')
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -708,6 +770,21 @@ const beginRun = async (
     throw error
   })
   refreshSlackThreadCard(taskId, chatId)
+}
+
+const launchSavedRun = (
+  userId: string,
+  taskId: string,
+  chatId: string,
+  replyId: string,
+  prompt: { id: string; content: string; slackContext?: SlackMessageContext },
+  access: AccessMode,
+  arrived: number,
+) => {
+  timeStart(replyId, arrived)
+  timeMark(replyId, 'saved')
+  refreshSlackThreadCard(taskId, chatId)
+  void runSetup(userId, taskId, chatId, replyId, prompt, access)
 }
 
 /** Replies stopped before their agent started: their setup carries on, but nothing more is written or run. */
