@@ -16,6 +16,7 @@ export const repo = 'lunal-cloud/lunal'
 export const github = `https://github.com/${repo}`
 export const discord = 'https://discord.gg/3jJSy3HWX9'
 export const x = 'https://x.com/uselunal'
+export const appStore = 'https://apps.apple.com/in/app/lunal-cloud-coding-agents/id6853563014'
 export const instagram = 'https://www.instagram.com/uselunal'
 export const facebook = 'https://www.facebook.com/profile.php?id=61597937787655'
 export const linkedin = 'https://www.linkedin.com/company/uselunal/'

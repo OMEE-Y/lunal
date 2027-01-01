@@ -3,6 +3,8 @@
 interface Props {
   // Without an href it renders a <button>.
   href?: string
+  // The button of a <details> menu.
+  as?: 'summary'
   // light and glass sit on a coloured surface, such as the Community card.
   variant?: 'primary' | 'secondary' | 'light' | 'glass'
   size?: 'default' | 'small'
@@ -13,8 +15,8 @@ interface Props {
   [attr: string]: unknown
 }
 
-const { href, variant = 'secondary', size = 'default', arrow = false, class: className, ...rest } = Astro.props
-const Tag = href ? 'a' : 'button'
+const { href, as, variant = 'secondary', size = 'default', arrow = false, class: className, ...rest } = Astro.props
+const Tag = as ?? (href ? 'a' : 'button')
 const external = !!href && /^https?:/.test(href)
 
 const variants = {
@@ -48,7 +50,7 @@ const sizes = {
 
 <Tag
   href={href}
-  type={href ? undefined : 'button'}
+  type={Tag === 'button' ? 'button' : undefined}
   target={external ? '_blank' : undefined}
   rel={external ? 'noopener' : undefined}
   {...rest}
