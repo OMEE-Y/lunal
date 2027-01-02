@@ -46,10 +46,14 @@ export default function TaskSidebar({
     <div data-titlebar-cover className="flex h-full flex-col bg-background">
       <PanelBar state={bar} onClose={onClose}>
         <OpenInEditor task={task} />
-        {/* The desktop has its own. */}
-        {(diff || terminal) && (
-          <IconButton label={terminal ? 'Reconnect terminals' : 'Refresh diff'} onClick={refresh} disabled={terminal && !task.sandbox}>
-            <IconReload className={fetching ? 'animate-spin' : undefined} />
+        {/* On every tab, so the buttons stay put. The desktop has its own. */}
+        {tool && (
+          <IconButton
+            label={terminal ? 'Reconnect terminals' : diff ? 'Refresh diff' : 'Refresh'}
+            onClick={refresh}
+            disabled={terminal ? !task.sandbox : !diff}
+          >
+            <IconReload className={fetching && diff ? 'animate-spin' : undefined} />
           </IconButton>
         )}
       </PanelBar>
