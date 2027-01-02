@@ -460,7 +460,7 @@ export default function DesktopView({
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => void start()}
+                    onClick={turnOn}
                     disabled={!task.sandbox}
                     title={task.sandbox ? undefined : 'Send a message first to start the sandbox'}
                     className="mt-1"
