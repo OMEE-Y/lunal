@@ -1004,7 +1004,14 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                 >
                   {editorOpened && (
                     <div data-shortcut-area="editor" className={panel.tool === 'editor' || listsFiles(panel.tool) ? 'h-full' : 'hidden'}>
-                      <EditorArea task={task} tabs={tabs} onOpenFile={open} onQuickOpen={quickOpen} onSearch={searchFiles} />
+                      <EditorArea
+                        task={task}
+                        tabs={tabs}
+                        onOpenFile={open}
+                        onQuickOpen={quickOpen}
+                        onSearch={searchFiles}
+                        onBrowse={listsFiles(panel.tool) ? undefined : () => setPanel({ tool: 'files' })}
+                      />
                     </div>
                   )}
                   <div className={panel.tool === 'browser' ? 'flex h-full flex-col' : 'hidden'}>

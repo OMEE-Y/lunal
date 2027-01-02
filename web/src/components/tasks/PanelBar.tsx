@@ -195,25 +195,32 @@ export function PanelStart({ onAdd }: { onAdd: (tool: PanelTool) => void }) {
   const hints = useHints()
   return (
     <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-6 select-none">
-      <ul className="flex w-64 max-w-full flex-col">
-        {SHOWN.map(({ tool, label, icon }) => (
-          <li key={tool}>
-            <button
-              type="button"
-              onClick={() => onAdd(tool)}
-              className="flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-[13.5px] font-medium text-fg-muted transition-colors duration-150 hover:bg-wash hover:text-foreground touch:h-11 [&>svg]:size-4"
-            >
-              {icon}
-              {label}
-              {hints[tool] && (
-                <kbd className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-wash-strong px-1 font-mono text-[11px] font-normal text-fg-muted touch:hidden">
-                  {hints[tool]}
-                </kbd>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <PanelList rows={SHOWN.map(({ tool, label, icon }) => ({ label, icon, hint: hints[tool], onSelect: () => onAdd(tool) }))} />
     </div>
+  )
+}
+
+/** What an empty panel (or an empty editor) offers: an icon, a name and its key, a row each. */
+export function PanelList({ rows }: { rows: { label: string; icon: ReactNode; hint?: string; onSelect: () => void }[] }) {
+  return (
+    <ul className="flex w-64 max-w-full flex-col">
+      {rows.map(({ label, icon, hint, onSelect }) => (
+        <li key={label}>
+          <button
+            type="button"
+            onClick={onSelect}
+            className="flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-[13.5px] font-medium text-fg-muted transition-colors duration-150 hover:bg-wash hover:text-foreground touch:h-11 [&>svg]:size-4"
+          >
+            {icon}
+            {label}
+            {hint && (
+              <kbd className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-wash-strong px-1 font-mono text-[11px] font-normal text-fg-muted touch:hidden">
+                {hint}
+              </kbd>
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
