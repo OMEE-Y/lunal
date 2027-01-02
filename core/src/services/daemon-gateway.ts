@@ -83,7 +83,8 @@ const isLive = (status: string) => status === 'STARTING' || status === 'RUNNING'
 
 /** Takes daemon WebSocket upgrades. Returns false for any other path. */
 export const handleDaemonUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-  const { pathname } = new URL(req.url ?? '/', 'http://core')
+  // Null for an address that isn't one (`//`): anyone can send that.
+  const pathname = URL.parse(req.url ?? '/', 'http://core')?.pathname
   if (pathname === DAEMON_SOCKET_PATH) {
     acceptLink(req, socket, head)
     return true
