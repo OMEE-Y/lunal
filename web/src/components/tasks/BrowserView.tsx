@@ -388,7 +388,7 @@ export default function BrowserView({
           ;(document.activeElement as HTMLElement | null)?.blur()
           void go()
         }}
-        className="relative flex h-11 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1.5"
+        className="relative flex h-11 shrink-0 items-center gap-0.5 bg-background px-1.5"
       >
         <ToolbarButton label="Back" onClick={() => navigate('back')} disabled={!page || !nav.back}>
           <IconChevronRight className="rotate-180" />
@@ -471,7 +471,7 @@ export default function BrowserView({
 
         {/* Loading: a thin bar sweeping along the bottom edge, like a browser. */}
         {(loading || frameLoading) && (
-          <span aria-hidden className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden">
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
             <span className="block h-full w-1/4 animate-loading-bar rounded-full bg-info" />
           </span>
         )}

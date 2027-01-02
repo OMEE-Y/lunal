@@ -332,7 +332,7 @@ export default function DesktopView({
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1.5">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 bg-background px-1.5">
         {/* Just the status dot; its state is in the tooltip. */}
         <span
           role="status"
