@@ -704,8 +704,9 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
       <TaskFilesContext.Provider value={taskFiles}>
         <div ref={pageRef} className="relative flex h-full overflow-hidden">
           <div
-            // Under a full screen panel it keeps its place and width, so coming back finds it as it was.
-            className={cx('flex min-w-0 flex-1 flex-col', full && 'lg:absolute lg:inset-y-0 lg:left-0')}
+            // Under a full screen panel it keeps its place and width, so coming back finds it as it was
+            // (isolated, or what's raised in it, like the usage gauge, would show over the panel).
+            className={cx('flex min-w-0 flex-1 flex-col', full && 'lg:absolute lg:inset-y-0 lg:left-0 lg:isolate')}
             style={full ? { right: `min(${sidebarWidth}px, var(--panel-max))` } : undefined}
             inert={full}
           >
