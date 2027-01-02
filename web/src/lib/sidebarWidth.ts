@@ -33,8 +33,13 @@ const sidebarWidth = ({ key, min, initial, max }: { key: string; min: number; in
   }
 }
 
-/** The task's files sidebar: at most this share of the window, so the main view keeps room. */
-export const TASK_SIDEBAR = sidebarWidth({ key: 'task-sidebar-width', min: 280, initial: 400, max: () => window.innerWidth * 0.6 })
+/** The task's right panel: a little under half the window, until dragged. The page also keeps it from squeezing the chat (TaskPage). */
+export const TASK_SIDEBAR = sidebarWidth({
+  key: 'task-panel-width',
+  min: 360,
+  initial: Math.max(400, Math.round(window.innerWidth * 0.45)),
+  max: () => window.innerWidth - 360,
+})
 export const readSidebarWidth = TASK_SIDEBAR.read
 
 /** The main (and settings) sidebar. The shell also keeps it under 40% of the window as that narrows. */

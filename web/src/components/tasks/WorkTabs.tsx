@@ -8,12 +8,16 @@ import type { EditorTabs } from '@/hooks/useEditorTabs'
 import { parseTarget } from '@/lib/gitStatus'
 
 /*
- * The page header's tabs for the editor and the browser, like the chat
- * tabs: each view has its own row (the chats in chat, open files in the
- * editor, pages in the browser).
+ * The right panel's tabs for the editor (open files) and the browser (its
+ * pages), styled like the chat tabs in the page header.
  */
 
-/** A header tab, styled like the chat tabs. */
+/** The row they're in, under the panel's header. */
+export function PanelTabs({ children }: { children: ReactNode }) {
+  return <div className="flex h-10 shrink-0 items-center border-b border-border px-1.5">{children}</div>
+}
+
+/** One tab, styled like the chat tabs. */
 export function HeaderTab({
   active,
   label,

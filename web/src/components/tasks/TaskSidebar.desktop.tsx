@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { IconBranch, IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
+import { IconBranch, IconDesktop, IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
 import DiffPanel from '@/components/tasks/DiffPanel'
 import OpenInEditor from '@/components/tasks/OpenInEditor'
 import PanelNote from '@/components/tasks/PanelNote'
@@ -14,25 +14,28 @@ import { taskFilesKey, taskGitKey } from '@/hooks/useTasks'
 const TerminalPanel = lazy(() => import('@/components/tasks/TerminalPanel'))
 
 /**
- * The task's right sidebar in the desktop app: what changed, and terminals. No
- * file tree, search or git tools: those are the user's own editor's.
+ * The task's right panel in the desktop app: what changed, the sandbox's desktop
+ * (as `children`) and terminals. No file tree, search or git tools: those are
+ * the user's own editor's.
  */
 export default function TaskSidebar({
   task,
   visible,
-  tab,
-  onTabChange,
+  tool,
+  onToolChange,
   terminalStarted,
   terminals,
   onTerminalsChange,
   terminalQuiet,
   onTerminalKill,
   onClose,
+  children,
 }: ComponentProps<typeof WebTaskSidebar>) {
   const queryClient = useQueryClient()
   /** Bumped to reconnect the terminals (their shells keep running). */
   const [terminalKey, setTerminalKey] = useState(0)
-  const terminal = tab === 'terminal'
+  const terminal = tool === 'terminal'
+  const screen = tool === 'desktop'
   const fetching = useIsFetching({ queryKey: taskFilesKey(task.id) }) > 0 && !terminal
   const refresh = () => {
     if (terminal) return setTerminalKey((key) => key + 1)
@@ -43,32 +46,37 @@ export default function TaskSidebar({
   return (
     <div data-titlebar-cover className="flex h-full flex-col bg-background">
       <div data-titlebar className="@container flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
-        <Segmented<'changes' | 'terminal'>
-          label="Sidebar"
+        <Segmented<'changes' | 'desktop' | 'terminal'>
+          label="Panel"
           role="tablist"
           size="sm"
           variant="plain"
-          value={terminal ? 'terminal' : 'changes'}
-          onChange={onTabChange}
+          value={terminal ? 'terminal' : screen ? 'desktop' : 'changes'}
+          onChange={onToolChange}
           options={[
             { value: 'changes', label: 'Diff', icon: <IconBranch /> },
+            { value: 'desktop', label: 'Desktop', icon: <IconDesktop /> },
             { value: 'terminal', label: 'Terminal', icon: <IconTerminal /> },
           ]}
         />
         <span className="flex-1" />
         <OpenInEditor task={task} />
-        <IconButton label={terminal ? 'Reconnect terminals' : 'Refresh diff'} onClick={refresh} disabled={terminal && !task.sandbox}>
-          <IconReload className={fetching ? 'animate-spin' : undefined} />
-        </IconButton>
-        {/* The header's toggle closes it on wide screens; here the sidebar covers the header. */}
-        <IconButton label="Close sidebar (terminals keep running)" onClick={onClose} className="lg:hidden">
+        {/* The desktop has its own. */}
+        {!screen && (
+          <IconButton label={terminal ? 'Reconnect terminals' : 'Refresh diff'} onClick={refresh} disabled={terminal && !task.sandbox}>
+            <IconReload className={fetching ? 'animate-spin' : undefined} />
+          </IconButton>
+        )}
+        {/* The header's toggle closes it on wide screens; here the panel covers the header. */}
+        <IconButton label="Close panel (terminals keep running)" onClick={onClose} className="lg:hidden">
           <IconPanelRightClose />
         </IconButton>
       </div>
 
-      <div className={`min-h-0 flex-1 overflow-y-auto ${terminal ? 'hidden' : ''}`}>
+      <div className={`min-h-0 flex-1 overflow-y-auto ${terminal || screen ? 'hidden' : ''}`}>
         <DiffPanel task={task} />
       </div>
+      <div className={`min-h-0 flex-1 ${screen ? '' : 'hidden'}`}>{children}</div>
       {terminal && !task.sandbox && (
         <div className="min-h-0 flex-1">
           <PanelNote icon={<IconTerminal />} title="No sandbox yet" hint="A terminal opens once the task's sandbox starts" />

@@ -82,7 +82,7 @@ export const COMMANDS = {
   // ⌘⇧K as Gemini's "search chats" (⌘K is the command palette).
   'threads.search': { label: 'Search threads', group: 'Navigation', keys: ['mod+shift+k'], areas: CHAT_AND_APP },
 
-  'view.chat': { label: 'Show chat', group: 'Task', keys: ['g c'], areas: EVERYWHERE, note: 'In a task' },
+  'view.chat': { label: 'Show only the chat', group: 'Task', keys: ['g c'], areas: EVERYWHERE, note: 'In a task' },
   'view.editor': { label: 'Show editor', group: 'Task', keys: ['g e'], areas: EVERYWHERE, note: 'In a task' },
   'view.browser': {
     label: 'Show browser',

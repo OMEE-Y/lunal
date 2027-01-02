@@ -14,7 +14,7 @@ import Button from '@/components/ui/Button'
 
 /*
  * The editor: the open file under its breadcrumbs, and a
- * status bar. Its tabs are in the page header, beside the chats. Every open tab stays mounted (hidden when
+ * status bar. Its tabs are above it (TaskPage). Every open tab stays mounted (hidden when
  * not showing), so each keeps its unsaved edits, undo history and scroll.
  */
 
@@ -257,9 +257,7 @@ function Welcome({ onQuickOpen, onSearch }: { onQuickOpen: () => void; onSearch:
         <IconCode className="size-14 text-fg-faint opacity-70 [&_[stroke-width]]:[stroke-width:1]" />
         <div className="flex flex-col gap-1">
           <p className="text-[15px] font-medium text-fg-muted">No file open</p>
-          <p className="text-[13px]">
-            {touch ? 'Pick a file in the sidebar, or find one' : 'Pick a file in the sidebar, or use a shortcut'}
-          </p>
+          <p className="text-[13px]">{touch ? 'Pick one in Files, or find one' : 'Pick one in Files, or use a shortcut'}</p>
         </div>
       </div>
       {touch ? (
