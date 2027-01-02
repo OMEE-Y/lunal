@@ -938,8 +938,8 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
               // (On wide screens it's over the chat's raised bits, z-20 at most, and under the shell's Show sidebar button, z-30.)
               // Full screen, what it gains in width it takes back in margin, in step: to the chat it's as wide as before, all the way.
               full
-                ? 'sm:w-full lg:ml-[calc(min(var(--sidebar-width),var(--panel-max))-100%)] lg:[--panel-width:100%]'
-                : 'sm:w-(--sidebar-width) lg:[--panel-width:min(var(--sidebar-width),var(--panel-max))]',
+                ? 'sm:w-full lg:ml-[calc(min(var(--sidebar-width),var(--panel-max,50vw))-100%)] lg:[--panel-width:100%]'
+                : 'sm:w-(--sidebar-width) lg:[--panel-width:min(var(--sidebar-width),var(--panel-max,50vw))]',
               // Only opening and closing slide. `transition-none`, not just no transition class: the duration alone animates everything.
               resizing ? 'transition-none' : 'transition-[translate,width,margin,visibility]',
               panel.open ? cx('lg:w-(--panel-width)', !full && 'border-l') : 'invisible translate-x-full lg:w-0',
@@ -953,7 +953,8 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
           >
             {(panelContent || keepPanel) && (
               // Its own width, so sliding clips it instead of squeezing it (at the right, where it stays as full screen ends).
-              <div ref={measurePanel} className="relative ml-auto h-full lg:w-(--panel-width)">
+              // Never under TASK_SIDEBAR.min, whatever its width comes to: without one it would be a sliver.
+              <div ref={measurePanel} className="relative ml-auto h-full lg:w-(--panel-width) lg:min-w-[360px]">
                 {!full && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onDragChange={setResizing} />}
                 <TaskSidebar
                   task={task}
