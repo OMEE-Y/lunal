@@ -565,7 +565,7 @@ export default function BrowserView({
                   <p className="text-[15px] font-medium text-fg-muted">
                     {notRestored ? `Couldn’t open ${hostOf(notRestored)}` : 'No page open'}
                   </p>
-                  <p className="text-[13px]">
+                  <p className="text-[12px]">
                     {notRestored ? 'The sandbox may still be waking up' : 'Start a dev server in the Terminal, then open its address above'}
                   </p>
                 </div>

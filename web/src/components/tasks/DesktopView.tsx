@@ -455,7 +455,7 @@ export default function DesktopView({
                     <p className="text-[15px] font-medium text-fg-muted">
                       {state === 'closed' ? 'Desktop disconnected' : 'Desktop is off'}
                     </p>
-                    <p className="text-[13px] text-fg-subtle">
+                    <p className="text-[12px] text-fg-subtle">
                       {state === 'closed'
                         ? status.state === 'closed' && status.message
                         : ownScreen
