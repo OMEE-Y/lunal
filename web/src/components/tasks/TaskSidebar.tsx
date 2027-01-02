@@ -1,27 +1,16 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import {
-  IconBranch,
-  IconCode,
-  IconDesktop,
-  IconFolder,
-  IconGlobe,
-  IconPanelRightClose,
-  IconReload,
-  IconSearch,
-  IconTerminal,
-} from '@/icons'
+import { IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
+import { PanelBar, PanelStart, type PanelTabsState } from '@/components/tasks/PanelBar'
 import PanelNote from '@/components/tasks/PanelNote'
 import { FileTree } from '@/components/tasks/FileEditor'
 import SearchPanel from '@/components/tasks/SearchPanel'
 import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
-import Segmented from '@/components/ui/Segmented'
 import { Loading } from '@/components/ui/Spinner'
 import type { OpenOptions } from '@/hooks/useEditorTabs'
 import type { SavedTerminals, SidebarTab } from '@/lib/taskLayout'
-import { useShortcutHint } from '@/lib/shortcuts/store'
-import { isSideTab, listsFiles, type PanelTool } from '@/lib/taskPanel'
+import { listsFiles, type PanelTool } from '@/lib/taskPanel'
 import { taskFilesKey, taskGitKey, type Task } from '@/hooks/useTasks'
 
 const REFRESH_LABEL: Record<SidebarTab, string> = {
@@ -37,15 +26,14 @@ const TerminalPanel = lazy(() => import('@/components/tasks/TerminalPanel'))
 /**
  * The task's right panel, everything but the chat: the file tree, search, the
  * changed files and terminals, and (as `children`) the editor, browser and
- * desktop. Everything stays mounted while you switch tools (or hide the
- * panel), so open folders stay open and shells keep running.
+ * desktop, each in a tab. What has a tab stays mounted while you switch (or hide
+ * the panel), so open folders stay open and shells keep running.
  */
 export default function TaskSidebar({
   task,
   visible,
   tool,
-  tab,
-  onToolChange,
+  bar,
   split,
   selectedFile,
   onOpenFile,
@@ -62,10 +50,9 @@ export default function TaskSidebar({
   task: Task
   /** The panel is on screen. */
   visible: boolean
-  tool: PanelTool
-  /** The list or terminal shown last, kept behind the editor, browser and desktop. */
-  tab: SidebarTab
-  onToolChange: (tool: PanelTool) => void
+  /** The tab showing, or null with none open. */
+  tool: PanelTool | null
+  bar: PanelTabsState
   /** Wide enough for the editor beside the file lists. */
   split: boolean
   selectedFile: string | null
@@ -87,54 +74,27 @@ export default function TaskSidebar({
   children: ReactNode
 }) {
   const queryClient = useQueryClient()
-  const hints = {
-    files: useShortcutHint('panel.files'),
-    search: useShortcutHint('panel.search'),
-    changes: useShortcutHint('panel.changes'),
-    editor: useShortcutHint('view.editor'),
-    browser: useShortcutHint('view.browser'),
-    desktop: useShortcutHint('view.desktop'),
-    terminal: useShortcutHint('terminal.toggle'),
-  }
-  const listShown = isSideTab(tool)
+  const listShown = listsFiles(tool) || tool === 'terminal'
   const beside = split && listsFiles(tool)
   /** Bumped to reconnect the terminals (their shells keep running). */
   const [terminalKey, setTerminalKey] = useState(0)
   const fetching =
     useIsFetching({
-      queryKey: tab === 'changes' ? taskGitKey(task.id) : [...taskFilesKey(task.id), tab === 'search' ? 'search' : 'dir'],
-    }) > 0 && tab !== 'terminal'
+      queryKey: tool === 'changes' ? taskGitKey(task.id) : [...taskFilesKey(task.id), tool === 'search' ? 'search' : 'dir'],
+    }) > 0 && tool !== 'terminal'
   /** Reloads what the open tab shows. */
   const refresh = () => {
-    if (tab === 'terminal') return setTerminalKey((key) => key + 1)
-    if (tab === 'search') return void queryClient.invalidateQueries({ queryKey: [...taskFilesKey(task.id), 'search'] })
+    if (tool === 'terminal') return setTerminalKey((key) => key + 1)
+    if (tool === 'search') return void queryClient.invalidateQueries({ queryKey: [...taskFilesKey(task.id), 'search'] })
     void queryClient.invalidateQueries({ queryKey: [...taskFilesKey(task.id), 'dir'] })
-    if (tab === 'changes') void queryClient.invalidateQueries({ queryKey: taskGitKey(task.id) })
+    if (tool === 'changes') void queryClient.invalidateQueries({ queryKey: taskGitKey(task.id) })
   }
   return (
     <div className="flex h-full flex-col bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
-        <Segmented<PanelTool>
-          label="Panel"
-          role="tablist"
-          size="sm"
-          variant="plain"
-          value={tool}
-          onChange={onToolChange}
-          options={[
-            { value: 'files', label: 'Files', icon: <IconFolder />, iconOnly: true, shortcut: hints.files },
-            { value: 'search', label: 'Search', icon: <IconSearch />, iconOnly: true, shortcut: hints.search },
-            { value: 'changes', label: 'Changes', icon: <IconBranch />, iconOnly: true, shortcut: hints.changes },
-            { value: 'editor', label: 'Editor', icon: <IconCode />, iconOnly: true, shortcut: hints.editor },
-            { value: 'browser', label: 'Browser', icon: <IconGlobe />, iconOnly: true, shortcut: hints.browser },
-            { value: 'desktop', label: 'Desktop', icon: <IconDesktop />, iconOnly: true, shortcut: hints.desktop },
-            { value: 'terminal', label: 'Terminal', icon: <IconTerminal />, iconOnly: true, shortcut: hints.terminal },
-          ]}
-        />
-        <span className="flex-1" />
+      <PanelBar state={bar}>
         {/* The browser and desktop have their own. */}
         {listShown && (
-          <IconButton label={REFRESH_LABEL[tab]} onClick={refresh} disabled={tab === 'terminal' && !task.sandbox}>
+          <IconButton label={REFRESH_LABEL[tool as SidebarTab]} onClick={refresh} disabled={tool === 'terminal' && !task.sandbox}>
             <IconReload className={fetching ? 'animate-spin' : undefined} />
           </IconButton>
         )}
@@ -142,7 +102,7 @@ export default function TaskSidebar({
         <IconButton label="Close panel (terminals keep running)" onClick={onClose} className="lg:hidden">
           <IconPanelRightClose />
         </IconButton>
-      </div>
+      </PanelBar>
 
       <div className="flex min-h-0 flex-1">
         <div
@@ -152,29 +112,33 @@ export default function TaskSidebar({
             beside ? 'w-60 shrink-0 border-r border-border' : 'flex-1',
           )}
         >
-          {(['files', 'changes'] as const).map((mode) => (
-            <div key={mode} className={`min-h-0 flex-1 overflow-auto ${tab === mode ? '' : 'hidden'}`}>
-              <FileTree
-                task={task}
-                mode={mode === 'files' ? 'all' : 'changes'}
-                selected={selectedFile}
-                onOpen={onOpenFile}
-                onRemoved={onFilesRemoved}
-              />
+          {(['files', 'changes'] as const)
+            .filter((mode) => bar.tabs.includes(mode))
+            .map((mode) => (
+              <div key={mode} className={`min-h-0 flex-1 overflow-auto ${tool === mode ? '' : 'hidden'}`}>
+                <FileTree
+                  task={task}
+                  mode={mode === 'files' ? 'all' : 'changes'}
+                  selected={selectedFile}
+                  onOpen={onOpenFile}
+                  onRemoved={onFilesRemoved}
+                />
+              </div>
+            ))}
+
+          {bar.tabs.includes('search') && (
+            <div className={`min-h-0 flex-1 ${tool === 'search' ? '' : 'hidden'}`}>
+              <SearchPanel task={task} focusNonce={searchNonce} onOpen={onOpenFile} />
             </div>
-          ))}
+          )}
 
-          <div className={`min-h-0 flex-1 ${tab === 'search' ? '' : 'hidden'}`}>
-            <SearchPanel task={task} focusNonce={searchNonce} onOpen={onOpenFile} />
-          </div>
-
-          {tab === 'terminal' && !task.sandbox && (
+          {tool === 'terminal' && !task.sandbox && (
             <div className="min-h-0 flex-1">
               <PanelNote icon={<IconTerminal />} title="No sandbox yet" hint="A terminal opens once the task's sandbox starts" />
             </div>
           )}
           {terminalStarted && !!task.sandbox && (
-            <div className={`min-h-0 flex-1 ${tab === 'terminal' ? '' : 'hidden'}`}>
+            <div className={`min-h-0 flex-1 ${tool === 'terminal' ? '' : 'hidden'}`}>
               <Suspense fallback={<Loading className="h-full" />}>
                 <TerminalPanel
                   key={terminalKey}
@@ -189,7 +153,12 @@ export default function TaskSidebar({
             </div>
           )}
         </div>
-        <div className={cx('min-h-0 min-w-0 flex-1', listShown && !beside && 'hidden')}>{children}</div>
+        <div className={cx('min-h-0 min-w-0 flex-1', (!tool || (listShown && !beside)) && 'hidden')}>{children}</div>
+        {!tool && (
+          <div className="min-w-0 flex-1">
+            <PanelStart onAdd={bar.onAdd} />
+          </div>
+        )}
       </div>
     </div>
   )

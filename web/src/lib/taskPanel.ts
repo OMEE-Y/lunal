@@ -1,38 +1,67 @@
-import type { SidebarTab, TaskLayout, TaskView } from '@/lib/taskLayout'
+import type { TaskLayout, TaskPanel, PanelTool, SidebarTab } from '@/lib/taskLayout'
 
 /*
- * The task's right panel: everything but the chat, one tool at a time. It's
- * saved as the layout's `view` (the editor, browser or desktop; `chat` for
- * none of them) and `sidebar` (the lists and terminals, and whether it's open).
+ * The task's right panel: everything but the chat, each tool in a tab of its
+ * own, opened from the + after them. A task starts with none, and the panel shut.
  */
 
-export type PanelTool = SidebarTab | Exclude<TaskView, 'chat'>
+export type { PanelTool, TaskPanel }
 
-export interface TaskPanel {
-  open: boolean
-  tool: PanelTool
-  /** The list (or terminal) shown last: what's there once a browser's last page closes. */
-  side: SidebarTab
-}
+type Saved = Pick<TaskLayout, 'view' | 'sidebar' | 'panel' | 'files' | 'pages' | 'terminals'>
 
-type Saved = Pick<TaskLayout, 'view' | 'sidebar'>
+export const NO_PANEL: TaskPanel = { open: false, tool: null, tabs: [] }
 
-export const isSideTab = (tool: PanelTool): tool is SidebarTab =>
+const isSideTab = (tool: PanelTool | null): tool is SidebarTab =>
   tool === 'files' || tool === 'search' || tool === 'changes' || tool === 'terminal'
 
 /** The tools that list files: in a wide panel, the editor shows beside them. */
-export const listsFiles = (tool: PanelTool) => tool === 'files' || tool === 'search' || tool === 'changes'
+export const listsFiles = (tool: PanelTool | null) => tool === 'files' || tool === 'search' || tool === 'changes'
+
+/** On that tool, in a new tab at the end if it has none. */
+export const withTool = (panel: TaskPanel, tool: PanelTool): TaskPanel => ({
+  ...panel,
+  tool,
+  tabs: panel.tabs.includes(tool) ? panel.tabs : [...panel.tabs, tool],
+})
+
+/** Without that tool's tab. If it was showing, the next one does, or the one before it. */
+export const withoutTool = (panel: TaskPanel, tool: PanelTool): TaskPanel => {
+  const index = panel.tabs.indexOf(tool)
+  const tabs = panel.tabs.filter((tab) => tab !== tool)
+  return { ...panel, tabs, tool: panel.tool === tool ? (tabs[index] ?? tabs[index - 1] ?? null) : panel.tool }
+}
+
+/** As it was left, on a wide screen. */
+const leftPanel = (saved: Saved): TaskPanel => {
+  let panel = saved.panel
+  if (!panel) {
+    // From before its tabs were saved: what was showing, and whatever still has something open.
+    const open = saved.sidebar.open || saved.view !== 'chat'
+    panel = { ...NO_PANEL, open }
+    if (saved.terminals) panel = { ...panel, tabs: ['terminal'] }
+    if (open) panel = withTool(panel, saved.view === 'chat' ? saved.sidebar.tab : saved.view)
+  }
+  // Open files and pages always have their tab, so none is out of reach.
+  const tabs = [...panel.tabs]
+  if (saved.files.length && !tabs.includes('editor')) tabs.push('editor')
+  if (saved.pages.length && !tabs.includes('browser')) tabs.push('browser')
+  return { ...panel, tabs, tool: panel.tool ?? tabs[0] ?? null }
+}
 
 /** The panel as it was left. On a small screen it starts shut: there it would cover the chat. */
-export const openedPanel = ({ view, sidebar }: Saved, wide: boolean): TaskPanel => ({
-  // A view is only saved while it's on screen (and, before the panel had them, it was the whole page).
-  open: wide && (sidebar.open || view !== 'chat'),
-  tool: view === 'chat' ? sidebar.tab : view,
-  side: sidebar.tab,
-})
+export const openedPanel = (saved: Saved, wide: boolean): TaskPanel => {
+  const panel = leftPanel(saved)
+  return { ...panel, open: wide && panel.open }
+}
 
-/** What to save of it. Shut on a small screen isn't a choice for wide ones: `last` is kept. */
-export const savedPanel = (panel: TaskPanel, wide: boolean, last: Saved | null): Saved => ({
-  view: panel.open ? (isSideTab(panel.tool) ? 'chat' : panel.tool) : wide ? 'chat' : (last?.view ?? 'chat'),
-  sidebar: { open: wide ? panel.open : (last?.sidebar.open ?? false), tab: panel.side },
-})
+/** What to save of it. Open or shut on a small screen isn't a choice for wide ones: `last` is kept. */
+export const savedPanel = (panel: TaskPanel, wide: boolean, last: Saved | null): Pick<TaskLayout, 'view' | 'sidebar' | 'panel'> => {
+  const open = wide ? panel.open : !!last && leftPanel(last).open
+  const { tool, tabs } = panel
+  return {
+    // For a server or a page from before the tabs.
+    view: open && tool && !isSideTab(tool) ? tool : 'chat',
+    sidebar: { open: open && isSideTab(tool), tab: isSideTab(tool) ? tool : (tabs.findLast(isSideTab) ?? 'files') },
+    panel: { open, tool, tabs },
+  }
+}

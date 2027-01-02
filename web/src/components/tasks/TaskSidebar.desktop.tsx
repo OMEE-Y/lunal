@@ -1,12 +1,12 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { IconBranch, IconDesktop, IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
+import { IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
 import DiffPanel from '@/components/tasks/DiffPanel'
 import OpenInEditor from '@/components/tasks/OpenInEditor'
+import { PanelBar, PanelStart } from '@/components/tasks/PanelBar'
 import PanelNote from '@/components/tasks/PanelNote'
 import type WebTaskSidebar from '@/components/tasks/TaskSidebar'
 import { IconButton } from '@/components/ui/Button'
-import Segmented from '@/components/ui/Segmented'
 import { Loading } from '@/components/ui/Spinner'
 import { taskFilesKey, taskGitKey } from '@/hooks/useTasks'
 
@@ -22,7 +22,7 @@ export default function TaskSidebar({
   task,
   visible,
   tool,
-  onToolChange,
+  bar,
   terminalStarted,
   terminals,
   onTerminalsChange,
@@ -35,7 +35,7 @@ export default function TaskSidebar({
   /** Bumped to reconnect the terminals (their shells keep running). */
   const [terminalKey, setTerminalKey] = useState(0)
   const terminal = tool === 'terminal'
-  const screen = tool === 'desktop'
+  const diff = tool === 'changes'
   const fetching = useIsFetching({ queryKey: taskFilesKey(task.id) }) > 0 && !terminal
   const refresh = () => {
     if (terminal) return setTerminalKey((key) => key + 1)
@@ -45,24 +45,10 @@ export default function TaskSidebar({
 
   return (
     <div data-titlebar-cover className="flex h-full flex-col bg-background">
-      <div data-titlebar className="@container flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
-        <Segmented<'changes' | 'desktop' | 'terminal'>
-          label="Panel"
-          role="tablist"
-          size="sm"
-          variant="plain"
-          value={terminal ? 'terminal' : screen ? 'desktop' : 'changes'}
-          onChange={onToolChange}
-          options={[
-            { value: 'changes', label: 'Diff', icon: <IconBranch /> },
-            { value: 'desktop', label: 'Desktop', icon: <IconDesktop /> },
-            { value: 'terminal', label: 'Terminal', icon: <IconTerminal /> },
-          ]}
-        />
-        <span className="flex-1" />
+      <PanelBar state={bar}>
         <OpenInEditor task={task} />
         {/* The desktop has its own. */}
-        {!screen && (
+        {(diff || terminal) && (
           <IconButton label={terminal ? 'Reconnect terminals' : 'Refresh diff'} onClick={refresh} disabled={terminal && !task.sandbox}>
             <IconReload className={fetching ? 'animate-spin' : undefined} />
           </IconButton>
@@ -71,12 +57,19 @@ export default function TaskSidebar({
         <IconButton label="Close panel (terminals keep running)" onClick={onClose} className="lg:hidden">
           <IconPanelRightClose />
         </IconButton>
-      </div>
+      </PanelBar>
 
-      <div className={`min-h-0 flex-1 overflow-y-auto ${terminal || screen ? 'hidden' : ''}`}>
-        <DiffPanel task={task} />
-      </div>
-      <div className={`min-h-0 flex-1 ${screen ? '' : 'hidden'}`}>{children}</div>
+      {!tool && (
+        <div className="min-h-0 flex-1">
+          <PanelStart onAdd={bar.onAdd} />
+        </div>
+      )}
+      {bar.tabs.includes('changes') && (
+        <div className={`min-h-0 flex-1 overflow-y-auto ${diff ? '' : 'hidden'}`}>
+          <DiffPanel task={task} />
+        </div>
+      )}
+      <div className={`min-h-0 flex-1 ${tool === 'desktop' ? '' : 'hidden'}`}>{children}</div>
       {terminal && !task.sandbox && (
         <div className="min-h-0 flex-1">
           <PanelNote icon={<IconTerminal />} title="No sandbox yet" hint="A terminal opens once the task's sandbox starts" />

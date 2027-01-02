@@ -1,19 +1,18 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useSelectedTabInView } from '@/hooks/useSelectedTabInView'
-import { IconAdd, IconClose, IconGlobe } from '@/icons'
-import { IconButton } from '@/components/ui/Button'
+import { IconClose, IconGlobe } from '@/icons'
 import { EntryIcon } from '@/components/tasks/fileBits'
 import { cx } from '@/components/ui/cx'
 import type { EditorTabs } from '@/hooks/useEditorTabs'
 import { parseTarget } from '@/lib/gitStatus'
 
 /*
- * The right panel's tabs for the editor (open files) and the browser (its
- * pages), styled like the chat tabs in the page header.
+ * Tabs styled like the chat tabs in the page header: the right panel's own
+ * (PanelBar), and the editor's open files under them.
  */
 
-/** The row they're in, under the panel's header. */
-export function PanelTabs({ children }: { children: ReactNode }) {
+/** The open files' row, under the panel's header. */
+export function FileTabsRow({ children }: { children: ReactNode }) {
   return <div className="flex h-10 shrink-0 items-center border-b border-border px-1.5">{children}</div>
 }
 
@@ -139,17 +138,15 @@ export function FileTabs({ tabs, showing, onSelect }: { tabs: EditorTabs; showin
   })
 }
 
-/** A row of header tabs, with a + after them when `onAdd` is given. `selected` is kept in sight. */
+/** A row of header tabs, with `add` (a + button) after them. `selected` is kept in sight. */
 export function TabStrip({
   label,
-  addLabel,
-  onAdd,
+  add,
   selected,
   children,
 }: {
   label: string
-  addLabel?: string
-  onAdd?: () => void
+  add?: ReactNode
   selected?: string | null
   children: ReactNode
 }) {
@@ -165,11 +162,7 @@ export function TabStrip({
       >
         {children}
       </div>
-      {onAdd && (
-        <IconButton label={addLabel ?? 'New'} size="sm" onClick={onAdd} className="shrink-0">
-          <IconAdd />
-        </IconButton>
-      )}
+      {add}
     </div>
   )
 }

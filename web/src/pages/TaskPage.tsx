@@ -40,7 +40,7 @@ import { TaskFilesContext } from '@/components/tasks/taskFiles'
 import Composer from '@/components/tasks/Composer'
 import { SentAttachments, useAttachments, type AttachmentInfo, type AttachmentPayload } from '@/components/tasks/Attachments'
 import EditorArea from '@/components/tasks/EditorArea'
-import { Favicon, FileTabs, HeaderTab, PanelTabs, TabStrip } from '@/components/tasks/WorkTabs'
+import { FileTabs, FileTabsRow, TabStrip } from '@/components/tasks/WorkTabs'
 import { EntryIcon } from '@/components/tasks/fileBits'
 import { useEditorTabs, type OpenOptions } from '@/hooks/useEditorTabs'
 import { getActiveEditor } from '@/lib/editorState'
@@ -85,9 +85,9 @@ import api from '@/lib/api'
 import { parseAddress } from '@/lib/localAddress'
 import { duration } from '@/lib/time'
 import { readSidebarWidth, TASK_SIDEBAR } from '@/lib/sidebarWidth'
-import { isSideTab, listsFiles, openedPanel, savedPanel, type PanelTool, type TaskPanel } from '@/lib/taskPanel'
+import { listsFiles, NO_PANEL, openedPanel, savedPanel, withoutTool, withTool, type PanelTool, type TaskPanel } from '@/lib/taskPanel'
 import { matches, PHONE } from '@/lib/media'
-import { flushLayout, layoutFor, saveLayout, type SavedPage, type SavedTerminals, type SidebarTab, type TaskLayout } from '@/lib/taskLayout'
+import { flushLayout, layoutFor, saveLayout, type SavedPage, type SavedTerminals, type TaskLayout } from '@/lib/taskLayout'
 import { MenuButton, type ShellContext } from '@/components/layout/AppShell'
 import { toast } from '@/lib/toast'
 import { confirm } from '@/components/ui/ConfirmDialog'
@@ -157,32 +157,18 @@ const COMPACT_HEADER_PX = 520
 const DesktopView = lazy(() => import('@/components/tasks/DesktopView'))
 
 type BrowserTab = SavedPage
-const SIDEBAR_KEY = 'task-sidebar'
 const WIDE = '(min-width: 1024px)'
-/** The desktop app has only changes and terminals: files and search are the user's own editor's. */
-const sidebarTab = (tab: SidebarTab): SidebarTab => (desktop && tab !== 'terminal' ? 'changes' : tab)
 /** The least the chat keeps of the page beside the panel, on wide screens. */
 const CHAT_MIN_PX = 360
 /** From this width the panel has room for the editor beside the file list. */
 const SPLIT_PX = 680
-// A task opened for the first time gets the panel as it was in the last one, on Files, Search or
-// Changes (never a terminal). Below lg it starts shut: there it would cover the chat.
-const readPanel = (): TaskPanel => {
-  let saved: string | null = null
-  try {
-    saved = localStorage.getItem(SIDEBAR_KEY)
-  } catch {
-    // Storage blocked: it starts shut.
-  }
-  const side = sidebarTab(saved === 'changes' || saved === 'search' ? saved : 'files')
-  return { open: !!saved && matches(WIDE), tool: side, side }
-}
-/** The panel as the task was left. The desktop app has no editor or browser to come back to. */
+/** The panel as the task was left. The desktop app has only its diff, desktop and terminals: the rest is the user's own apps'. */
 const restorePanel = (saved: TaskLayout): TaskPanel => {
   const panel = openedPanel(saved, matches(WIDE))
-  const side = sidebarTab(panel.side)
-  const missing = desktop && (panel.tool === 'editor' || panel.tool === 'browser')
-  return { open: panel.open, side, tool: missing || isSideTab(panel.tool) ? side : panel.tool }
+  if (!desktop) return panel
+  const here = (tool: PanelTool) => (listsFiles(tool) ? 'changes' : tool === 'editor' || tool === 'browser' ? null : tool)
+  const tabs = [...new Set(panel.tabs.map(here))].filter((tool) => tool !== null)
+  return { open: panel.open, tabs, tool: (panel.tool && here(panel.tool)) ?? tabs[0] ?? null }
 }
 
 function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout | null; requestLink: TaskRequestLink | null }) {
@@ -191,7 +177,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   const location = useLocation()
   const find = (location.state as FindState | null)?.find
   /** The right panel: everything but the chat, which is always beside it. */
-  const [panel, setPanelState] = useState(() => (saved ? restorePanel(saved) : readPanel()))
+  const [panel, setPanelState] = useState(() => (saved ? restorePanel(saved) : NO_PANEL))
   /** Wide enough for the editor beside the file list (the desktop app has no editor). */
   const [split, setSplit] = useState(false)
   const splitRef = useRef(false)
@@ -248,21 +234,22 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   /** They came back with the page: they don't take the keyboard from the chat. */
   const [terminalQuiet, setTerminalQuiet] = useState(terminalStarted)
   const panelRef = useRef(panel)
-  const setPanel = useCallback(
-    (patch: { open?: boolean; tool?: PanelTool }) => {
-      const merged = { ...panelRef.current, ...patch }
-      const next = isSideTab(merged.tool) ? { ...merged, side: merged.tool } : merged
+  const changePanel = useCallback(
+    (next: TaskPanel) => {
       panelRef.current = next
       setPanelState(next)
       if (!next.open || next.tool !== 'terminal') setTerminalQuiet(false)
       if (next.open && next.tool === 'browser' && !browserRef.current.tabs.length) newBrowserTab()
-      try {
-        localStorage.setItem(SIDEBAR_KEY, next.open ? (next.side === 'terminal' ? 'files' : next.side) : '')
-      } catch {
-        // Storage blocked: the choice just doesn't persist.
-      }
     },
     [newBrowserTab],
+  )
+  /** Opens or shuts the panel, on a tool if one's given: its tab, or a new one. */
+  const setPanel = useCallback(
+    ({ open = panelRef.current.open, tool }: { open?: boolean; tool?: PanelTool }) => {
+      const now = { ...panelRef.current, open }
+      changePanel(tool ? withTool(now, tool) : now)
+    },
+    [changePanel],
   )
   /** The chat is always on screen, but below lg the open panel covers it. */
   const uncoverChat = useCallback(() => {
@@ -274,8 +261,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
     const rest = browserTabs.filter((tab) => tab.id !== id)
     setBrowserTabs(rest)
     if (activeBrowser === id) setActiveBrowser((rest[index] ?? rest[index - 1])?.id ?? null)
-    // Its last page closed: the panel goes too, and opens on its list next time.
-    if (!rest.length) setPanel({ open: panel.open && panel.tool !== 'browser', tool: panel.tool === 'browser' ? panel.side : panel.tool })
+    if (!rest.length) changePanel(withoutTool(panelRef.current, 'browser'))
   }
 
   const openInBrowser = useCallback(
@@ -296,10 +282,24 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
       openTab(target, options)
       // Beside the file list where there's room, in its place where there isn't.
       const beside = splitRef.current && panelRef.current.open && listsFiles(panelRef.current.tool)
-      setPanel(beside ? { open: true } : { open: true, tool: 'editor' })
+      const next = { ...withTool(panelRef.current, 'editor'), open: true }
+      changePanel(beside ? { ...next, tool: panelRef.current.tool } : next)
     },
-    [openTab, setPanel],
+    [openTab, changePanel],
   )
+
+  /** Closes a tool's tab. Its shells, and the desktop, keep running in the sandbox: open again, they're as they were. */
+  const closeTool = async (tool: PanelTool) => {
+    if (tool === 'editor') {
+      const files = tabs.tabs.map((tab) => tab.target)
+      // Asks about unsaved edits.
+      if (files.length && !(await tabs.close(files))) return
+      setEditorOpened(false)
+    }
+    if (tool === 'desktop') setDesktopOpened(false)
+    if (tool === 'terminal') setTerminalStarted(false)
+    changePanel(withoutTool(panelRef.current, tool))
+  }
 
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
   const [terminals, setTerminals] = useState<SavedTerminals | null>(saved?.terminals ?? null)
@@ -923,8 +923,23 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                   task={task}
                   visible={panel.open}
                   tool={panel.tool}
-                  tab={panel.side}
-                  onToolChange={(tool) => setPanel({ open: true, tool })}
+                  bar={{
+                    tabs: panel.tabs,
+                    tool: panel.tool,
+                    pages: browserTabs,
+                    activePage: activeBrowser,
+                    onSelect: (tool) => setPanel({ tool }),
+                    onSelectPage: (id) => {
+                      setActiveBrowser(id)
+                      setPanel({ tool: 'browser' })
+                    },
+                    onCloseTool: (tool) => void closeTool(tool),
+                    onClosePage: closeBrowserTab,
+                    onAdd: (tool) => {
+                      if (tool === 'browser') newBrowserTab()
+                      setPanel({ tool })
+                    },
+                  }}
                   split={split}
                   selectedFile={tabs.active}
                   searchNonce={searchNonce}
@@ -948,8 +963,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                   terminalQuiet={terminalQuiet}
                   onTerminalKill={() => {
                     setTerminals(null)
-                    setTerminalStarted(false)
-                    setPanel({ tool: sidebarTab('files') })
+                    void closeTool('terminal')
                   }}
                   onClose={() => setPanel({ open: false })}
                 >
@@ -959,11 +973,11 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                       className={panel.tool === 'editor' || listsFiles(panel.tool) ? 'flex h-full flex-col' : 'hidden'}
                     >
                       {tabs.tabs.length > 0 && (
-                        <PanelTabs>
+                        <FileTabsRow>
                           <TabStrip label="Open files" selected={tabs.active}>
                             <FileTabs tabs={tabs} showing onSelect={tabs.setActive} />
                           </TabStrip>
-                        </PanelTabs>
+                        </FileTabsRow>
                       )}
                       <div className="min-h-0 flex-1">
                         <EditorArea task={task} tabs={tabs} onOpenFile={open} onQuickOpen={quickOpen} onSearch={searchFiles} />
@@ -971,21 +985,6 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                     </div>
                   )}
                   <div className={panel.tool === 'browser' ? 'flex h-full flex-col' : 'hidden'}>
-                    <PanelTabs>
-                      <TabStrip label="Browser tabs" addLabel="New tab" onAdd={newBrowserTab} selected={activeBrowser}>
-                        {browserTabs.map((tab) => (
-                          <HeaderTab
-                            key={tab.id}
-                            active={tab.id === activeBrowser}
-                            label={tab.label}
-                            title={tab.label}
-                            icon={<Favicon src={tab.icon} />}
-                            onSelect={() => setActiveBrowser(tab.id)}
-                            onClose={() => closeBrowserTab(tab.id)}
-                          />
-                        ))}
-                      </TabStrip>
-                    </PanelTabs>
                     {browserTabs
                       .filter((tab) => shownPages.has(tab.id))
                       .map((tab) => (
