@@ -1,4 +1,6 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ITheme } from '@xterm/xterm'
@@ -8,8 +10,9 @@ import { getAuthToken } from '@/lib/authToken'
 import { isLocalUrl } from '@/lib/localAddress'
 import { LocalEcho } from '@/lib/localEcho'
 import { isSigningOut } from '@/lib/signOut'
+import { copiedText } from '@/lib/terminalCopy'
 import { redrawWithFont } from '@/lib/terminalFont'
-import { shortcutFor } from '@/lib/terminalKeys'
+import { isFind, shortcutFor } from '@/lib/terminalKeys'
 import { TerminalLink, type LinkState } from '@/lib/terminalLink'
 import { sessions, setTerminalTitle, terminalUrl } from '@/lib/terminalTabs'
 
@@ -46,6 +49,12 @@ export const THEMES: Record<'light' | 'dark', ITheme> = {
   },
 }
 
+/** What was found, and which of it is selected. */
+const FOUND = {
+  dark: { matchBackground: '#4d3f14', activeMatchBackground: '#8a6a12' },
+  light: { matchBackground: '#fdeeb5', activeMatchBackground: '#f7cf4d' },
+}
+
 /** Terminals kept as they are, at most. */
 const MAX_VIEWS = 12
 /** …and of those, drawn on the GPU: a browser lets a page have only so many at once. */
@@ -63,6 +72,8 @@ const SIZE_KEY = 'terminal-size'
  * sandbox again every time it's put to sleep.
  */
 const ACTIVE_MS = 2 * 60_000
+/** An app in the terminal may copy to the clipboard this long after a key or click: because of it, then. */
+const COPY_MS = 5_000
 let lastActivity = Date.now()
 
 interface Size {
@@ -74,6 +85,10 @@ export interface ViewState {
   link: LinkState
   /** It has shown something: what's there stays while it reconnects. */
   drawn: boolean
+  /** The find box is open. */
+  finding: boolean
+  /** How many there are of what's looked for, and which one is selected (-1: too many to say). */
+  found: { index: number; count: number } | null
 }
 
 /** A terminal's screen from before. */
@@ -225,10 +240,12 @@ export class TerminalView {
   private openLocal: ((url: string) => void) | null = null
   private readonly term: Terminal
   private readonly fit = new FitAddon()
+  private readonly search = new SearchAddon()
+  private readonly findListeners = new Set<() => void>()
   private readonly echo: LocalEcho
   private readonly host = document.createElement('div')
   private readonly listeners = new Set<() => void>()
-  private state: ViewState = { link: 'connecting', drawn: false }
+  private state: ViewState = { link: 'connecting', drawn: false, finding: false, found: null }
   private title = ''
   /** Draws on the GPU while there is one. */
   private webgl: { dispose(): void } | null = null
@@ -254,12 +271,27 @@ export class TerminalView {
       lineHeight: 1.25,
       scrollback: SCROLLBACK,
       theme: THEMES[theme],
-      allowProposedApi: false,
+      // For character widths and for marking what's found.
+      allowProposedApi: true,
     }))
     this.echo = new LocalEcho(term)
     this.host.className = 'absolute inset-0 py-2 pl-3'
     park().append(this.host)
     term.loadAddon(this.fit)
+    // Emoji take two cells, as programs count them. The sandbox's own screen has the same (daemon/src/shell-screen.ts).
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    term.loadAddon(this.search)
+    this.search.onDidChangeResults(({ resultIndex, resultCount }) =>
+      this.set({ found: this.state.finding ? { index: resultIndex, count: resultCount } : null }),
+    )
+    // vim, tmux and the like copying: only for who's using it now, not from output seen later.
+    term.parser.registerOscHandler(52, (data) => {
+      const text = copiedText(data)
+      if (text && this.shown && !this.late && document.hasFocus() && Date.now() - lastActivity < COPY_MS)
+        navigator.clipboard?.writeText(text).catch(() => {}) // not allowed here
+      return true
+    })
     // Links are clickable. A local one (a dev server's http://localhost:4321) is a server in the
     // sandbox, so it opens in the in-app browser; anything else opens in a new tab.
     term.loadAddon(
@@ -271,6 +303,13 @@ export class TerminalView {
     )
     term.open(this.host)
     term.attachCustomKeyEventHandler((event) => {
+      if (isFind(event, term.buffer.active.type === 'alternate')) {
+        event.preventDefault()
+        this.set({ finding: true })
+        this.paint()
+        for (const listener of this.findListeners) listener()
+        return false
+      }
       const data = shortcutFor(event)
       if (data === null) return true
       event.preventDefault() // Cmd+← is also the browser's Back
@@ -293,7 +332,7 @@ export class TerminalView {
 
     if (before) {
       term.write(before.screen)
-      this.state = { link: 'connecting', drawn: true }
+      this.state = { ...this.state, drawn: true }
     }
     this.link = new TerminalLink({
       terminal: sid,
@@ -383,12 +422,45 @@ export class TerminalView {
     if (!this.disposed) park().append(this.host)
   }
 
+  /** What's selected, if it's something to look for. */
+  get selected() {
+    const text = this.term.getSelection()
+    return text.length < 200 && !/[\r\n]/.test(text) ? text : ''
+  }
+
+  /** Told when someone asks to find something, until the returned function is called. */
+  onFind(listener: () => void) {
+    this.findListeners.add(listener)
+    return () => void this.findListeners.delete(listener)
+  }
+
+  /** Selects the latest match, or the one above or below the one selected. */
+  find(text: string, which: 'latest' | 'up' | 'down') {
+    if (which === 'latest') this.term.clearSelection()
+    if (!text) {
+      this.search.clearDecorations()
+      return this.set({ found: null })
+    }
+    const options = { decorations: { ...FOUND[theme], matchOverviewRuler: '#00000000', activeMatchColorOverviewRuler: '#00000000' } }
+    if (which === 'down') this.search.findNext(text, options)
+    else this.search.findPrevious(text, options)
+  }
+
+  closeFind() {
+    this.search.clearDecorations()
+    this.set({ finding: false, found: null })
+    this.paint()
+    this.focus()
+  }
+
   focus() {
     this.term.focus()
   }
 
   paint() {
-    this.term.options.theme = THEMES[theme]
+    // The match that's selected is drawn as a selection.
+    const selectionBackground = this.state.finding ? FOUND[theme].activeMatchBackground : THEMES[theme].selectionBackground
+    this.term.options.theme = { ...THEMES[theme], selectionBackground }
   }
 
   /** Keeps what it shows for when it's opened again. */
@@ -435,7 +507,8 @@ export class TerminalView {
 
   private set(next: Partial<ViewState>) {
     const state = { ...this.state, ...next }
-    if (state.link === this.state.link && state.drawn === this.state.drawn) return
+    const keys = Object.keys(next) as (keyof ViewState)[]
+    if (keys.every((key) => state[key] === this.state[key])) return
     this.state = state
     for (const listener of this.listeners) listener()
   }

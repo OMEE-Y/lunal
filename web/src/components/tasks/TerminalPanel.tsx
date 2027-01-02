@@ -1,6 +1,7 @@
 import { useTheme } from 'next-themes'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { useOpenInBrowser } from '@/components/tasks/openInBrowser'
+import TerminalFind from '@/components/tasks/TerminalFind'
 import Button from '@/components/ui/Button'
 import Spinner from '@/components/ui/Spinner'
 import api from '@/lib/api'
@@ -100,7 +101,7 @@ function TerminalTab({
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [view] = useState(() => terminalView(taskId, sid))
-  const { link, drawn } = useSyncExternalStore(view.subscribe, view.snapshot)
+  const { link, drawn, finding, found } = useSyncExternalStore(view.subscribe, view.snapshot)
   const active = showing && visible
 
   useEffect(() => view.hold(), [view])
@@ -122,6 +123,7 @@ function TerminalTab({
   return (
     <div className={showing ? 'absolute inset-0' : 'hidden'}>
       <div ref={containerRef} className="absolute inset-0" />
+      {finding && <TerminalFind view={view} found={found} />}
       {link === 'elsewhere' && (
         <div
           className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/80 px-6 text-center"
@@ -135,7 +137,7 @@ function TerminalTab({
       )}
       {connecting && (!drawn || late) && (
         <div
-          className={`pointer-events-none absolute ${drawn ? 'top-2 right-3 z-10' : 'inset-0 flex items-center justify-center'}`}
+          className={`pointer-events-none absolute ${drawn ? `${finding ? 'top-12' : 'top-2'} right-3 z-10` : 'inset-0 flex items-center justify-center'}`}
           role="status"
           aria-label="Connecting to the sandbox"
         >

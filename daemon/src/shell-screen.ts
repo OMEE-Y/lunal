@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { historyOf, screenOf, unfinishedAt, type SavedTerminal, type TerminalPlace } from '@lunal/shared'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal as Screen } from '@xterm/headless'
 
 /** Lines kept above the screen, as many as the browser keeps. */
@@ -34,6 +35,9 @@ export class ShellScreen {
 
   constructor(cols: number, rows: number) {
     this.screen = new Screen({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true, logLevel: 'off' })
+    // Emoji take two cells, as programs count them. The browser's has the same (web/src/lib/terminalPool.ts).
+    this.screen.loadAddon(new Unicode11Addon())
+    this.screen.unicode.activeVersion = '11'
     this.screen.onTitleChange((title) => (this.title = title))
   }
 

@@ -1,4 +1,5 @@
 import { unfinishedAt } from '@lunal/shared'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/headless'
 import { describe, expect, test } from 'vitest'
 import { ShellScreen } from '../src/shell-screen.ts'
@@ -9,6 +10,8 @@ const bytes = (text: string) => new Uint8Array(Buffer.from(text))
 /** A browser's terminal. */
 const browser = (cols = 80, rows = 24) => {
   const term = new Terminal({ cols, rows, scrollback: 5000, allowProposedApi: true })
+  term.loadAddon(new Unicode11Addon())
+  term.unicode.activeVersion = '11'
   return {
     term,
     write: (data: Uint8Array) => new Promise<void>((resolve) => term.write(data, resolve)),
