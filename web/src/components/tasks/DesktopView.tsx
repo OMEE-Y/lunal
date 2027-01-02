@@ -466,15 +466,13 @@ export default function DesktopView({
                   <Button
                     variant="primary"
                     size="sm"
-                    icon={state === 'closed' ? <IconReload /> : <IconPower />}
                     onClick={() => void start()}
                     disabled={!task.sandbox}
-                    aria-label={state === 'closed' ? 'Reconnect' : 'Start desktop'}
-                    title={
-                      task.sandbox ? (state === 'closed' ? 'Reconnect' : 'Start desktop') : 'Send a message first to start the sandbox'
-                    }
-                    className="mt-2 size-11 rounded-[10px] px-0 [&_svg]:size-5"
-                  />
+                    title={task.sandbox ? undefined : 'Send a message first to start the sandbox'}
+                    className="mt-1"
+                  >
+                    {state === 'closed' ? 'Reconnect' : 'Start'}
+                  </Button>
                 </>
               )}
             </div>
