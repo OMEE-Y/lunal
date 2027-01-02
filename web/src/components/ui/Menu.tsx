@@ -25,6 +25,8 @@ interface MenuContext {
   setHovered: (key: string | null) => void
   /** Compact rows, like a code editor's menus. */
   dense: boolean
+  /** Rows the size of small tabs. */
+  small?: boolean
 }
 const Ctx = createContext<MenuContext | null>(null)
 
@@ -69,6 +71,7 @@ export default function Menu({
   width = 'w-52',
   className,
   dense = false,
+  small = false,
   onOpenChange,
   children,
 }: {
@@ -80,6 +83,8 @@ export default function Menu({
   className?: string
   /** Compact rows, like a code editor's menus. */
   dense?: boolean
+  /** Rows the size of small tabs. */
+  small?: boolean
   onOpenChange?: (open: boolean) => void
   children: ReactNode
 }) {
@@ -222,9 +227,13 @@ export default function Menu({
                   // The height there is for it, for a long list inside to keep to.
                   ['--menu-room' as string]: `calc(100vh - ${position.y + EDGE}px)`,
                 }}
-                className={cx('z-50 bg-surface shadow-popover', dense ? 'rounded-[6px] p-1' : 'rounded-[11px] p-[5px]', width)}
+                className={cx(
+                  'z-50 bg-surface shadow-popover',
+                  dense ? 'rounded-[6px] p-1' : small ? 'rounded-[9px] p-1' : 'rounded-[11px] p-[5px]',
+                  width,
+                )}
               >
-                <Ctx.Provider value={{ close: () => close(), highlightId: `${id}-hl`, hovered, setHovered, dense }}>
+                <Ctx.Provider value={{ close: () => close(), highlightId: `${id}-hl`, hovered, setHovered, dense, small }}>
                   {children}
                 </Ctx.Provider>
               </motion.div>
@@ -284,7 +293,9 @@ export function MenuItem({
         // Taller on touch screens, to hit with a finger.
         ctx.dense
           ? 'h-6 gap-2 rounded-[4px] px-2 text-[13px] touch:h-9'
-          : 'h-8 gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium touch:h-10',
+          : ctx.small
+            ? 'h-7 gap-1.5 rounded-[6px] px-2 text-[12.5px] font-medium touch:h-10'
+            : 'h-8 gap-[9px] rounded-[6px] px-2.5 text-[13.5px] font-medium touch:h-10',
         danger ? 'text-danger' : 'text-text',
       )}
     >
@@ -295,11 +306,21 @@ export function MenuItem({
           transition={{ type: 'spring', stiffness: 700, damping: 45, mass: 0.6 }}
         />
       )}
-      {icon && <span className={cx('relative flex shrink-0 [&>svg]:size-4', danger ? 'text-danger' : 'text-fg-subtle')}>{icon}</span>}
+      {icon && (
+        <span
+          className={cx(
+            'relative flex shrink-0',
+            ctx.small ? '[&>svg]:size-3.5' : '[&>svg]:size-4',
+            danger ? 'text-danger' : 'text-fg-subtle',
+          )}
+        >
+          {icon}
+        </span>
+      )}
       {/* Clipped, not hidden: a hidden overflow is a scroll box, and the wheel would stop on it instead of scrolling the list. */}
       <span className="relative min-w-0 flex-1 overflow-clip text-ellipsis whitespace-nowrap">{children}</span>
       {checked && <IconCheck className="relative size-3.5 shrink-0 text-foreground" />}
-      {hint && <span className="relative shrink-0 text-[12px] text-fg-subtle">{hint}</span>}
+      {hint && <span className={cx('relative shrink-0 text-fg-subtle', ctx.small ? 'text-[11px]' : 'text-[12px]')}>{hint}</span>}
     </button>
   )
 }

@@ -33,11 +33,11 @@ const sidebarWidth = ({ key, min, initial, max }: { key: string; min: number; in
   }
 }
 
-/** The task's right panel: a little under half the window, until dragged. The page also keeps it from squeezing the chat (TaskPage). */
+/** The task's right panel: about a third of the window, until dragged. The page also keeps it from squeezing the chat (TaskPage). */
 export const TASK_SIDEBAR = sidebarWidth({
   key: 'task-panel-width',
   min: 360,
-  initial: Math.max(400, Math.round(window.innerWidth * 0.45)),
+  initial: Math.max(400, Math.round(window.innerWidth * 0.36)),
   max: () => window.innerWidth - 360,
 })
 export const readSidebarWidth = TASK_SIDEBAR.read

@@ -41,9 +41,8 @@ export default function TaskSidebar({
   searchNonce,
   terminalStarted,
   terminals,
-  onTerminalsChange,
+  onAdoptShells,
   terminalQuiet,
-  onTerminalKill,
   onClose,
   children,
 }: {
@@ -62,13 +61,11 @@ export default function TaskSidebar({
   /** Changes when ⌘⇧F asks for the search box. */
   searchNonce: number
   terminalStarted: boolean
-  /** The task's terminal tabs, as last left. */
   terminals: SavedTerminals | null
-  onTerminalsChange: (terminals: SavedTerminals) => void
+  /** The shells running in the sandbox: those without a tab get one. */
+  onAdoptShells: (sids: string[]) => void
   /** The terminals opened with the page, not by a click: they don't take the keyboard. */
   terminalQuiet: boolean
-  /** Every terminal was closed. */
-  onTerminalKill: () => void
   onClose: () => void
   /** The editor, browser and desktop, each hiding itself when it isn't the tool. */
   children: ReactNode
@@ -133,17 +130,16 @@ export default function TaskSidebar({
               <PanelNote icon={<IconTerminal />} title="No sandbox yet" hint="A terminal opens once the task's sandbox starts" />
             </div>
           )}
-          {terminalStarted && !!task.sandbox && (
+          {terminalStarted && terminals && !!task.sandbox && (
             <div className={`min-h-0 flex-1 ${tool === 'terminal' ? '' : 'hidden'}`}>
               <Suspense fallback={<Loading className="h-full" />}>
                 <TerminalPanel
                   key={terminalKey}
                   taskId={task.id}
                   visible={visible && tool === 'terminal'}
-                  saved={terminals}
-                  onTabsChange={onTerminalsChange}
+                  terminals={terminals}
+                  onAdopt={onAdoptShells}
                   quiet={terminalQuiet && terminalKey === 0}
-                  onKill={onTerminalKill}
                 />
               </Suspense>
             </div>

@@ -25,9 +25,8 @@ export default function TaskSidebar({
   bar,
   terminalStarted,
   terminals,
-  onTerminalsChange,
+  onAdoptShells,
   terminalQuiet,
-  onTerminalKill,
   onClose,
   children,
 }: ComponentProps<typeof WebTaskSidebar>) {
@@ -71,17 +70,16 @@ export default function TaskSidebar({
           <PanelNote icon={<IconTerminal />} title="No sandbox yet" hint="A terminal opens once the task's sandbox starts" />
         </div>
       )}
-      {terminalStarted && !!task.sandbox && (
+      {terminalStarted && terminals && !!task.sandbox && (
         <div className={`min-h-0 flex-1 ${terminal ? '' : 'hidden'}`}>
           <Suspense fallback={<Loading className="h-full" />}>
             <TerminalPanel
               key={terminalKey}
               taskId={task.id}
               visible={visible && terminal}
-              saved={terminals}
-              onTabsChange={onTerminalsChange}
+              terminals={terminals}
+              onAdopt={onAdoptShells}
               quiet={terminalQuiet && terminalKey === 0}
-              onKill={onTerminalKill}
             />
           </Suspense>
         </div>

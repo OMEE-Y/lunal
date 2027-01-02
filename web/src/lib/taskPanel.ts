@@ -35,16 +35,16 @@ export const withoutTool = (panel: TaskPanel, tool: PanelTool): TaskPanel => {
 const leftPanel = (saved: Saved): TaskPanel => {
   let panel = saved.panel
   if (!panel) {
-    // From before its tabs were saved: what was showing, and whatever still has something open.
+    // From before its tabs were saved: what was showing.
     const open = saved.sidebar.open || saved.view !== 'chat'
     panel = { ...NO_PANEL, open }
-    if (saved.terminals) panel = { ...panel, tabs: ['terminal'] }
     if (open) panel = withTool(panel, saved.view === 'chat' ? saved.sidebar.tab : saved.view)
   }
-  // Open files and pages always have their tab, so none is out of reach.
+  // Open files, pages and terminals always have their tabs, so none is out of reach.
   const tabs = [...panel.tabs]
   if (saved.files.length && !tabs.includes('editor')) tabs.push('editor')
   if (saved.pages.length && !tabs.includes('browser')) tabs.push('browser')
+  if (saved.terminals && !tabs.includes('terminal')) tabs.push('terminal')
   return { ...panel, tabs, tool: panel.tool ?? tabs[0] ?? null }
 }
 

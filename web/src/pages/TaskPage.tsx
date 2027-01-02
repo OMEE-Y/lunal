@@ -31,7 +31,6 @@ import { TaskFilesContext } from '@/components/tasks/taskFiles'
 import Composer from '@/components/tasks/Composer'
 import { SentAttachments, useAttachments, type AttachmentInfo, type AttachmentPayload } from '@/components/tasks/Attachments'
 import EditorArea from '@/components/tasks/EditorArea'
-import { FileTabs, FileTabsRow, TabStrip } from '@/components/tasks/WorkTabs'
 import { EntryIcon } from '@/components/tasks/fileBits'
 import { useEditorTabs, type OpenOptions } from '@/hooks/useEditorTabs'
 import { getActiveEditor } from '@/lib/editorState'
@@ -77,6 +76,7 @@ import { parseAddress } from '@/lib/localAddress'
 import { duration } from '@/lib/time'
 import { readSidebarWidth, TASK_SIDEBAR } from '@/lib/sidebarWidth'
 import { listsFiles, NO_PANEL, openedPanel, savedPanel, withoutTool, withTool, type PanelTool, type TaskPanel } from '@/lib/taskPanel'
+import { addTerminal, adoptShells, endShell, firstTerminals, killed, MAX_TERMINALS, withoutTerminal } from '@/lib/terminalTabs'
 import { matches, PHONE } from '@/lib/media'
 import { flushLayout, layoutFor, saveLayout, type SavedPage, type SavedTerminals, type TaskLayout } from '@/lib/taskLayout'
 import { MenuButton, type ShellContext } from '@/components/layout/AppShell'
@@ -169,6 +169,8 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   const find = (location.state as FindState | null)?.find
   /** The right panel: everything but the chat, which is always beside it. */
   const [panel, setPanelState] = useState(() => (saved ? restorePanel(saved) : NO_PANEL))
+  /** The panel has the whole page, the chat behind it. Until it's shut or the chat is asked for. */
+  const [full, setFull] = useState(false)
   /** Wide enough for the editor beside the file list (the desktop app has no editor). */
   const [split, setSplit] = useState(false)
   const splitRef = useRef(false)
@@ -218,10 +220,12 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
     },
     [task.id],
   )
+  const [terminals, setTerminals] = useState<SavedTerminals | null>(saved?.terminals ?? null)
   /** Mounts the terminal panel once opened. The shells keep running on the server, even after the page is left. */
   const terminalShown = panel.open && panel.tool === 'terminal'
   const [terminalStarted, setTerminalStarted] = useState(terminalShown)
   if (terminalShown && !terminalStarted) setTerminalStarted(true)
+  if (terminalShown && !terminals) setTerminals(firstTerminals(task.id))
   /** They came back with the page: they don't take the keyboard from the chat. */
   const [terminalQuiet, setTerminalQuiet] = useState(terminalStarted)
   const panelRef = useRef(panel)
@@ -229,6 +233,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
     (next: TaskPanel) => {
       panelRef.current = next
       setPanelState(next)
+      if (!next.open) setFull(false)
       if (!next.open || next.tool !== 'terminal') setTerminalQuiet(false)
       if (next.open && next.tool === 'browser' && !browserRef.current.tabs.length) newBrowserTab()
     },
@@ -242,8 +247,9 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
     },
     [changePanel],
   )
-  /** The chat is always on screen, but below lg the open panel covers it. */
+  /** The chat is beside the panel, unless that has the whole page; below lg the open panel covers it. */
   const uncoverChat = useCallback(() => {
+    setFull(false)
     if (!matches(WIDE)) setPanel({ open: false })
   }, [setPanel])
 
@@ -279,21 +285,42 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
     [openTab, changePanel],
   )
 
-  /** Closes a tool's tab. Its shells, and the desktop, keep running in the sandbox: open again, they're as they were. */
-  const closeTool = async (tool: PanelTool) => {
-    if (tool === 'editor') {
-      const files = tabs.tabs.map((tab) => tab.target)
-      // Asks about unsaved edits.
-      if (files.length && !(await tabs.close(files))) return
-      setEditorOpened(false)
-    }
+  /** Closes a tool's tab. The desktop keeps running in the sandbox: open again, it's as it was. */
+  const closeTool = (tool: PanelTool) => {
+    if (tool === 'editor') setEditorOpened(false)
     if (tool === 'desktop') setDesktopOpened(false)
-    if (tool === 'terminal') setTerminalStarted(false)
     changePanel(withoutTool(panelRef.current, tool))
+  }
+  /** Asks about unsaved edits. */
+  const closeFile = async (target: string) => {
+    const last = tabs.tabs.length === 1
+    if ((await tabs.close([target])) && last) closeTool('editor')
+  }
+  /** Ends its shell too. */
+  const closeTerminal = (id: number) => {
+    const closing = terminals?.tabs.find((tab) => tab.id === id)
+    if (!terminals || !closing) return
+    killed.add(closing.sid)
+    // Its session ends it on its way out; there's none until the terminals are first shown.
+    if (!terminalStarted && task.sandbox) endShell(task.id, closing.sid)
+    const rest = withoutTerminal(terminals, id)
+    setTerminals(rest)
+    if (rest) return
+    setTerminalStarted(false)
+    closeTool('terminal')
+  }
+  /** Picked from the + menu: a new page or terminal, or the tool's one tab. */
+  const addTab = (tool: PanelTool) => {
+    if (tool === 'browser') newBrowserTab()
+    if (tool === 'terminal') {
+      setTerminalQuiet(false)
+      if (terminals && terminals.tabs.length >= MAX_TERMINALS) toast.info(`A task can have up to ${MAX_TERMINALS} terminals`)
+      setTerminals(addTerminal(terminals))
+    }
+    setPanel({ tool })
   }
 
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
-  const [terminals, setTerminals] = useState<SavedTerminals | null>(saved?.terminals ?? null)
   const [resizing, setResizing] = useState(false)
   /** The panel's contents stay while it slides shut, then go, unless something in it has to keep running. */
   const [panelContent, setPanelContent] = useState(panel.open)
@@ -675,8 +702,13 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   return (
     <OpenInBrowserContext.Provider value={openInBrowser}>
       <TaskFilesContext.Provider value={taskFiles}>
-        <div ref={pageRef} className="flex h-full overflow-hidden">
-          <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={pageRef} className="relative flex h-full overflow-hidden">
+          <div
+            // Under a full screen panel it keeps its place and width, so coming back finds it as it was.
+            className={cx('flex min-w-0 flex-1 flex-col', full && 'lg:absolute lg:inset-y-0 lg:left-0')}
+            style={full ? { right: `min(${sidebarWidth}px, var(--panel-max))` } : undefined}
+            inert={full}
+          >
             <TaskHeader
               task={task}
               chatId={chat?.id}
@@ -894,10 +926,13 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
           Kept mounted while shut, so running shells survive. */}
           <aside
             className={cx(
-              'fixed inset-y-0 right-0 z-40 w-full border-border bg-background duration-300 ease-soft motion-reduce:transition-none sm:w-(--sidebar-width) sm:max-w-full sm:shadow-popover lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none lg:[--panel-width:min(var(--sidebar-width),var(--panel-max))]',
+              'fixed inset-y-0 right-0 z-40 w-full border-border bg-background duration-300 ease-soft motion-reduce:transition-none sm:max-w-full sm:shadow-popover lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none',
+              full
+                ? 'sm:w-full lg:ml-auto lg:[--panel-width:100%]'
+                : 'sm:w-(--sidebar-width) lg:[--panel-width:min(var(--sidebar-width),var(--panel-max))]',
               // Only opening and closing slide. `transition-none`, not just no transition class: the duration alone animates everything.
               resizing ? 'transition-none' : 'transition-[translate,width,visibility]',
-              panel.open ? 'border-l lg:w-(--panel-width)' : 'invisible translate-x-full lg:w-0',
+              panel.open ? cx('lg:w-(--panel-width)', !full && 'border-l') : 'invisible translate-x-full lg:w-0',
             )}
             style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
             data-sidebar-width
@@ -909,7 +944,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
             {(panelContent || keepPanel) && (
               // Its own width, so sliding clips it instead of squeezing it.
               <div ref={measurePanel} className="relative h-full lg:w-(--panel-width)">
-                <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onDragChange={setResizing} />
+                {!full && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onDragChange={setResizing} />}
                 <TaskSidebar
                   task={task}
                   visible={panel.open}
@@ -919,17 +954,30 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                     tool: panel.tool,
                     pages: browserTabs,
                     activePage: activeBrowser,
+                    full,
+                    onFullChange: setFull,
+                    indent: full && sidebarCollapsed,
+                    files: tabs,
+                    terminals,
                     onSelect: (tool) => setPanel({ tool }),
                     onSelectPage: (id) => {
                       setActiveBrowser(id)
                       setPanel({ tool: 'browser' })
                     },
-                    onCloseTool: (tool) => void closeTool(tool),
-                    onClosePage: closeBrowserTab,
-                    onAdd: (tool) => {
-                      if (tool === 'browser') newBrowserTab()
-                      setPanel({ tool })
+                    onSelectFile: (target) => {
+                      tabs.setActive(target)
+                      setPanel({ tool: 'editor' })
                     },
+                    onSelectTerminal: (id) => {
+                      setTerminals((now) => now && { ...now, activeId: id })
+                      setTerminalQuiet(false)
+                      setPanel({ tool: 'terminal' })
+                    },
+                    onCloseTool: closeTool,
+                    onClosePage: closeBrowserTab,
+                    onCloseFile: (target) => void closeFile(target),
+                    onCloseTerminal: closeTerminal,
+                    onAdd: addTab,
                   }}
                   split={split}
                   selectedFile={tabs.active}
@@ -950,29 +998,13 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                   onOpenFile={open}
                   terminalStarted={terminalStarted}
                   terminals={terminals}
-                  onTerminalsChange={setTerminals}
+                  onAdoptShells={(sids) => setTerminals((now) => now && adoptShells(now, sids))}
                   terminalQuiet={terminalQuiet}
-                  onTerminalKill={() => {
-                    setTerminals(null)
-                    void closeTool('terminal')
-                  }}
                   onClose={() => setPanel({ open: false })}
                 >
                   {editorOpened && (
-                    <div
-                      data-shortcut-area="editor"
-                      className={panel.tool === 'editor' || listsFiles(panel.tool) ? 'flex h-full flex-col' : 'hidden'}
-                    >
-                      {tabs.tabs.length > 0 && (
-                        <FileTabsRow>
-                          <TabStrip label="Open files" selected={tabs.active}>
-                            <FileTabs tabs={tabs} showing onSelect={tabs.setActive} />
-                          </TabStrip>
-                        </FileTabsRow>
-                      )}
-                      <div className="min-h-0 flex-1">
-                        <EditorArea task={task} tabs={tabs} onOpenFile={open} onQuickOpen={quickOpen} onSearch={searchFiles} />
-                      </div>
+                    <div data-shortcut-area="editor" className={panel.tool === 'editor' || listsFiles(panel.tool) ? 'h-full' : 'hidden'}>
+                      <EditorArea task={task} tabs={tabs} onOpenFile={open} onQuickOpen={quickOpen} onSearch={searchFiles} />
                     </div>
                   )}
                   <div className={panel.tool === 'browser' ? 'flex h-full flex-col' : 'hidden'}>

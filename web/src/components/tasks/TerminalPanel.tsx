@@ -4,9 +4,8 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useTheme } from 'next-themes'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { FLOW_ACK_BYTES } from '@lunal/shared'
-import { IconAdd, IconClose } from '@/icons'
 import { useOpenInBrowser } from '@/components/tasks/openInBrowser'
 import Button from '@/components/ui/Button'
 import Spinner from '@/components/ui/Spinner'
@@ -14,15 +13,13 @@ import api from '@/lib/api'
 import { getAuthToken } from '@/lib/authToken'
 import { isLocalUrl } from '@/lib/localAddress'
 import { LocalEcho } from '@/lib/localEcho'
-import { cleanLayout, type SavedTerminals } from '@/lib/taskLayout'
+import type { SavedTerminals } from '@/lib/taskLayout'
 import { redrawWithFont } from '@/lib/terminalFont'
 import { shortcutFor } from '@/lib/terminalKeys'
+import { killed, setTerminalTitle, terminalUrl } from '@/lib/terminalTabs'
 
 /** `elsewhere`: another window took the shell; one shows it at a time. */
 type Status = { state: 'connecting' } | { state: 'ready' } | { state: 'elsewhere' }
-
-/** Most tabs in one task. (The server allows ten running terminals per user, across tasks.) */
-const MAX_TABS = 5
 
 /** The longest wait between tries to reconnect (the shell keeps running on the server). */
 const MAX_RETRY_WAIT_MS = 10_000
@@ -52,22 +49,6 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** Terminals whose tab was closed on purpose: their shells are killed, not just detached. */
-const killed = new Set<string>()
-
-type Tab = {
-  id: number
-  /** The shell's name on the server. It keeps running when this page is left, and the tab reattaches to it. */
-  sid: string
-  /** Shown as "Terminal N": the lowest number not in use. */
-  number: number
-  /** Bumped to restart the shell. */
-  attempt: number
-  status: Status
-  /** What the shell says it's doing (the folder, the running command, an app's own title), like a real terminal's tab. */
-  title?: string
-}
-
 const THEMES: Record<'light' | 'dark', ITheme> = {
   dark: {
     background: '#111113',
@@ -90,109 +71,47 @@ const THEMES: Record<'light' | 'dark', ITheme> = {
   },
 }
 
-/** Where a task's tabs were kept before they were saved with the task. */
-const oldStorageKey = (taskId: string) => `terminal-tabs:${taskId}`
-const readOldTabs = (taskId: string): SavedTerminals | null => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(oldStorageKey(taskId)) ?? 'null') as unknown
-    return cleanLayout({ terminals: saved })?.terminals ?? null
-  } catch {
-    return null
-  }
-}
-
-/** The tabs this task had last time (their shells may still be running), or a fresh one. */
-const loadTabs = (taskId: string, saved: SavedTerminals | null): { tabs: Tab[]; activeId: number } => {
-  const last = saved ?? readOldTabs(taskId)
-  if (last) {
-    const tabs = last.tabs.slice(0, MAX_TABS).map((tab): Tab => ({ ...tab, attempt: 0, status: { state: 'connecting' } }))
-    return { tabs, activeId: tabs.some((tab) => tab.id === last.activeId) ? last.activeId : tabs[0]!.id }
-  }
-  return { tabs: [{ id: 1, sid: crypto.randomUUID(), number: 1, attempt: 0, status: { state: 'connecting' } }], activeId: 1 }
-}
-
-/** ws(s)://…/api/tasks/:id/terminal, from the same base the REST client uses. */
-const terminalUrl = (taskId: string) => {
-  const base = import.meta.env.VITE_API_URL || '/api'
-  const absolute = base.startsWith('http') ? base : `${location.origin}${base}`
-  return `${absolute.replace(/^http/, 'ws').replace(/\/$/, '')}/tasks/${taskId}/terminal`
-}
-
 /**
- * Terminal tabs for the task's sandbox. Each tab is its own shell, and a shell
- * keeps running on the server when you hide the panel, switch task or refresh:
- * the tabs are remembered, and coming back reattaches to them with their
- * recent output. Only killing a tab (or the shell exiting) ends one.
+ * The task's terminals, one showing at a time. Their tabs are the right
+ * panel's (PanelBar). Each is its own shell, reattached to with its recent
+ * output if it's still running (lib/terminalTabs).
  */
 export default function TerminalPanel({
   taskId,
   visible,
-  saved,
-  onTabsChange,
+  terminals,
+  onAdopt,
   quiet,
-  onHide,
-  onKill,
 }: {
   taskId: string
   visible: boolean
-  /** The tabs as last left. Read once, when the panel opens. */
-  saved: SavedTerminals | null
-  /** The tabs changed: to be remembered, so coming back to the task reattaches to their shells. */
-  onTabsChange: (tabs: SavedTerminals) => void
+  terminals: SavedTerminals
+  /** The shells running in the sandbox: those without a tab get one. */
+  onAdopt: (sids: string[]) => void
   /** Opened with the page, not by a click: leaves the keyboard where it is. */
   quiet: boolean
-  /** Shows a hide button when given. */
-  onHide?: () => void
-  /** Every tab was closed: drop the panel. */
-  onKill: () => void
 }) {
   const { resolvedTheme } = useTheme()
   const theme = resolvedTheme === 'light' ? 'light' : 'dark'
-  const [initial] = useState(() => loadTabs(taskId, saved))
-  const nextId = useRef(Math.max(...initial.tabs.map((tab) => tab.id)) + 1)
-  const [tabs, setTabs] = useState<Tab[]>(initial.tabs)
-  const [activeId, setActiveId] = useState(initial.activeId)
-  const active = tabs.find((tab) => tab.id === activeId) ?? tabs[0]!
-
-  const onTabsChangeRef = useRef(onTabsChange)
-  onTabsChangeRef.current = onTabsChange
-  useEffect(() => {
-    onTabsChangeRef.current({ tabs: tabs.map(({ id, number, sid }) => ({ id, number, sid })), activeId })
-    try {
-      localStorage.removeItem(oldStorageKey(taskId))
-    } catch {
-      // Nothing to clear.
-    }
-  }, [taskId, tabs, activeId])
 
   /** Until someone clicks in the panel or opens it again, terminals that came with the page don't take the keyboard. */
   const quietRef = useRef(quiet)
-  useEffect(() => {
-    if (!visible) quietRef.current = false
-  }, [visible])
+  // Before the sessions' own effects, which read it.
+  useLayoutEffect(() => {
+    if (!visible || !quiet) quietRef.current = false
+  }, [visible, quiet])
 
-  // Shells the sandbox has that these tabs don't (a start script's, ones opened on another device): a tab each.
+  const onAdoptRef = useRef(onAdopt)
+  useEffect(() => {
+    onAdoptRef.current = onAdopt
+  })
   useEffect(() => {
     if (!visible) return
     let cancelled = false
     void api
       .get(`/tasks/${taskId}/terminals`)
       .then(({ data }) => {
-        if (cancelled) return
-        const running = (data.data as { id: string; kind: string | null }[]).filter((shell) => !killed.has(shell.id))
-        setTabs((current) => {
-          const missing = running.filter((shell) => !current.some((tab) => tab.sid === shell.id))
-          if (!missing.length) return current
-          const used = new Set(current.map((tab) => tab.number))
-          const added: Tab[] = []
-          for (const shell of missing.slice(0, MAX_TABS - current.length)) {
-            let number = 1
-            while (used.has(number)) number++
-            used.add(number)
-            added.push({ id: nextId.current++, sid: shell.id, number, attempt: 0, status: { state: 'connecting' } })
-          }
-          return [...current, ...added]
-        })
+        if (!cancelled) onAdoptRef.current((data.data as { id: string }[]).map((shell) => shell.id))
       })
       .catch(() => {
         // No sandbox running: nothing to add.
@@ -202,116 +121,41 @@ export default function TerminalPanel({
     }
   }, [taskId, visible])
 
-  const update = (id: number, change: Partial<Tab>) =>
-    setTabs((current) => current.map((tab) => (tab.id === id ? { ...tab, ...change } : tab)))
-
-  const addTab = () => {
-    if (tabs.length >= MAX_TABS) return
-    const used = new Set(tabs.map((tab) => tab.number))
-    let number = 1
-    while (used.has(number)) number++
-    const id = nextId.current++
-    setTabs([...tabs, { id, sid: crypto.randomUUID(), number, attempt: 0, status: { state: 'connecting' } }])
-    setActiveId(id)
-  }
-
-  const closeTab = (id: number) => {
-    const index = tabs.findIndex((tab) => tab.id === id)
-    const rest = tabs.filter((tab) => tab.id !== id)
-    // Its session sees this when it unmounts, and kills the shell rather than leaving it running.
-    killed.add(tabs[index]!.sid)
-    if (!rest.length) return onKill()
-    setTabs(rest)
-    // Closing the tab you're on moves to its neighbour, like a browser.
-    if (id === activeId) setActiveId(rest[Math.min(index, rest.length - 1)]!.id)
-  }
-
-  // The same shell if it's still running, else a new one.
-  const restart = (tab: Tab) => update(tab.id, { attempt: tab.attempt + 1, status: { state: 'connecting' } })
-
   return (
     <div
-      className="flex h-full flex-col"
+      className="relative h-full"
       style={{ background: THEMES[theme].background }}
       onPointerDownCapture={() => (quietRef.current = false)}
     >
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-background pr-2 pl-2">
-        <div role="tablist" aria-label="Terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-          {tabs.map((tab) => {
-            const selected = tab.id === active.id
-            return (
-              <div
-                key={tab.id}
-                className={`group flex h-7 shrink-0 items-center rounded-lg text-[12.5px] transition-[background-color,box-shadow,color] duration-150 ${
-                  selected ? 'bg-surface text-foreground shadow-card dark:bg-primary' : 'text-fg-muted hover:bg-wash hover:text-foreground'
-                }`}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setActiveId(tab.id)}
-                  className="flex h-full items-center gap-1.5 rounded-lg pr-1 pl-2.5 font-medium"
-                >
-                  <span className="max-w-48 truncate" title={tab.title}>
-                    {tab.title || `Terminal ${tab.number}`}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeTab(tab.id)}
-                  title="Kill terminal"
-                  aria-label={`Kill terminal ${tab.number}`}
-                  className={`mr-1 flex size-5 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-danger-soft hover:text-danger ${
-                    selected ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                  }`}
-                >
-                  <IconClose className="size-3" />
-                </button>
-              </div>
-            )
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={addTab}
-          disabled={tabs.length >= MAX_TABS}
-          title={tabs.length >= MAX_TABS ? `Up to ${MAX_TABS} terminals` : 'New terminal'}
-          aria-label="New terminal"
-          className="btn btn-ghost btn-xs btn-icon shrink-0"
-        >
-          <IconAdd className="size-3.5" />
-        </button>
-        <span className="flex-1" />
-        {onHide && (
-          <button
-            type="button"
-            onClick={onHide}
-            title="Hide (keeps the shells running)"
-            aria-label="Hide terminal"
-            className="btn btn-ghost btn-xs btn-icon shrink-0"
-          >
-            <IconClose className="size-4" />
-          </button>
-        )}
-      </div>
-
-      {tabs.map((tab) => (
-        <div key={tab.id} className={`relative min-h-0 flex-1 ${tab.id === active.id ? '' : 'hidden'}`}>
-          <TerminalSession
-            taskId={taskId}
-            sid={tab.sid}
-            attempt={tab.attempt}
-            active={visible && tab.id === active.id}
-            status={tab.status}
-            quietRef={quietRef}
-            onStatus={(status) => update(tab.id, { status })}
-            onTitle={(title) => update(tab.id, { title })}
-            onRestart={() => restart(tab)}
-          />
-        </div>
-      ))}
+      {terminals.tabs.map((tab) => {
+        const showing = tab.id === terminals.activeId
+        return (
+          <div key={tab.sid} className={showing ? 'absolute inset-0' : 'hidden'}>
+            <TerminalShell taskId={taskId} sid={tab.sid} active={visible && showing} quietRef={quietRef} />
+          </div>
+        )
+      })}
     </div>
+  )
+}
+
+/** A terminal and its connection: dialed again when it drops or its shell ends. */
+function TerminalShell(props: { taskId: string; sid: string; active: boolean; quietRef: RefObject<boolean> }) {
+  const [attempt, setAttempt] = useState(0)
+  const [status, setStatus] = useState<Status>({ state: 'connecting' })
+  return (
+    <TerminalSession
+      {...props}
+      attempt={attempt}
+      status={status}
+      onStatus={setStatus}
+      onTitle={(title) => setTerminalTitle(props.sid, title)}
+      // The same shell if it's still running, else a new one.
+      onRestart={() => {
+        setAttempt((last) => last + 1)
+        setStatus({ state: 'connecting' })
+      }}
+    />
   )
 }
 

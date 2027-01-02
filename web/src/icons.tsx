@@ -58,6 +58,23 @@ export const IconFileText = icon(J.DocumentText)
 export const IconFolder = icon(J.Folder)
 export const IconFolderOpen = icon(J.FolderOpen)
 export const IconFullScreen = icon(J.FullScreenMaximize)
+/** Not in the set: its maximize icon with the corners turned inward. */
+export const IconFullScreenExit = ({ className }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+    className={className}
+  >
+    <path d="M9.25 3.25V7A2.25 2.25 0 0 1 7 9.25H3.25M14.75 3.25V7A2.25 2.25 0 0 0 17 9.25H20.75M9.25 20.75V17A2.25 2.25 0 0 0 7 14.75H3.25M14.75 20.75V17A2.25 2.25 0 0 1 17 14.75H20.75" />
+  </svg>
+)
 export const IconGlobe = icon(J.Globe)
 export const IconImage = icon(J.Image)
 export const IconInfo = icon(J.Info)

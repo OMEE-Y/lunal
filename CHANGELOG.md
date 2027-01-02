@@ -9,7 +9,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
-- **The chat stays put.** In a task, the editor, browser and desktop now open in the panel on the right, with your files, changes and terminals, so you can use them while you talk to the agent. Each is a tab: press **+** to open one. Drag the panel wider and the editor sits beside the file list.
+- **The chat stays put.** In a task, the editor, browser and desktop now open in the panel on the right, with your files, changes and terminals, so you can use them while you talk to the agent. Each is a tab: press **+** to open one, or make the panel full screen. Drag the panel wider and the editor sits beside the file list.
 - **Lunal in your terminal.** `npm install -g lunal-cli`, then type `lunal`: start tasks, follow and steer agents as they work, answer what they ask, review and commit changes, browse and edit files in your own editor, open a live terminal in the sandbox, and manage agents, sandboxes, environments and settings. Ctrl+K has everything. You sign in by approving a code in your browser; Settings → Account lists the terminals you're signed in on.
 - Settings → **Account**: change your name, picture, email and password. Deleting your account is there now too.
 - What's new shows as a small card in the corner of the web app, once in a while and gone for good when you close it. First up: Lunal on iPhone, with a code to scan.

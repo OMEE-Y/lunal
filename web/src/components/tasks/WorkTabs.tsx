@@ -8,13 +8,8 @@ import { parseTarget } from '@/lib/gitStatus'
 
 /*
  * Tabs styled like the chat tabs in the page header: the right panel's own
- * (PanelBar), and the editor's open files under them.
+ * (PanelBar), the editor's open files among them.
  */
-
-/** The open files' row, under the panel's header. */
-export function FileTabsRow({ children }: { children: ReactNode }) {
-  return <div className="flex h-9 shrink-0 items-center border-b border-border px-1.5">{children}</div>
-}
 
 /** One tab, styled like the chat tabs. */
 export function HeaderTab({
@@ -91,7 +86,17 @@ export function HeaderTab({
 }
 
 /** The open files as header tabs: preview ones italic, unsaved ones dotted, draggable to reorder. */
-export function FileTabs({ tabs, showing, onSelect }: { tabs: EditorTabs; showing: boolean; onSelect: (target: string) => void }) {
+export function FileTabs({
+  tabs,
+  showing,
+  onSelect,
+  onClose,
+}: {
+  tabs: EditorTabs
+  showing: boolean
+  onSelect: (target: string) => void
+  onClose: (target: string) => void
+}) {
   const [dragging, setDragging] = useState<string | null>(null)
   // Two open files with one name show their folders.
   const names = new Map<string, number>()
@@ -123,7 +128,7 @@ export function FileTabs({ tabs, showing, onSelect }: { tabs: EditorTabs; showin
           names.get(name)! > 1 && folder ? <span className="max-w-24 truncate text-[12px] font-normal text-fg-subtle">{folder}</span> : null
         }
         onSelect={() => onSelect(tab.target)}
-        onClose={() => tabs.close([tab.target])}
+        onClose={() => onClose(tab.target)}
         onDoubleClick={() => tabs.pin(tab.target)}
         draggable
         onDragStart={(event) => {
