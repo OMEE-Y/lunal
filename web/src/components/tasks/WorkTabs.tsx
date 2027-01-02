@@ -59,7 +59,7 @@ export function HeaderTab({
         className="flex h-full items-center gap-1.5 rounded-md pr-7 pl-2 text-[12.5px] font-medium whitespace-nowrap"
       >
         <span className="flex shrink-0 [&>svg]:size-3.5">{icon}</span>
-        <span className={cx('max-w-24 truncate', italic && 'italic')}>{label}</span>
+        <span className={cx('max-w-18 truncate', italic && 'italic')}>{label}</span>
         {extra}
       </button>
       <button
