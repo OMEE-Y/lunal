@@ -17,7 +17,8 @@ import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import Menu, { MenuItem } from '@/components/ui/Menu'
 import { desktop } from '@/lib/desktop'
-import { useShortcutHint } from '@/lib/shortcuts/store'
+import { formatShortcut, shortcutChords } from '@/lib/shortcuts/keys'
+import { useKeys, useShortcutHint } from '@/lib/shortcuts/store'
 import type { EditorTabs } from '@/hooks/useEditorTabs'
 import type { SavedPage, SavedTerminals } from '@/lib/taskLayout'
 import type { PanelTool } from '@/lib/taskPanel'
@@ -35,14 +36,14 @@ const TOOLS: { tool: PanelTool; label: string; icon: ReactNode }[] = [
 ]
 const SHOWN = TOOLS.filter(({ tool }) => !desktop || tool === 'changes' || tool === 'desktop' || tool === 'terminal')
 
-const useHints = (): Record<PanelTool, string | undefined> => ({
-  files: useShortcutHint('panel.files'),
-  search: useShortcutHint('panel.search'),
-  changes: useShortcutHint('panel.changes'),
-  editor: useShortcutHint('view.editor'),
-  browser: useShortcutHint('view.browser'),
-  desktop: useShortcutHint('view.desktop'),
-  terminal: useShortcutHint('terminal.toggle'),
+const usePanelKeys = (): Record<PanelTool, string | undefined> => ({
+  files: useKeys('panel.files')[0],
+  search: useKeys('panel.search')[0],
+  changes: useKeys('panel.changes')[0],
+  editor: useKeys('view.editor')[0],
+  browser: useKeys('view.browser')[0],
+  desktop: useKeys('view.desktop')[0],
+  terminal: useKeys('terminal.toggle')[0],
 })
 
 export interface PanelTabsState {
@@ -72,7 +73,7 @@ export interface PanelTabsState {
 
 /** The panel's header: what's open in it as tabs, the + to open more, then at the right `children` and the button that shuts it. */
 export function PanelBar({ state, onClose, children }: { state: PanelTabsState; onClose: () => void; children: ReactNode }) {
-  const hints = useHints()
+  const keys = usePanelKeys()
   const closeHint = useShortcutHint('panel.toggle')
   const { tabs, tool, pages, activePage, files, terminals } = state
   const selected =
@@ -104,8 +105,8 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
               <MenuItem
                 key={item.tool}
                 icon={item.icon}
-                hint={hints[item.tool]}
-                letter={hints[item.tool]?.length === 1 ? hints[item.tool] : undefined}
+                hint={keys[item.tool] && formatShortcut(keys[item.tool]!)}
+                letter={keys[item.tool]?.length === 1 ? keys[item.tool] : undefined}
                 onSelect={() => state.onAdd(item.tool)}
               >
                 {item.label}
@@ -192,35 +193,49 @@ function TerminalTab({
 
 /** The panel with nothing open: the + menu's list, in its middle. */
 export function PanelStart({ onAdd }: { onAdd: (tool: PanelTool) => void }) {
-  const hints = useHints()
+  const keys = usePanelKeys()
   return (
     <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-6 select-none">
-      <PanelList rows={SHOWN.map(({ tool, label, icon }) => ({ label, icon, hint: hints[tool], onSelect: () => onAdd(tool) }))} />
+      <PanelList rows={SHOWN.map(({ tool, label, icon }) => ({ label, icon, shortcut: keys[tool], onSelect: () => onAdd(tool) }))} />
     </div>
   )
 }
 
-/** What an empty panel (or an empty editor) offers: an icon, a name and its key, a row each. */
-export function PanelList({ rows }: { rows: { label: string; icon: ReactNode; hint?: string; onSelect: () => void }[] }) {
+/** What an empty panel (or an empty editor) offers: an icon, a name and its shortcut, a row each. */
+export function PanelList({ rows }: { rows: { label: string; icon: ReactNode; shortcut?: string; onSelect: () => void }[] }) {
   return (
     <ul className="flex w-64 max-w-full flex-col">
-      {rows.map(({ label, icon, hint, onSelect }) => (
+      {rows.map(({ label, icon, shortcut, onSelect }) => (
         <li key={label}>
           <button
             type="button"
             onClick={onSelect}
-            className="flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-[13.5px] font-medium text-fg-muted transition-colors duration-150 hover:bg-wash hover:text-foreground touch:h-11 [&>svg]:size-4"
+            className="flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-medium text-fg-muted transition-colors duration-150 hover:bg-wash hover:text-foreground touch:h-11 [&>svg]:size-4 [&>svg]:text-fg-subtle [&>svg]:transition-colors hover:[&>svg]:text-foreground"
           >
             {icon}
             {label}
-            {hint && (
-              <kbd className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-wash-strong px-1 font-mono text-[11px] font-normal text-fg-muted touch:hidden">
-                {hint}
-              </kbd>
-            )}
+            {shortcut && <KeySquares shortcut={shortcut} />}
           </button>
         </li>
       ))}
     </ul>
+  )
+}
+
+/** A shortcut with each key in a square of its own (a wider box for a word, like Ctrl). */
+function KeySquares({ shortcut }: { shortcut: string }) {
+  return (
+    <kbd className="ml-auto flex items-center gap-1 font-sans touch:hidden">
+      {shortcutChords(shortcut)
+        .flat()
+        .map((key, index) => (
+          <span
+            key={index}
+            className="flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-wash-strong px-1 text-[11px] leading-none font-medium text-fg-muted"
+          >
+            {key}
+          </span>
+        ))}
+    </kbd>
   )
 }

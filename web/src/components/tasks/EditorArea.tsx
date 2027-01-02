@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, type ReactNode } from 'react'
-import { IconCheck, IconCode, IconFile, IconFolder, IconMore, IconSearch } from '@/icons'
+import { IconBranch, IconCheck, IconFile, IconFolder, IconMore, IconSearch } from '@/icons'
 import DiffViewer from '@/components/tasks/DiffViewer'
 import { EditorActionsContext } from '@/components/tasks/editorActions'
 import FileViewer from '@/components/tasks/FileViewer'
@@ -9,7 +9,7 @@ import type { EditorTabs, OpenOptions, Reveal } from '@/hooks/useEditorTabs'
 import { useTaskChanges, type Task } from '@/hooks/useTasks'
 import { getActiveEditor, updateEditorSettings, useEditorSettings, useEditorStatus } from '@/lib/editorState'
 import { changeStyle, parseTarget } from '@/lib/gitStatus'
-import { useShortcutHint } from '@/lib/shortcuts/store'
+import { useKeys, useShortcutHint } from '@/lib/shortcuts/store'
 
 /*
  * The editor: the open file under its breadcrumbs, and a
@@ -30,15 +30,15 @@ export default function EditorArea({
   onOpenFile,
   onQuickOpen,
   onSearch,
-  onBrowse,
+  onOpen,
 }: {
   task: Task
   tabs: EditorTabs
   onOpenFile: (target: string, options?: OpenOptions) => void
   onQuickOpen: () => void
   onSearch: () => void
-  /** Opens the file tree. Not given when a file list is already beside the editor. */
-  onBrowse?: () => void
+  /** Opens a file list. Not given when one is already beside the editor. */
+  onOpen?: (tool: 'files' | 'changes') => void
 }) {
   const readOnly = task.status === 'RUNNING' || task.archived
   const menu = useMemo(() => <EditorMenu tabs={tabs} onQuickOpen={onQuickOpen} onSearch={onSearch} />, [tabs, onQuickOpen, onSearch])
@@ -47,7 +47,7 @@ export default function EditorArea({
     <EditorActionsContext.Provider value={menu}>
       <div className="flex h-full flex-col bg-background">
         <div className="relative min-h-0 flex-1">
-          {tabs.tabs.length === 0 && <Welcome onQuickOpen={onQuickOpen} onSearch={onSearch} onBrowse={onBrowse} />}
+          {tabs.tabs.length === 0 && <Welcome onQuickOpen={onQuickOpen} onSearch={onSearch} onOpen={onOpen} />}
           {tabs.tabs.map((tab) => (
             <div key={tab.target} className={tab.target === tabs.active ? 'flex h-full flex-col' : 'hidden'}>
               <TabBody
@@ -239,24 +239,32 @@ function StatusItem({ title, onClick, children }: { title: string; onClick?: () 
   )
 }
 
-/** No file open: the ways to open one, like the panel's own list. */
-function Welcome({ onQuickOpen, onSearch, onBrowse }: { onQuickOpen: () => void; onSearch: () => void; onBrowse?: () => void }) {
-  const hints = {
-    quickOpen: useShortcutHint('file.quickOpen'),
-    search: useShortcutHint('panel.search'),
-    files: useShortcutHint('panel.files'),
-  }
+/** No file open: what to do from here, as the panel's own list. */
+function Welcome({
+  onQuickOpen,
+  onSearch,
+  onOpen,
+}: {
+  onQuickOpen: () => void
+  onSearch: () => void
+  onOpen?: (tool: 'files' | 'changes') => void
+}) {
+  const quickOpen = useKeys('file.quickOpen')[0]
+  const search = useKeys('panel.search')[0]
+  const files = useKeys('panel.files')[0]
+  const changes = useKeys('panel.changes')[0]
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto px-6 select-none">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <IconCode className="size-[22px] text-fg-subtle" />
-        <p className="text-[13px] font-medium text-fg-muted">No file open</p>
-      </div>
+    <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-6 select-none">
       <PanelList
         rows={[
-          { label: 'Go to file', icon: <IconFile />, hint: hints.quickOpen, onSelect: onQuickOpen },
-          { label: 'Search in files', icon: <IconSearch />, hint: hints.search, onSelect: onSearch },
-          ...(onBrowse ? [{ label: 'Browse files', icon: <IconFolder />, hint: hints.files, onSelect: onBrowse }] : []),
+          { label: 'Go to file', icon: <IconFile />, shortcut: quickOpen, onSelect: onQuickOpen },
+          { label: 'Search in files', icon: <IconSearch />, shortcut: search, onSelect: onSearch },
+          ...(onOpen
+            ? [
+                { label: 'Browse files', icon: <IconFolder />, shortcut: files, onSelect: () => onOpen('files') },
+                { label: 'See changes', icon: <IconBranch />, shortcut: changes, onSelect: () => onOpen('changes') },
+              ]
+            : []),
         ]}
       />
     </div>

@@ -1010,7 +1010,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
                         onOpenFile={open}
                         onQuickOpen={quickOpen}
                         onSearch={searchFiles}
-                        onBrowse={listsFiles(panel.tool) ? undefined : () => setPanel({ tool: 'files' })}
+                        onOpen={listsFiles(panel.tool) ? undefined : (tool) => setPanel({ tool })}
                       />
                     </div>
                   )}
