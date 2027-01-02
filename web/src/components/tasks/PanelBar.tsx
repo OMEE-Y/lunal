@@ -131,7 +131,11 @@ export function PanelStart({ onAdd }: { onAdd: (tool: PanelTool) => void }) {
             >
               {icon}
               {label}
-              {hints[tool] && <kbd className="ml-auto font-mono text-[11.5px] font-normal text-fg-subtle touch:hidden">{hints[tool]}</kbd>}
+              {hints[tool] && (
+                <kbd className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-[4px] bg-wash-strong px-1 font-mono text-[11px] font-normal text-fg-muted touch:hidden">
+                  {hints[tool]}
+                </kbd>
+              )}
             </button>
           </li>
         ))}
