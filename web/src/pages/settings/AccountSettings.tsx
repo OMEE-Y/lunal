@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import AccountSection from '@/components/settings/AccountSection'
 import { rowsClass, SettingRow, SettingsFrame, SettingsSection } from '@/components/settings/SettingsFrame'
 import SignInSection from '@/components/settings/SignInSection'
+import TerminalsSection from '@/components/settings/TerminalsSection'
 import Avatar from '@/components/ui/Avatar'
 import Button from '@/components/ui/Button'
 import { fieldClass } from '@/components/ui/classes'
@@ -73,6 +74,7 @@ export default function AccountSettings() {
         </form>
       </SettingsSection>
       <SignInSection me={me} />
+      <TerminalsSection />
       <AccountSection />
     </SettingsFrame>
   )

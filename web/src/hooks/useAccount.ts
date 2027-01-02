@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { GET_ME_QUERY_KEY, type MeUser } from '@/hooks/useMe'
 import api from '@/lib/api'
 import { squarePicture } from '@/lib/profilePicture'
+import { toast } from '@/lib/toast'
 
 /*
  * Changes to the account: its name, picture, email and password. They're
@@ -135,10 +136,18 @@ export const useChangeEmail = (verified: Verified) => {
   return { send, verify, abandon }
 }
 
-/** A new password, or a first one for someone who signs in with Google, Apple or GitHub. Signs out every other device. */
+/** A new password, or a first one for someone who signs in with Google, Apple or GitHub. Signs out every other device, and the terminals. */
 export const useSavePassword = (verified: Verified) => {
+  const queryClient = useQueryClient()
   const user = useClerkUser()
   return useMutation({
-    mutationFn: (newPassword: string) => verified(() => user().updatePassword({ newPassword, signOutOfOtherSessions: true })),
+    mutationFn: async (newPassword: string) => {
+      await verified(() => user().updatePassword({ newPassword, signOutOfOtherSessions: true }))
+      // Their sessions are core's, not Clerk's. The password is changed either way, so a failure here is its own.
+      await api.delete('/cli/sessions').then(
+        () => queryClient.invalidateQueries({ queryKey: ['cli-sessions'] }),
+        () => toast.error("Couldn't sign out your terminals", { description: 'Sign them out below.' }),
+      )
+    },
   })
 }

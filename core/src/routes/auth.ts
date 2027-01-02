@@ -4,7 +4,7 @@ import type { User } from '../generated/prisma/client.js'
 import { githubConfigured } from '../lib/github.js'
 import { badRequest, unauthorized } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
-import { requireAuth } from '../middleware/auth.js'
+import { requireAuth, requireBrowser } from '../middleware/auth.js'
 import { deleteUserCompletely } from '../services/account-service.js'
 import { hasEmptyProject } from '../services/environment-service.js'
 import { syncUserFromClerk } from '../services/user-service.js'
@@ -39,7 +39,7 @@ authRouter.post('/me/sync', requireAuth, async (req, res) => {
 const deleteSchema = z.object({ appleCode: z.string().min(1).max(2000).optional() })
 
 /** Deletes their own account and everything it has, its sign-in included. The apps ask first. */
-authRouter.delete('/me', requireAuth, async (req, res) => {
+authRouter.delete('/me', requireAuth, requireBrowser, async (req, res) => {
   const { appleCode } = deleteSchema.parse(req.body ?? {})
   await deleteUserCompletely(req.user!.id, appleCode)
   res.json({ data: { deleted: true } })

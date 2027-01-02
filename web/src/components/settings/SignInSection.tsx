@@ -176,7 +176,7 @@ function PasswordDialog({ open, onClose, verified, hasPassword }: ChangeProps & 
       locked={save.isPending}
       width="sm"
       title={hasPassword ? 'Change password' : 'Set a password'}
-      description="You’ll be signed out on your other devices."
+      description="You’ll be signed out on your other devices and terminals."
       onClose={close}
       footer={
         <>

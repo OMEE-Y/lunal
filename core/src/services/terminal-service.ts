@@ -10,6 +10,7 @@ import { terminalTicket } from '../lib/crypto.js'
 import { HttpError } from '../lib/http-error.js'
 import { authorizedPartiesFor, isAllowedOrigin, isNativeAzp, isNativeSocket } from '../lib/origins.js'
 import { prisma } from '../lib/prisma.js'
+import { cliSession, isCliToken } from './cli-session-service.js'
 import { callDaemon, daemonStatus, daemonTokenVersion, followDaemon, notifyDaemon, waitForDaemon } from './daemon-gateway.js'
 import { ensureDaemon } from './daemon-service.js'
 import { freshenGitLogin } from './git-login.js'
@@ -163,6 +164,10 @@ const fail = (socket: WebSocket, message: string, code?: 'taken') => {
 
 /** Same checks as requireAuth, for a token that didn't come in a header. `native`: it may be the mobile app's, whose tokens name no origin. */
 const authenticate = async (token: string, origin: string | undefined, native: boolean) => {
+  if (isCliToken(token)) {
+    const user = (await cliSession(token))?.user
+    return user && !user.blocked && user.emailVerified ? user : null
+  }
   if (!clerkEnabled) return null
   const state = await clerk.authenticateRequest(
     new Request('http://localhost/api/terminal', { headers: { authorization: `Bearer ${token}` } }),

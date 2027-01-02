@@ -7,6 +7,7 @@ import ReturnToApp from '@/components/auth/ReturnToApp'
 import AppLoader from '@/components/shared/AppLoader'
 import RootRedirect from '@/components/shared/RootRedirect'
 import AuthPage from '@/pages/AuthPage'
+import CliLoginPage from '@/pages/CliLoginPage'
 import DashboardPage from '@/pages/DashboardPage'
 import EnvironmentPage from '@/pages/EnvironmentPage'
 import EnvironmentsPage from '@/pages/EnvironmentsPage'
@@ -79,6 +80,14 @@ export default function App() {
         element={
           <ProtectedRoute skipOnboarding>
             <SlackCallbackPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/cli"
+        element={
+          <ProtectedRoute skipOnboarding>
+            <CliLoginPage />
           </ProtectedRoute>
         }
       />
