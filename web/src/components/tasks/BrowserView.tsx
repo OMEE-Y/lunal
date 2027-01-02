@@ -388,7 +388,7 @@ export default function BrowserView({
           ;(document.activeElement as HTMLElement | null)?.blur()
           void go()
         }}
-        className="relative flex h-11 shrink-0 items-center gap-0.5 border-b border-border bg-tray px-1.5"
+        className="relative flex h-11 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1.5"
       >
         <ToolbarButton label="Back" onClick={() => navigate('back')} disabled={!page || !nav.back}>
           <IconChevronRight className="rotate-180" />
