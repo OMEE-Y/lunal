@@ -9,6 +9,8 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- When the agent asks for permission, Enter and Esc answer it only while you're at its chat and can see the card. With a button focused, Enter presses that button.
+
 ## web 0.1.0-beta.46 - 2027-01-02
 
 ### Terminals that feel local
