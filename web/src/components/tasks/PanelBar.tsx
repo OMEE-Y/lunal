@@ -65,7 +65,13 @@ export function PanelBar({ state, children }: { state: PanelTabsState; children:
             )}
           >
             {SHOWN.map((item) => (
-              <MenuItem key={item.tool} icon={item.icon} hint={hints[item.tool]} onSelect={() => state.onAdd(item.tool)}>
+              <MenuItem
+                key={item.tool}
+                icon={item.icon}
+                hint={hints[item.tool]}
+                letter={hints[item.tool]?.length === 1 ? hints[item.tool] : undefined}
+                onSelect={() => state.onAdd(item.tool)}
+              >
                 {item.label}
               </MenuItem>
             ))}

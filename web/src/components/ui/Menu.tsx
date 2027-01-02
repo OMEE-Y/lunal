@@ -163,9 +163,19 @@ export default function Menu({
       close()
       return
     }
+    const typing = (event.target as HTMLElement).tagName === 'INPUT'
+    if (event.key.length === 1 && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const row = panelRef.current?.querySelector<HTMLElement>(`[data-letter="${CSS.escape(event.key.toUpperCase())}"]:not(:disabled)`)
+      if (row) {
+        // Handled here: the app's own shortcut on that letter doesn't run as well.
+        event.preventDefault()
+        row.click()
+      }
+      return
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
     // Home and End move the caret in a search field.
-    if ((event.key === 'Home' || event.key === 'End') && (event.target as HTMLElement).tagName === 'INPUT') return
+    if ((event.key === 'Home' || event.key === 'End') && typing) return
     event.preventDefault()
     const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])]
     const index = items.indexOf(document.activeElement as HTMLElement)
@@ -232,12 +242,15 @@ export function MenuItem({
   danger = false,
   disabled = false,
   hint,
+  letter,
   keepOpen = false,
   checked,
   children,
 }: {
   icon?: ReactNode
   onSelect: () => void
+  /** Picks the row when typed while the menu is open, in capitals ("T"). */
+  letter?: string
   danger?: boolean
   disabled?: boolean
   /** Doesn't close the menu (a row that opens a sub-list). */
@@ -257,6 +270,7 @@ export function MenuItem({
       type="button"
       role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-checked={checked}
+      data-letter={letter}
       disabled={disabled}
       onMouseEnter={() => ctx.setHovered(key)}
       // Only keyboard focus lights a row: the first row takes focus when a click opens the menu, and shouldn't look pointed at.

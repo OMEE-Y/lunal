@@ -83,29 +83,30 @@ export const COMMANDS = {
   'threads.search': { label: 'Search threads', group: 'Navigation', keys: ['mod+shift+k'], areas: CHAT_AND_APP },
 
   'view.chat': { label: 'Show only the chat', group: 'Task', keys: ['g c'], areas: EVERYWHERE, note: 'In a task' },
-  'view.editor': { label: 'Show editor', group: 'Task', keys: ['g e'], areas: EVERYWHERE, note: 'In a task' },
+  // The panel's tools: one letter each when not typing, then the keys that work while typing too.
+  'view.editor': { label: 'Show editor', group: 'Task', keys: ['e', 'g e'], areas: EVERYWHERE, note: 'In a task' },
   'view.browser': {
     label: 'Show browser',
     group: 'Task',
-    keys: ['g b'],
+    keys: ['b', 'g b'],
     areas: EVERYWHERE,
     note: 'In a task',
   },
-  'view.desktop': { label: 'Show desktop', group: 'Task', keys: ['g d'], areas: EVERYWHERE, note: 'In a task' },
-  'file.quickOpen': { label: 'Go to file', group: 'Task', keys: ['mod+p', 't'], areas: NOT_TERMINAL, note: 'In a task' },
+  'view.desktop': { label: 'Show desktop', group: 'Task', keys: ['d', 'g d'], areas: EVERYWHERE, note: 'In a task' },
+  'file.quickOpen': { label: 'Go to file', group: 'Task', keys: ['mod+p'], areas: NOT_TERMINAL, note: 'In a task' },
 
   'panel.toggle': { label: 'Toggle side panel', group: 'Panels', keys: ['mod+alt+b'], areas: NOT_TERMINAL, note: 'In a task' },
-  'panel.files': { label: 'Show files', group: 'Panels', keys: ['mod+shift+e'], areas: NOT_TERMINAL, note: 'In a task' },
-  'panel.search': { label: 'Search files', group: 'Panels', keys: ['mod+shift+f'], areas: NOT_TERMINAL, note: 'In a task' },
+  'panel.files': { label: 'Show files', group: 'Panels', keys: ['f', 'mod+shift+e'], areas: NOT_TERMINAL, note: 'In a task' },
+  'panel.search': { label: 'Search files', group: 'Panels', keys: ['s', 'mod+shift+f'], areas: NOT_TERMINAL, note: 'In a task' },
   // ⌃⇧G on a Mac too, as VS Code has it: ⌘⇧G is Find Previous (the browser's, the editor's).
   'panel.changes': {
     label: desktop ? 'Show diff' : 'Show changes',
     group: 'Panels',
-    keys: ['ctrl+shift+g'],
+    keys: ['c', 'ctrl+shift+g'],
     areas: NOT_TERMINAL,
     note: 'In a task',
   },
-  'terminal.toggle': { label: 'Toggle terminal', group: 'Panels', keys: ['ctrl+`'], areas: EVERYWHERE, note: 'In a task' },
+  'terminal.toggle': { label: 'Toggle terminal', group: 'Panels', keys: ['t', 'ctrl+`'], areas: EVERYWHERE, note: 'In a task' },
 
   // ⇧Esc as ChatGPT and Gemini have it; / as GitHub's search. The terminal keeps Esc keys.
   'chat.focusComposer': { label: 'Focus message box', group: 'Chat', keys: ['shift+escape', '/'], areas: NOT_TERMINAL },

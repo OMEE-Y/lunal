@@ -23,8 +23,8 @@ const MOD = isMac ? '⌘' : 'Ctrl+'
 
 /** The app's own shortcuts shown here, as the user has them (see lib/shortcuts). */
 const useAppHints = () => ({
-  quickOpen: useShortcutHint('file.quickOpen'),
-  search: useShortcutHint('panel.search'),
+  quickOpen: useShortcutHint('file.quickOpen', { typing: true }),
+  search: useShortcutHint('panel.search', { typing: true }),
   commands: useShortcutHint('editor.commandPalette'),
 })
 
