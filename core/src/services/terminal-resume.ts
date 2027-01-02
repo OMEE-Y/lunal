@@ -76,6 +76,7 @@ export const reopenTerminals = async (userId: string, taskId: string, sandbox: S
       run: command,
       enter: !!command && SERVER.test(command) && !RISKY.test(command),
       waitFor: INSTALL_MARKER,
+      unseen: true,
     }).catch((error: unknown) => console.warn('[terminal] reopen failed', terminal.id, error instanceof Error ? error.message : error))
   }
 }
@@ -130,6 +131,7 @@ export const runStartScripts = async (userId: string, taskId: string, sandbox: S
       kind: 'start',
       run,
       waitFor: INSTALL_MARKER,
+      unseen: true,
       once: true,
     }).catch((error: unknown) =>
       console.warn('[terminal] start script failed', taskId, step.key, error instanceof Error ? error.message : error),
