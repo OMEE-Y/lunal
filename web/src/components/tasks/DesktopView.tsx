@@ -331,7 +331,7 @@ export default function DesktopView({
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <div className="flex h-11 shrink-0 items-center gap-0.5 bg-background px-1.5">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 bg-background px-1.5">
         {/* For screen readers only: on screen, the view itself shows it. */}
         <span role="status" className="sr-only">
           Desktop: {label}
