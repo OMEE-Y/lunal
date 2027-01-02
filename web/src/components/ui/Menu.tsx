@@ -37,7 +37,8 @@ export interface MenuTriggerProps {
   'aria-controls': string
 }
 
-type Position = { side: 'top' | 'bottom'; y: number; x: number }
+/** `x` is from the window's left (start) or right (end); `otherX` is the same for the other align. */
+type Position = { side: 'top' | 'bottom'; y: number; align: 'start' | 'end'; x: number; otherX: number }
 
 /** Roughly how tall a menu gets; below this much room it opens upward. */
 const FLIP_ROOM = 220
@@ -62,7 +63,8 @@ const onWidthChange = (onChange: () => void) => {
 /**
  * A dropdown: a white panel that scales in from the trigger's corner, with
  * one highlight that glides between rows. It renders over the page (a portal),
- * so scrolling lists never clip it, and opens upward when there's no room below.
+ * so scrolling lists never clip it, and opens upward when there's no room below,
+ * or to the trigger's other side when there's none on its own.
  */
 export default function Menu({
   trigger,
@@ -89,7 +91,7 @@ export default function Menu({
   children: ReactNode
 }) {
   const [open, setOpenState] = useState(false)
-  const [position, setPosition] = useState<Position>({ side, y: 0, x: 0 })
+  const [position, setPosition] = useState<Position>({ side, y: 0, align, x: 0, otherX: 0 })
   const [hovered, setHovered] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -116,20 +118,29 @@ export default function Menu({
     const rect = event.currentTarget.getBoundingClientRect()
     const below = window.innerHeight - rect.bottom
     const opensUp = side === 'top' ? rect.top > FLIP_ROOM || rect.top > below : below < FLIP_ROOM && rect.top > below
+    const fromLeft = Math.max(EDGE, rect.left)
+    const fromRight = Math.max(EDGE, window.innerWidth - rect.right)
     setPosition({
       side: opensUp ? 'top' : 'bottom',
       y: opensUp ? window.innerHeight - rect.top + 6 : rect.bottom + 6,
-      x: Math.max(EDGE, align === 'end' ? window.innerWidth - rect.right : rect.left),
+      align,
+      x: align === 'end' ? fromRight : fromLeft,
+      otherX: align === 'end' ? fromLeft : fromRight,
     })
     setOpen(true)
   }
 
-  // Too wide to fit from the trigger to the window's far edge: it moves over, instead of being squeezed.
+  // Too wide to fit from the trigger to the window's far edge: it opens the other way, or with no room there
+  // either (a phone), moves over instead of being squeezed.
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!open || !panel) return
     const room = Math.max(EDGE, window.innerWidth - EDGE - panel.offsetWidth)
-    setPosition((now) => (now.x > room ? { ...now, x: room } : now))
+    setPosition((now) => {
+      if (now.x <= room) return now
+      if (now.otherX <= room) return { ...now, align: now.align === 'end' ? 'start' : 'end', x: now.otherX, otherX: now.x }
+      return { ...now, x: room }
+    })
   }, [open])
 
   useEffect(() => {
@@ -220,8 +231,8 @@ export default function Menu({
                 style={{
                   position: 'fixed',
                   [position.side === 'top' ? 'bottom' : 'top']: position.y,
-                  [align === 'end' ? 'right' : 'left']: position.x,
-                  transformOrigin: `${position.side} ${align === 'end' ? 'right' : 'left'}`,
+                  [position.align === 'end' ? 'right' : 'left']: position.x,
+                  transformOrigin: `${position.side} ${position.align === 'end' ? 'right' : 'left'}`,
                   // Never wider than the window (a phone). Not clipped: side lists (NestedMenu) sit outside it.
                   maxWidth: `calc(100vw - ${EDGE * 2}px)`,
                   // The height there is for it, for a long list inside to keep to.
