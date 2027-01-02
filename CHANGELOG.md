@@ -13,6 +13,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 - The web app makes a sound when an agent is done (a ting), and another when it needs your input (a double ting), for any of your threads and also while you're on another browser tab. Settings → General → **Agent sounds** turns it off.
 - `lunal-cli login`: Ctrl-C now always cleans up and exits.
 - Replace All edits only the files you confirm and shows which ones it couldn't save. Bulk Git actions handle the selected paths in batches.
+- Menus stay open while an agent is writing, and the sign-in page is smoother.
 
 ## web 0.1.0-beta.44 - 2027-01-01
 

@@ -1,4 +1,6 @@
 import AccountSection from '@/components/settings/AccountSection'
+import EditorSetting from '@/components/settings/EditorSetting'
+import { desktop } from '@/lib/desktop'
 import { SettingsFrame } from '@/components/settings/SettingsFrame'
 import SoundSettings from '@/components/settings/SoundSettings'
 import { BranchSettings, TaskDefaults } from '@/components/settings/settingsParts'
@@ -23,6 +25,7 @@ export default function GeneralSettings() {
           <BranchSettings settings={draft.settings} onChange={draft.change} />
         </>
       )}
+      {desktop && <EditorSetting />}
       <SoundSettings />
       <AccountSection />
     </SettingsFrame>
