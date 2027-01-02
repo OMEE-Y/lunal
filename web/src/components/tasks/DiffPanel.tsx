@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconBranch, IconChevronRight, IconError } from '@/icons'
-import CodeSkeleton from '@/components/tasks/CodeSkeleton'
+import Skeleton from '@/components/ui/Skeleton'
 import { EntryIcon, TreeSkeleton } from '@/components/tasks/fileBits'
 import PanelNote from '@/components/tasks/PanelNote'
 import Button from '@/components/ui/Button'
@@ -118,9 +118,8 @@ function FileChanges({
       </div>
       {open &&
         (loading ? (
-          <div className="h-24 overflow-hidden">
-            <CodeSkeleton />
-          </div>
+          // Where the code starts, under the "Line 12" row, a bar per 20px line.
+          <Skeleton widths={[62, 44, 78]} className="h-24 gap-2.5 overflow-hidden pt-7 pr-2 pl-14" />
         ) : failure ? (
           <Note>{apiErrorMessage(failure, "Couldn't load this file.")}</Note>
         ) : picture ? (

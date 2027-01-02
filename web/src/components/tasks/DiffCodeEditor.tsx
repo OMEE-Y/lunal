@@ -102,7 +102,7 @@ export default function DiffCodeEditor({
           publishStatus(right)
         }
       }}
-      loading={<CodeSkeleton />}
+      loading={<CodeSkeleton split={sideBySide} />}
       options={options}
     />
   )

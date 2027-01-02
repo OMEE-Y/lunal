@@ -121,13 +121,13 @@ export default function DiffViewer({
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
         {loading ? (
-          <CodeSkeleton />
+          <CodeSkeleton split={sideBySide} />
         ) : failure ? (
           <Note>{apiErrorMessage(failure, "Couldn't load the changes.")}</Note>
         ) : unshowable ? (
           <Note>This file is binary or too large to compare here.</Note>
         ) : (
-          <Suspense fallback={<CodeSkeleton />}>
+          <Suspense fallback={<CodeSkeleton split={sideBySide} />}>
             <DiffCodeEditor
               path={path}
               original={left?.content ?? ''}
