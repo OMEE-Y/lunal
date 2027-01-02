@@ -486,7 +486,7 @@ export default function DesktopView({
 }
 
 const TOOLBAR_BUTTON =
-  'flex size-8 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-wash-strong hover:text-foreground disabled:text-fg-faint disabled:hover:bg-transparent aria-pressed:bg-wash-strong aria-pressed:text-foreground [&_svg]:size-[18px]'
+  'flex size-8 shrink-0 items-center justify-center rounded-[6px] text-fg-muted transition-colors hover:bg-wash-strong hover:text-foreground disabled:text-fg-faint disabled:hover:bg-transparent aria-pressed:bg-wash-strong aria-pressed:text-foreground [&_svg]:size-[18px]'
 
 function ToolbarButton({
   label,
