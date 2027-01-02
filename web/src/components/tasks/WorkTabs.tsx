@@ -1,15 +1,50 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useSelectedTabInView } from '@/hooks/useSelectedTabInView'
 import { IconClose, IconGlobe } from '@/icons'
 import { EntryIcon } from '@/components/tasks/fileBits'
 import { cx } from '@/components/ui/cx'
 import type { EditorTabs } from '@/hooks/useEditorTabs'
+import { cutText } from '@/lib/cutText'
 import { parseTarget } from '@/lib/gitStatus'
 
 /*
  * Tabs styled like the chat tabs in the page header: the right panel's own
  * (PanelBar), the editor's open files among them.
  */
+
+/** The widest a tab's name gets. */
+const NAME_PX = 72
+let canvas: CanvasRenderingContext2D | null = null
+
+/** A tab's name, cut short with two dots (CSS only has the three-dot ellipsis). The whole one is the tab's tooltip. */
+function TabName({ text, italic }: { text: string; italic?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [shown, setShown] = useState(text)
+  // Before paint, so the whole name never flashes.
+  useLayoutEffect(() => {
+    let gone = false
+    const cut = () => {
+      canvas ??= document.createElement('canvas').getContext('2d')
+      if (gone || !ref.current || !canvas) return
+      const style = getComputedStyle(ref.current)
+      // Not `style.font`: it's empty when the app's font settings don't fit the shorthand.
+      canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      canvas.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing
+      setShown(cutText(text, NAME_PX, (part) => canvas!.measureText(part).width))
+    }
+    cut()
+    // Measured again in the app's font, if that was still loading.
+    if (document.fonts.status === 'loading') void document.fonts.ready.then(cut)
+    return () => {
+      gone = true
+    }
+  }, [text, italic])
+  return (
+    <span ref={ref} className={cx(italic && 'italic')}>
+      {shown}
+    </span>
+  )
+}
 
 /** One tab, styled like the chat tabs. */
 export function HeaderTab({
@@ -25,7 +60,7 @@ export function HeaderTab({
   ...drag
 }: {
   active: boolean
-  label: ReactNode
+  label: string
   title: string
   icon: ReactNode
   italic?: boolean
@@ -54,12 +89,13 @@ export function HeaderTab({
         type="button"
         role="tab"
         aria-selected={active}
+        aria-label={label}
         title={title}
         onClick={onSelect}
         className="flex h-full items-center gap-1.5 rounded-md pr-7 pl-2 text-[12.5px] font-medium whitespace-nowrap"
       >
         <span className="flex shrink-0 [&>svg]:size-3.5">{icon}</span>
-        <span className={cx('max-w-18 truncate', italic && 'italic')}>{label}</span>
+        <TabName text={label} italic={italic} />
         {extra}
       </button>
       <button
@@ -118,12 +154,7 @@ export function FileTabs({
         icon={<EntryIcon name={name} />}
         italic={tab.preview}
         dirty={tabs.dirty.has(tab.target)}
-        label={
-          <>
-            {name}
-            {side && <span className="font-normal text-fg-subtle">{side}</span>}
-          </>
-        }
+        label={`${name}${side}`}
         extra={
           names.get(name)! > 1 && folder ? <span className="max-w-24 truncate text-[12px] font-normal text-fg-subtle">{folder}</span> : null
         }
