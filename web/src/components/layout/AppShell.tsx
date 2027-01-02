@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { IconMenu, IconPanelLeftClose, IconPanelLeftOpen } from '@/icons'
+import AnnouncementCard from '@/components/layout/AnnouncementCard'
 import StudentDialog from '@/components/billing/StudentDialog'
 import TiunLicenseSync from '@/components/billing/TiunLicenseSync'
 import Sidebar from '@/components/layout/Sidebar'
@@ -283,6 +284,7 @@ export default function AppShell() {
           {collapsed ? <IconPanelLeftOpen /> : <IconPanelLeftClose />}
         </IconButton>
       </div>
+      <AnnouncementCard />
       <StudentDialog />
       <TiunLicenseSync />
       <QuickInputHost />

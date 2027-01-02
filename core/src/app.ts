@@ -9,6 +9,7 @@ import { clerkPartiesFor, isAllowedOrigin } from './lib/origins.js'
 import { adminRoutes } from './admin/index.js'
 import { bodyLimitFor, configBodyLimitFor, FILE_LIMIT, JSON_LIMIT, PROMPT_LIMIT } from './middleware/body-limit.js'
 import { errorHandler, notFound } from './middleware/error.js'
+import { announcementsRouter } from './routes/announcements.js'
 import { authRouter } from './routes/auth.js'
 import { catalogRouter } from './routes/catalog.js'
 import { credentialsRouter } from './routes/credentials.js'
@@ -110,6 +111,7 @@ app.use('/api/environments', environmentsRouter)
 app.use('/api/feedback', feedbackRouter)
 app.use('/api/billing', billingRouter)
 app.use('/api/student', studentRouter)
+app.use('/api/announcements', announcementsRouter)
 
 app.use(notFound)
 app.use(errorHandler)

@@ -115,7 +115,7 @@ export default function ToastHost() {
   return createPortal(
     <ol
       aria-label="Notifications"
-      className="pointer-events-none fixed right-4 bottom-4 z-[9999] flex w-[min(340px,calc(100vw-2rem))] flex-col items-end gap-2"
+      className="pointer-events-none fixed right-4 bottom-[calc(1rem+var(--announcement-room,0px))] z-[9999] flex w-[min(340px,calc(100vw-2rem))] flex-col items-end gap-2"
     >
       <AnimatePresence initial={false}>
         {items.map((item) => (
