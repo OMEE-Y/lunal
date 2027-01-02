@@ -57,7 +57,7 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
         add={
           <Menu
             align="start"
-            width="w-56"
+            width="w-40"
             className="shrink-0"
             trigger={(props) => (
               <IconButton {...props} label="Open in the panel" size="xs">
