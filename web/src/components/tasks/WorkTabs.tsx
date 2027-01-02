@@ -13,7 +13,7 @@ import { parseTarget } from '@/lib/gitStatus'
 
 /** The open files' row, under the panel's header. */
 export function FileTabsRow({ children }: { children: ReactNode }) {
-  return <div className="flex h-10 shrink-0 items-center border-b border-border px-1.5">{children}</div>
+  return <div className="flex h-9 shrink-0 items-center border-b border-border px-1.5">{children}</div>
 }
 
 /** One tab, styled like the chat tabs. */
@@ -51,7 +51,7 @@ export function HeaderTab({
       // Middle click closes.
       onAuxClick={(event) => event.button === 1 && onClose()}
       className={cx(
-        'group relative flex h-8 shrink-0 items-center rounded-lg transition-colors duration-150',
+        'group relative flex h-7 shrink-0 items-center rounded-md transition-colors duration-150',
         active ? 'bg-wash-strong text-foreground' : 'text-fg-muted hover:bg-wash hover:text-foreground',
       )}
     >
@@ -61,7 +61,7 @@ export function HeaderTab({
         aria-selected={active}
         title={title}
         onClick={onSelect}
-        className="flex h-full items-center gap-2 rounded-lg pr-8 pl-2.5 text-[13.5px] font-medium whitespace-nowrap"
+        className="flex h-full items-center gap-1.5 rounded-md pr-7 pl-2 text-[12.5px] font-medium whitespace-nowrap"
       >
         <span className="flex shrink-0 [&>svg]:size-3.5">{icon}</span>
         <span className={cx('max-w-32 truncate md:max-w-[180px]', italic && 'italic')}>{label}</span>
@@ -73,17 +73,17 @@ export function HeaderTab({
         title="Close"
         onClick={onClose}
         className={cx(
-          'group/close absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md hover:bg-danger-soft hover:text-danger',
+          'group/close absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded-[5px] hover:bg-danger-soft hover:text-danger',
           dirty || active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
         )}
       >
         {dirty ? (
           <>
             <span className="size-2 rounded-full bg-foreground group-hover/close:hidden" />
-            <IconClose className="hidden size-3.5 group-hover/close:block" />
+            <IconClose className="hidden size-3 group-hover/close:block" />
           </>
         ) : (
-          <IconClose className="size-3.5" />
+          <IconClose className="size-3" />
         )}
       </button>
     </div>

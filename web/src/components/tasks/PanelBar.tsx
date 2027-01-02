@@ -49,7 +49,7 @@ export function PanelBar({ state, children }: { state: PanelTabsState; children:
   const hints = useHints()
   const { tabs, tool, pages, activePage } = state
   return (
-    <div data-titlebar className="@container flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
+    <div data-titlebar className="@container flex h-11 shrink-0 items-center gap-1 px-2 pt-1">
       <TabStrip
         label="Panel"
         selected={tool === 'browser' ? activePage : tool}
@@ -59,7 +59,7 @@ export function PanelBar({ state, children }: { state: PanelTabsState; children:
             width="w-56"
             className="shrink-0"
             trigger={(props) => (
-              <IconButton {...props} label="Open in the panel" size="sm">
+              <IconButton {...props} label="Open in the panel" size="xs">
                 <IconAdd />
               </IconButton>
             )}
