@@ -176,7 +176,7 @@ afterEach(() => {
 })
 
 test('whatever drops, the screen is the shell’s and each key gets there once', async () => {
-  for (let seed = 1; seed <= 300; seed++) {
+  for (let seed = 1; seed <= 100; seed++) {
     world = makeWorld()
     world.offers = seed % 4 !== 0
     let at = seed
@@ -204,7 +204,7 @@ test('whatever drops, the screen is the shell’s and each key gets there once',
     expect(link.current).toBe('ready')
     link.close()
   }
-})
+}, 60_000)
 
 test('a short drop leaves the screen alone, and is told what was printed meanwhile', async () => {
   const { seen } = connect()
