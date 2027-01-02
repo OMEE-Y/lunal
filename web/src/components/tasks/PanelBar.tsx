@@ -95,7 +95,7 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
             small
             className="shrink-0"
             trigger={(props) => (
-              <IconButton {...props} label="Open in the panel" size="xs">
+              <IconButton {...props} label="Open in the panel" size="xs" className="[--h:24px]">
                 <IconAdd />
               </IconButton>
             )}
@@ -156,8 +156,8 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
         })}
       </TabStrip>
       <span className="flex-1" />
-      {/* Close together: 28px each, with nothing between. */}
-      <div className="mr-0.5 flex shrink-0 items-center [&>.btn-icon]:[--h:28px]">
+      {/* Close together: 24px each, with nothing between. */}
+      <div className="mr-1 flex shrink-0 items-center [&>.btn-icon]:[--h:24px]">
         {/* On a phone it always has the whole screen. */}
         <IconButton
           label={state.full ? 'Exit full screen' : 'Full screen'}
