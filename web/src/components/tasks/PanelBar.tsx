@@ -5,8 +5,8 @@ import {
   IconCode,
   IconDesktop,
   IconFolder,
-  IconFullScreen,
-  IconFullScreenExit,
+  IconExpand,
+  IconContract,
   IconGlobe,
   IconPanelRightClose,
   IconSearch,
@@ -164,7 +164,7 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
           onClick={() => state.onFullChange(!state.full)}
           className="hidden shrink-0 sm:inline-flex"
         >
-          {state.full ? <IconFullScreenExit /> : <IconFullScreen />}
+          {state.full ? <IconContract /> : <IconExpand />}
         </IconButton>
         {children}
         {/* Where the task header's button that opened it was. */}
