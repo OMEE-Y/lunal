@@ -62,6 +62,7 @@ type Head =
   | { type: 'output'; id: string; at: number }
   | { type: 'screen'; id: string; tag: string; state: object | null }
   | { type: 'exit'; id: string; code: number | null }
+  | { type: 'busy' }
 
 const NOTHING = new Uint8Array()
 
@@ -136,6 +137,7 @@ export const serveShells = (path: string, makeShells: (events: ShellEvents) => S
       tellAll(encodeFrame({ type: 'exit', id, code }))
       rest()
     },
+    busy: () => tellAll(encodeFrame({ type: 'busy' })),
   })
 
   const server = createServer((socket) => {
@@ -425,6 +427,8 @@ export class HostedShells implements ShellHost {
       case 'exit':
         this.shells.delete(head.id)
         return this.events.exit(head.id, head.code)
+      case 'busy':
+        return this.events.busy()
       case 'answer': {
         const asker = this.waiting.get(head.n)
         this.waiting.delete(head.n)

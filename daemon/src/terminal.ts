@@ -65,6 +65,7 @@ const shells = makeShells({
     audiences.delete(id)
     core?.emit('terminal.exit', { id, code })
   },
+  busy: () => void core?.emit('terminal.busy', {}),
 })
 
 /** Asks for a shell's screen. `answer` runs in its place among the output: nothing printed after it has been passed on yet. */

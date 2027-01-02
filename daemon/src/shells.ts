@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { TerminalInfo, TerminalPlace, TerminalState } from '@lunal/shared'
+import { isServerCommand, type TerminalInfo, type TerminalPlace, type TerminalState } from '@lunal/shared'
 import type { Subprocess } from 'bun'
 import { MethodError } from './rpc.ts'
 import type { ShellHost } from './shell-host.ts'
@@ -32,6 +32,12 @@ const WAIT_FOR_MAX_MS = 20 * 60_000
 const FLUSH_MS = 5
 /** …or straight away once this much is waiting. */
 const MAX_BATCH_BYTES = 64 * 1024
+/** How often it's looked whether a command is at work. */
+const BUSY_EVERY_MS = 60_000
+/** One that has printed nothing for this long isn't, as far as anyone can tell (an editor, an agent waiting for an answer). */
+const SILENT_MS = 10 * 60_000
+/** One nobody has typed in for this long doesn't count: left behind, it would keep its sandbox up for good. */
+const BUSY_MAX_MS = 2 * 60 * 60_000
 /** Browsers whose last keystrokes are remembered, per shell. */
 const MAX_TYPISTS = 16
 
@@ -69,7 +75,20 @@ export interface ShellEvents {
   /** The answer to `sync`, in its place among the output: all before it is in it, all after follows. Null: no such shell. */
   screen(id: string, tag: string, state: (TerminalState & { data: Uint8Array }) | null): void
   exit(id: string, code: number | null): void
+  /** A command someone started is at work in some shell: said about once a minute while it is. */
+  busy(): void
 }
+
+/** Whether a command is at work that its sandbox should stay up for: a build or a test run, not a server left running. */
+export const isAtWork = (
+  { kind, command, typedAt, printedAt }: { kind: string | null; command: string | null; typedAt: number; printedAt: number },
+  now = Date.now(),
+) =>
+  kind !== 'start' &&
+  !!command &&
+  !isServerCommand(command) &&
+  now - typedAt < BUSY_MAX_MS &&
+  now - Math.max(typedAt, printedAt) < SILENT_MS
 
 interface Session {
   proc: Subprocess
@@ -77,6 +96,8 @@ interface Session {
   screen: ShellScreen
   /** When it last printed something. */
   printedAt: number
+  /** When someone, or an agent, last typed in it. */
+  typedAt: number
   /** What core opened it as ('start' for an environment's start script), if anything. */
   kind: string | null
   /** The last keystrokes each browser had numbered that got here. */
@@ -168,7 +189,12 @@ export class Shells implements ShellHost {
   /** Every id ever opened here. */
   private readonly opened = new Set<string>()
 
-  constructor(private readonly events: ShellEvents) {}
+  constructor(private readonly events: ShellEvents) {
+    setInterval(() => {
+      const busy = [...this.sessions].some(([id, session]) => isAtWork({ ...session, command: readNote(id, 'cmd') }))
+      if (busy) this.events.busy()
+    }, BUSY_EVERY_MS).unref()
+  }
 
   async open(params: OpenShell): Promise<{ pid: number | null; skipped?: boolean }> {
     const { id, cols, rows, run } = params
@@ -197,6 +223,7 @@ export class Shells implements ShellHost {
       terminal: proc.terminal!,
       screen,
       printedAt: 0,
+      typedAt: 0,
       kind: params.kind,
       typed: new Map(),
       waiting: [],
@@ -246,6 +273,7 @@ export class Shells implements ShellHost {
       typed.set(from.client, from.n)
       if (typed.size > MAX_TYPISTS) typed.delete(typed.keys().next().value!)
     }
+    session.typedAt = Date.now()
     session.terminal.write(data)
   }
 
@@ -299,7 +327,7 @@ export class Shells implements ShellHost {
   async typeAndWait(id: string, data: string) {
     const session = this.sessions.get(id)
     if (!session) return false
-    const typedAt = Date.now()
+    const typedAt = (session.typedAt = Date.now())
     session.terminal.write(data)
     do await sleep(50)
     while (Date.now() - Math.max(typedAt, session.printedAt) < QUIET_MS && Date.now() - typedAt < ANSWER_MAX_MS)

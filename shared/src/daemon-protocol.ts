@@ -356,6 +356,8 @@ export interface DaemonEvents {
   'terminal.direct': { id: string }
   /** Someone is typing in a shell connected straight to the daemon (at most every so often): the sandbox is in use. */
   'terminal.active': { id: string }
+  /** A command is at work in some shell (about once a minute while it is): the sandbox is in use, though nobody types. */
+  'terminal.busy': Record<string, never>
   /** Someone is using the desktop on a stream straight from the daemon (at most every so often): the sandbox is in use. */
   'desktop.active': Record<string, never>
   /** A piece of an `http.request` response's body, base64. */

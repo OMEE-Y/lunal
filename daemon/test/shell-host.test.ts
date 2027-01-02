@@ -70,6 +70,7 @@ const daemon = () => {
       output: (id, data, at) => void heard.push(`${id} ${at} ${textOf(data)}`),
       screen: (id, tag, state) => void heard.push(`${id} ${tag} ${state ? `= ${textOf(state.data)}` : 'none'}`),
       exit: (id, code) => void heard.push(`${id} ended ${code}`),
+      busy: () => void heard.push('busy'),
     },
     serve,
   )
