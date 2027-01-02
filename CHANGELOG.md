@@ -9,7 +9,13 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+## web 0.1.0-beta.47 - 2027-01-02
+
+### Security and stability fixes
+
+- Security and stability fixes across previews, sandboxes and accounts. If you host Lunal yourself, update to this version.
 - When the agent asks for permission, Enter and Esc answer it only while you're at its chat and can see the card. With a button focused, Enter presses that button.
+- Deleting your account also cleans up its sandboxes, files and GitHub access when a provider is briefly down.
 
 ## web 0.1.0-beta.46 - 2027-01-02
 
