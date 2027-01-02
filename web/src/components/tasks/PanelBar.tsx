@@ -156,19 +156,22 @@ export function PanelBar({ state, onClose, children }: { state: PanelTabsState; 
         })}
       </TabStrip>
       <span className="flex-1" />
-      {/* On a phone it always has the whole screen. */}
-      <IconButton
-        label={state.full ? 'Exit full screen' : 'Full screen'}
-        onClick={() => state.onFullChange(!state.full)}
-        className="hidden shrink-0 sm:inline-flex"
-      >
-        {state.full ? <IconFullScreenExit /> : <IconFullScreen />}
-      </IconButton>
-      {children}
-      {/* Where the task header's button that opened it was. */}
-      <IconButton label="Close panel (terminals keep running)" shortcut={closeHint} onClick={onClose} className="shrink-0">
-        <IconPanelRightClose />
-      </IconButton>
+      {/* Close together: 28px each, with nothing between. */}
+      <div className="mr-0.5 flex shrink-0 items-center [&>.btn-icon]:[--h:28px]">
+        {/* On a phone it always has the whole screen. */}
+        <IconButton
+          label={state.full ? 'Exit full screen' : 'Full screen'}
+          onClick={() => state.onFullChange(!state.full)}
+          className="hidden shrink-0 sm:inline-flex"
+        >
+          {state.full ? <IconFullScreenExit /> : <IconFullScreen />}
+        </IconButton>
+        {children}
+        {/* Where the task header's button that opened it was. */}
+        <IconButton label="Close panel (terminals keep running)" shortcut={closeHint} onClick={onClose} className="shrink-0">
+          <IconPanelRightClose />
+        </IconButton>
+      </div>
     </div>
   )
 }
