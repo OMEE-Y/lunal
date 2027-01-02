@@ -57,8 +57,11 @@ export const firstTerminals = (taskId: string): SavedTerminals => {
   return addTerminal(null)
 }
 
-/** Shells whose tab was closed on purpose: their sessions end them as they go, instead of just detaching. */
+/** Shells whose tab was closed on purpose: one still on its way out doesn't get a tab again. */
 export const killed = new Set<string>()
+
+/** The terminals connected from here, by shell (lib/terminalPool, which loads with the first one). `end` is false when it couldn't say so. */
+export const sessions = new Map<string, { end(): boolean }>()
 
 /** ws(s)://…/api/tasks/:id/terminal, from the same base the REST client uses. */
 export const terminalUrl = (taskId: string) => {
@@ -67,8 +70,14 @@ export const terminalUrl = (taskId: string) => {
   return `${absolute.replace(/^http/, 'ws').replace(/\/$/, '')}/tasks/${taskId}/terminal`
 }
 
-/** Ends a shell no session here is attached to (its tab closed before it was shown). */
-export const endShell = (taskId: string, sid: string) => {
+/** Ends a shell, whose tab was closed. `running`: its task has a sandbox it may be in. */
+export const endShell = (taskId: string, sid: string, running: boolean) => {
+  killed.add(sid)
+  if (!sessions.get(sid)?.end() && running) endUnattached(taskId, sid)
+}
+
+/** …that isn't connected from here. */
+const endUnattached = (taskId: string, sid: string) => {
   const socket = new WebSocket(terminalUrl(taskId))
   const timer = setTimeout(() => socket.close(), 15_000)
   socket.onopen = async () => {

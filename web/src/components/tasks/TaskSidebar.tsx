@@ -77,8 +77,6 @@ export default function TaskSidebar({
   const listShown = listsFiles(tool) || tool === 'terminal'
   const beside = split && listsFiles(tool)
   const [listWidth, setListWidth] = useState(FILE_LIST.read)
-  /** Bumped to reconnect the terminals (their shells keep running). */
-  const [terminalKey, setTerminalKey] = useState(0)
   /** The file (or diff) open in the editor. */
   const openFile = bar.files.active ? parseTarget(bar.files.active) : null
   const filesKey = taskFilesKey(task.id)
@@ -97,7 +95,8 @@ export default function TaskSidebar({
     (listsFiles(tool) || tool === 'editor')
   /** Reloads what the open tab shows, with the file beside it. Unsaved edits stay. */
   const refresh = () => {
-    if (tool === 'terminal') return setTerminalKey((key) => key + 1)
+    // Dialed again: their shells keep running.
+    if (tool === 'terminal') return void import('@/lib/terminalPool').then(({ restartTerminals }) => restartTerminals(task.id))
     const reload = (queryKey: readonly unknown[]) => void queryClient.invalidateQueries({ queryKey })
     if (openFile && (tool === 'editor' || beside)) {
       reload([...filesKey, 'file', openFile.path])
@@ -165,12 +164,11 @@ export default function TaskSidebar({
             <div className={`min-h-0 flex-1 ${tool === 'terminal' ? '' : 'hidden'}`}>
               <Suspense fallback={<Loading className="h-full" />}>
                 <TerminalPanel
-                  key={terminalKey}
                   taskId={task.id}
                   visible={visible && tool === 'terminal'}
                   terminals={terminals}
                   onAdopt={onAdoptShells}
-                  quiet={terminalQuiet && terminalKey === 0}
+                  quiet={terminalQuiet}
                 />
               </Suspense>
             </div>

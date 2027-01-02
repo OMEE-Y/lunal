@@ -76,7 +76,7 @@ import { parseAddress } from '@/lib/localAddress'
 import { duration } from '@/lib/time'
 import { readSidebarWidth, TASK_SIDEBAR } from '@/lib/sidebarWidth'
 import { listsFiles, NO_PANEL, openedPanel, savedPanel, withoutTool, withTool, type PanelTool, type TaskPanel } from '@/lib/taskPanel'
-import { addTerminal, adoptShells, endShell, firstTerminals, killed, MAX_TERMINALS, withoutTerminal } from '@/lib/terminalTabs'
+import { addTerminal, adoptShells, endShell, firstTerminals, MAX_TERMINALS, withoutTerminal } from '@/lib/terminalTabs'
 import { matches, PHONE } from '@/lib/media'
 import { flushLayout, layoutFor, saveLayout, type SavedPage, type SavedTerminals, type TaskLayout } from '@/lib/taskLayout'
 import { MenuButton, type ShellContext } from '@/components/layout/AppShell'
@@ -226,6 +226,20 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   const [terminalStarted, setTerminalStarted] = useState(terminalShown)
   if (terminalShown && !terminalStarted) setTerminalStarted(true)
   if (terminalShown && !terminals) setTerminals(firstTerminals(task.id))
+  // Connected before they're looked at, once the page has settled: opening one is then instant.
+  const shells = useRef<string[]>([])
+  useEffect(() => {
+    shells.current = terminals?.tabs.map((tab) => tab.sid) ?? []
+  }, [terminals])
+  const hasSandbox = !!task.sandbox
+  useEffect(() => {
+    if (!hasSandbox) return
+    const timer = setTimeout(
+      () => void import('@/lib/terminalPool').then(({ warmTerminals }) => warmTerminals(task.id, shells.current)).catch(() => {}),
+      1000,
+    )
+    return () => clearTimeout(timer)
+  }, [task.id, hasSandbox])
   /** They came back with the page: they don't take the keyboard from the chat. */
   const [terminalQuiet, setTerminalQuiet] = useState(terminalStarted)
   const panelRef = useRef(panel)
@@ -300,9 +314,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   const closeTerminal = (id: number) => {
     const closing = terminals?.tabs.find((tab) => tab.id === id)
     if (!terminals || !closing) return
-    killed.add(closing.sid)
-    // Its session ends it on its way out; there's none until the terminals are first shown.
-    if (!terminalStarted && task.sandbox) endShell(task.id, closing.sid)
+    endShell(task.id, closing.sid, !!task.sandbox)
     const rest = withoutTerminal(terminals, id)
     setTerminals(rest)
     if (rest) return

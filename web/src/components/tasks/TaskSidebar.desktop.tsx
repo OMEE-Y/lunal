@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ComponentProps } from 'react'
+import { lazy, Suspense, type ComponentProps } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { IconReload, IconTerminal } from '@/icons'
 import DiffPanel from '@/components/tasks/DiffPanel'
@@ -31,13 +31,12 @@ export default function TaskSidebar({
   children,
 }: ComponentProps<typeof WebTaskSidebar>) {
   const queryClient = useQueryClient()
-  /** Bumped to reconnect the terminals (their shells keep running). */
-  const [terminalKey, setTerminalKey] = useState(0)
   const terminal = tool === 'terminal'
   const diff = tool === 'changes'
   const fetching = useIsFetching({ queryKey: taskFilesKey(task.id) }) > 0 && !terminal
   const refresh = () => {
-    if (terminal) return setTerminalKey((key) => key + 1)
+    // Dialed again: their shells keep running.
+    if (terminal) return void import('@/lib/terminalPool').then(({ restartTerminals }) => restartTerminals(task.id))
     void queryClient.invalidateQueries({ queryKey: taskFilesKey(task.id) })
     void queryClient.invalidateQueries({ queryKey: taskGitKey(task.id) })
   }
@@ -78,12 +77,11 @@ export default function TaskSidebar({
         <div className={`min-h-0 flex-1 ${terminal ? '' : 'hidden'}`}>
           <Suspense fallback={<Loading className="h-full" />}>
             <TerminalPanel
-              key={terminalKey}
               taskId={task.id}
               visible={visible && terminal}
               terminals={terminals}
               onAdopt={onAdoptShells}
-              quiet={terminalQuiet && terminalKey === 0}
+              quiet={terminalQuiet}
             />
           </Suspense>
         </div>
