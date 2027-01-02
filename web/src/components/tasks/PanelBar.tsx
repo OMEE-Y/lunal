@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { IconAdd, IconBranch, IconCode, IconDesktop, IconFolder, IconGlobe, IconSearch, IconTerminal } from '@/icons'
+import { IconAdd, IconBranch, IconCode, IconDesktop, IconFolder, IconGlobe, IconPanelRightClose, IconSearch, IconTerminal } from '@/icons'
 import { Favicon, HeaderTab, TabStrip } from '@/components/tasks/WorkTabs'
 import { IconButton } from '@/components/ui/Button'
 import Menu, { MenuItem } from '@/components/ui/Menu'
@@ -44,9 +44,10 @@ export interface PanelTabsState {
   onAdd: (tool: PanelTool) => void
 }
 
-/** The panel's header: what's open in it as tabs, the + to open more, then `children` at the right. */
-export function PanelBar({ state, children }: { state: PanelTabsState; children: ReactNode }) {
+/** The panel's header: what's open in it as tabs, the + to open more, then at the right `children` and the button that shuts it. */
+export function PanelBar({ state, onClose, children }: { state: PanelTabsState; onClose: () => void; children: ReactNode }) {
   const hints = useHints()
+  const closeHint = useShortcutHint('panel.toggle')
   const { tabs, tool, pages, activePage } = state
   return (
     <div data-titlebar className="@container flex h-11 shrink-0 items-center gap-1 px-2 pt-1">
@@ -107,6 +108,10 @@ export function PanelBar({ state, children }: { state: PanelTabsState; children:
       </TabStrip>
       <span className="flex-1" />
       {children}
+      {/* Where the task header's button that opened it was. */}
+      <IconButton label="Close panel (terminals keep running)" shortcut={closeHint} onClick={onClose} className="shrink-0">
+        <IconPanelRightClose />
+      </IconButton>
     </div>
   )
 }

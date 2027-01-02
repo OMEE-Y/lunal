@@ -5,16 +5,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import type { FindState } from '@/components/layout/CommandPalette'
 import { clearWordHighlights, highlightWords } from '@/lib/searchHighlight'
-import {
-  IconArchive,
-  IconArrowUpRight,
-  IconChevronRight,
-  IconError,
-  IconPanelRightClose,
-  IconPanelRightOpen,
-  IconPullRequest,
-  IconTerminal,
-} from '@/icons'
+import { IconArchive, IconArrowUpRight, IconChevronRight, IconError, IconPanelRightOpen, IconPullRequest, IconTerminal } from '@/icons'
 import Button, { IconButton } from '@/components/ui/Button'
 import { EmptyState, Notice } from '@/components/ui/Card'
 import CopyButton from '@/components/ui/CopyButton'
@@ -697,7 +688,7 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
               unsavedChat={unsaved}
               indent={sidebarCollapsed}
               panelOpen={panel.open}
-              onTogglePanel={() => setPanel({ open: !panel.open })}
+              onOpenPanel={() => setPanel({ open: true })}
             />
             {task.slackOrigin && (
               <a
@@ -1035,7 +1026,7 @@ function TaskHeader({
   unsavedChat,
   indent,
   panelOpen,
-  onTogglePanel,
+  onOpenPanel,
 }: {
   task: Task
   chatId: string | undefined
@@ -1047,7 +1038,7 @@ function TaskHeader({
   unsavedChat: (chatId: string) => boolean
   indent: boolean
   panelOpen: boolean
-  onTogglePanel: () => void
+  onOpenPanel: () => void
 }) {
   /** Under the title: its repo, if it has one. */
   const from = task.repoFullName || EMPTY_PROJECT
@@ -1132,23 +1123,16 @@ function TaskHeader({
     </>
   )
 
+  // Only while the panel's shut: open, its own button at the window's edge closes it.
   const panelButton = (
     <IconButton
-      label={
-        panelOpen
-          ? 'Close panel (terminals keep running)'
-          : desktop
-            ? 'Diff, desktop and terminals'
-            : 'Files, editor, browser, desktop and terminals'
-      }
+      label={desktop ? 'Diff, desktop and terminals' : 'Files, editor, browser, desktop and terminals'}
       size={compact ? 'md' : 'sm'}
-      onClick={onTogglePanel}
-      aria-expanded={panelOpen}
-      pressed={panelOpen}
+      onClick={onOpenPanel}
       shortcut={panelHint}
-      className="shrink-0"
+      className={cx('shrink-0', panelOpen && 'lg:hidden')}
     >
-      {panelOpen ? <IconPanelRightClose /> : <IconPanelRightOpen />}
+      <IconPanelRightOpen />
     </IconButton>
   )
 

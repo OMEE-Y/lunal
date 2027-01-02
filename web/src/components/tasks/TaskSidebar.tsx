@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
+import { IconReload, IconTerminal } from '@/icons'
 import { PanelBar, PanelStart, type PanelTabsState } from '@/components/tasks/PanelBar'
 import PanelNote from '@/components/tasks/PanelNote'
 import { FileTree } from '@/components/tasks/FileEditor'
@@ -91,17 +91,13 @@ export default function TaskSidebar({
   }
   return (
     <div className="flex h-full flex-col bg-background">
-      <PanelBar state={bar}>
+      <PanelBar state={bar} onClose={onClose}>
         {/* The browser and desktop have their own. */}
         {listShown && (
           <IconButton label={REFRESH_LABEL[tool as SidebarTab]} onClick={refresh} disabled={tool === 'terminal' && !task.sandbox}>
             <IconReload className={fetching ? 'animate-spin' : undefined} />
           </IconButton>
         )}
-        {/* The header's toggle closes it on wide screens; here the panel covers the header. */}
-        <IconButton label="Close panel (terminals keep running)" onClick={onClose} className="lg:hidden">
-          <IconPanelRightClose />
-        </IconButton>
       </PanelBar>
 
       <div className="flex min-h-0 flex-1">

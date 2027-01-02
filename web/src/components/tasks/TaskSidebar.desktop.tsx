@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { IconPanelRightClose, IconReload, IconTerminal } from '@/icons'
+import { IconReload, IconTerminal } from '@/icons'
 import DiffPanel from '@/components/tasks/DiffPanel'
 import OpenInEditor from '@/components/tasks/OpenInEditor'
 import { PanelBar, PanelStart } from '@/components/tasks/PanelBar'
@@ -45,7 +45,7 @@ export default function TaskSidebar({
 
   return (
     <div data-titlebar-cover className="flex h-full flex-col bg-background">
-      <PanelBar state={bar}>
+      <PanelBar state={bar} onClose={onClose}>
         <OpenInEditor task={task} />
         {/* The desktop has its own. */}
         {(diff || terminal) && (
@@ -53,10 +53,6 @@ export default function TaskSidebar({
             <IconReload className={fetching ? 'animate-spin' : undefined} />
           </IconButton>
         )}
-        {/* The header's toggle closes it on wide screens; here the panel covers the header. */}
-        <IconButton label="Close panel (terminals keep running)" onClick={onClose} className="lg:hidden">
-          <IconPanelRightClose />
-        </IconButton>
       </PanelBar>
 
       {!tool && (
