@@ -319,7 +319,6 @@ export default function DesktopView({
   const state = on ? status.state : 'idle'
   const connected = state === 'connected'
   const busy = state === 'starting' || state === 'connecting'
-  const tone = connected ? 'bg-success' : busy ? 'bg-warning animate-pulse' : state === 'closed' ? 'bg-danger' : 'bg-fg-faint'
   const label = connected
     ? `Connected, ${hosted ? 'in the provider’s viewer' : straight ? 'straight from the sandbox' : 'through Lunal'}`
     : state === 'starting'
@@ -333,16 +332,11 @@ export default function DesktopView({
   return (
     <div className="flex h-full flex-col bg-background">
       <div className="flex h-11 shrink-0 items-center gap-0.5 bg-background px-1.5">
-        {/* Just the status dot; its state is in the tooltip. */}
-        <span
-          role="status"
-          aria-label={`Desktop: ${label}`}
-          title={`Desktop: ${label}`}
-          className="ml-1.5 flex size-7 items-center justify-center"
-        >
-          <span className={`size-2 rounded-full ${tone}`} />
+        {/* For screen readers only: on screen, the view itself shows it. */}
+        <span role="status" className="sr-only">
+          Desktop: {label}
         </span>
-        {connected && soon && <span className="text-[12px] text-fg-subtle">Getting a faster screen ready…</span>}
+        {connected && soon && <span className="ml-1.5 text-[12px] text-fg-subtle">Getting a faster screen ready…</span>}
         <span className="flex-1" />
         {connected && (
           <>
