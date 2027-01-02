@@ -143,7 +143,7 @@ export function FileTabs({
   })
 }
 
-/** A row of header tabs, with `add` (a + button) after them. `selected` is kept in sight. */
+/** A row of header tabs, with `add` (a + button) before them. `selected` is kept in sight. */
 export function TabStrip({
   label,
   add,
@@ -159,6 +159,7 @@ export function TabStrip({
   useSelectedTabInView(listRef, selected)
   return (
     <div className="flex min-w-0 items-center gap-1">
+      {add}
       <div
         ref={listRef}
         role="tablist"
@@ -167,7 +168,6 @@ export function TabStrip({
       >
         {children}
       </div>
-      {add}
     </div>
   )
 }

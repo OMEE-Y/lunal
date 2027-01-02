@@ -70,7 +70,7 @@ export interface PanelTabsState {
   onAdd: (tool: PanelTool) => void
 }
 
-/** The panel's header: what's open in it as tabs, the + to open more, then at the right `children` and the button that shuts it. */
+/** The panel's header: the + to open more, what's open in it as tabs, then at the right `children` and the button that shuts it. */
 export function PanelBar({ state, onClose, children }: { state: PanelTabsState; onClose: () => void; children: ReactNode }) {
   const hints = useHints()
   const closeHint = useShortcutHint('panel.toggle')
