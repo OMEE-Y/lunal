@@ -6,6 +6,7 @@ import { Breadcrumbs } from '@/components/tasks/fileBits'
 import { useEditorActions } from '@/components/tasks/editorActions'
 import Button from '@/components/ui/Button'
 import Segmented from '@/components/ui/Segmented'
+import { useFileDraft } from '@/hooks/useFileDraft'
 import { useGitFile, useSaveTaskFile, useTaskFile } from '@/hooks/useTasks'
 import { apiErrorMessage } from '@/lib/apiError'
 import type { DiffSide } from '@/lib/gitStatus'
@@ -42,12 +43,12 @@ export default function DiffViewer({
   const file = useTaskFile(taskId, working ? path : null)
   const save = useSaveTaskFile(taskId)
   const [sideBySide, setSideBySide] = useState(true)
-  const [draft, setDraft] = useState<string | null>(null)
 
   // A deleted file isn't on disk: its new side is empty.
   const gone = working && file.isError && isAxiosError(file.error) && file.error.response?.status === 404
   const right = working ? (gone ? { content: '' } : file.data) : staged.data && { ...staged.data, content: staged.data.content ?? '' }
   const saved = right?.content ?? null
+  const { draft, onEdit, dropDraft } = useFileDraft(saved)
   const dirty = draft !== null && saved !== null && draft !== saved
   const editable = working && !gone && !readOnly
 
@@ -57,7 +58,7 @@ export default function DiffViewer({
     if (!dirty || !editable || save.isPending || draft === null) return
     try {
       await save.mutateAsync({ path, content: draft })
-      setDraft(null)
+      dropDraft()
       toast.success('Saved', { description: path })
     } catch (error) {
       toast.error("Couldn't save", { description: apiErrorMessage(error) })
@@ -85,7 +86,7 @@ export default function DiffViewer({
         <span className="flex-1" />
         {dirty && (
           <>
-            <Button variant="ghost" size="xs" onClick={() => setDraft(null)} disabled={save.isPending}>
+            <Button variant="ghost" size="xs" onClick={() => dropDraft()} disabled={save.isPending}>
               Revert
             </Button>
             <Button variant="primary" size="xs" icon={<IconSave />} onClick={onSave} loading={save.isPending} title="Save (⌘S)">
@@ -130,11 +131,11 @@ export default function DiffViewer({
             <DiffCodeEditor
               path={path}
               original={left?.content ?? ''}
-              modified={saved ?? ''}
+              modified={draft ?? saved ?? ''}
               readOnly={!editable}
               sideBySide={sideBySide}
               active={active}
-              onChange={setDraft}
+              onChange={onEdit}
               onSave={onSave}
             />
           </Suspense>

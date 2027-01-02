@@ -10,6 +10,7 @@ import { cx } from '@/components/ui/cx'
 import { Loading } from '@/components/ui/Spinner'
 import type { OpenOptions } from '@/hooks/useEditorTabs'
 import type { SavedTerminals, SidebarTab } from '@/lib/taskLayout'
+import { parseTarget } from '@/lib/gitStatus'
 import { listsFiles, type PanelTool } from '@/lib/taskPanel'
 import { taskFilesKey, taskGitKey, type Task } from '@/hooks/useTasks'
 
@@ -75,28 +76,48 @@ export default function TaskSidebar({
   const beside = split && listsFiles(tool)
   /** Bumped to reconnect the terminals (their shells keep running). */
   const [terminalKey, setTerminalKey] = useState(0)
+  /** The file (or diff) open in the editor. */
+  const openFile = bar.files.active ? parseTarget(bar.files.active) : null
+  const filesKey = taskFilesKey(task.id)
+  const gitKey = taskGitKey(task.id)
   const fetching =
     useIsFetching({
-      queryKey: tool === 'changes' ? taskGitKey(task.id) : [...taskFilesKey(task.id), tool === 'search' ? 'search' : 'dir'],
-    }) > 0 && tool !== 'terminal'
-  /** Reloads what the open tab shows. */
+      queryKey:
+        tool === 'editor'
+          ? openFile?.diff
+            ? [...gitKey, 'file']
+            : [...filesKey, 'file', openFile?.path]
+          : tool === 'changes'
+            ? gitKey
+            : [...filesKey, tool === 'search' ? 'search' : 'dir'],
+    }) > 0 &&
+    (listsFiles(tool) || tool === 'editor')
+  /** Reloads what the open tab shows, with the file beside it. Unsaved edits stay. */
   const refresh = () => {
     if (tool === 'terminal') return setTerminalKey((key) => key + 1)
-    if (tool === 'search') return void queryClient.invalidateQueries({ queryKey: [...taskFilesKey(task.id), 'search'] })
-    void queryClient.invalidateQueries({ queryKey: [...taskFilesKey(task.id), 'dir'] })
-    if (tool === 'changes') void queryClient.invalidateQueries({ queryKey: taskGitKey(task.id) })
+    const reload = (queryKey: readonly unknown[]) => void queryClient.invalidateQueries({ queryKey })
+    if (openFile && (tool === 'editor' || beside)) {
+      reload([...filesKey, 'file', openFile.path])
+      if (openFile.diff) reload([...gitKey, 'file'])
+    }
+    if (tool === 'search') return reload([...filesKey, 'search'])
+    // With git's mark on each file, the open one's too.
+    reload([...filesKey, 'dir'])
+    if (tool === 'changes') reload(gitKey)
   }
+  /** Something here to reload. */
+  const refreshes = tool === 'editor' ? !!openFile : tool === 'terminal' ? !!task.sandbox : listShown
   return (
     <div className="flex h-full flex-col bg-background">
       <PanelBar state={bar} onClose={onClose}>
-        {/* On every tab, so the buttons stay put. The browser and desktop have their own, and a file has nothing to refresh. */}
+        {/* On every tab, so the buttons stay put. The browser and desktop have their own. */}
         {tool && (
           <IconButton
-            label={listShown ? REFRESH_LABEL[tool as SidebarTab] : 'Refresh'}
+            label={tool === 'editor' ? 'Refresh file' : listShown ? REFRESH_LABEL[tool as SidebarTab] : 'Refresh'}
             onClick={refresh}
-            disabled={!listShown || (tool === 'terminal' && !task.sandbox)}
+            disabled={!refreshes}
           >
-            <IconReload className={fetching && listShown ? 'animate-spin' : undefined} />
+            <IconReload className={fetching ? 'animate-spin' : undefined} />
           </IconButton>
         )}
       </PanelBar>

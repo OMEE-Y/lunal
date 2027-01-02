@@ -10,6 +10,7 @@ import Button from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/Card'
 import Segmented from '@/components/ui/Segmented'
 import { buttonClass } from '@/components/ui/classes'
+import { useFileDraft } from '@/hooks/useFileDraft'
 import { useSaveTaskFile, useTaskFile, type FileContent } from '@/hooks/useTasks'
 import { apiErrorMessage } from '@/lib/apiError'
 import { formatSize } from '@/lib/format'
@@ -65,7 +66,7 @@ export default function FileViewer({
   const canToggle = editable && (file.data!.mime === 'image/svg+xml' || isMarkdown(path))
   const [mode, setMode] = useState<'preview' | 'code'>('preview')
   /** Unsaved edits; null = matches the file. */
-  const [draft, setDraft] = useState<string | null>(null)
+  const { draft, onEdit, dropDraft } = useFileDraft(file.data?.content ?? null)
   const dirty = draft !== null && draft !== file.data?.content
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -82,7 +83,7 @@ export default function FileViewer({
     if (!dirty || readOnly || save.isPending || draft === null) return
     try {
       await save.mutateAsync({ path, content: draft })
-      setDraft(null)
+      dropDraft()
       toast.success('Saved', { description: path })
     } catch (error) {
       toast.error("Couldn't save", { description: apiErrorMessage(error) })
@@ -123,7 +124,7 @@ export default function FileViewer({
         {!editable && <span className="shrink-0 tabular-nums">{formatSize(data.size)}</span>}
         {dirty && (
           <>
-            <Button variant="ghost" size="xs" onClick={() => setDraft(null)} disabled={save.isPending}>
+            <Button variant="ghost" size="xs" onClick={() => dropDraft()} disabled={save.isPending}>
               Revert
             </Button>
             <Button
@@ -170,7 +171,7 @@ export default function FileViewer({
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {editable && view === 'code' ? (
           <Suspense fallback={<CodeSkeleton />}>
-            <CodeEditor path={path} value={text} readOnly={readOnly} active={active} reveal={reveal} onChange={setDraft} onSave={onSave} />
+            <CodeEditor path={path} value={text} readOnly={readOnly} active={active} reveal={reveal} onChange={onEdit} onSave={onSave} />
           </Suspense>
         ) : (
           <Preview data={data} text={text} url={url} path={path} />
