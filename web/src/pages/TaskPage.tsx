@@ -702,14 +702,9 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
   return (
     <OpenInBrowserContext.Provider value={openInBrowser}>
       <TaskFilesContext.Provider value={taskFiles}>
-        <div ref={pageRef} className="relative flex h-full overflow-hidden">
-          <div
-            // Under a full screen panel it keeps its place and width, so coming back finds it as it was
-            // (isolated, or what's raised in it, like the usage gauge, would show over the panel).
-            className={cx('flex min-w-0 flex-1 flex-col', full && 'lg:absolute lg:inset-y-0 lg:left-0 lg:isolate')}
-            style={full ? { right: `min(${sidebarWidth}px, var(--panel-max))` } : undefined}
-            inert={full}
-          >
+        <div ref={pageRef} className="flex h-full overflow-hidden">
+          {/* A full screen panel slides over it, and never moves or resizes it (see the panel's margin). */}
+          <div className="flex min-w-0 flex-1 flex-col" inert={full}>
             <TaskHeader
               task={task}
               chatId={chat?.id}
@@ -927,12 +922,14 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
           Kept mounted while shut, so running shells survive. */}
           <aside
             className={cx(
-              'fixed inset-y-0 right-0 z-40 w-full border-border bg-background duration-300 ease-soft motion-reduce:transition-none sm:max-w-full sm:shadow-popover lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none',
+              'fixed inset-y-0 right-0 z-40 w-full border-border bg-background duration-300 ease-soft motion-reduce:transition-none sm:max-w-full sm:shadow-popover lg:relative lg:inset-auto lg:z-25 lg:shrink-0 lg:translate-x-0 lg:shadow-none',
+              // (On wide screens it's over the chat's raised bits, z-20 at most, and under the shell's Show sidebar button, z-30.)
+              // Full screen, what it gains in width it takes back in margin, in step: to the chat it's as wide as before, all the way.
               full
-                ? 'sm:w-full lg:ml-auto lg:[--panel-width:100%]'
+                ? 'sm:w-full lg:ml-[calc(min(var(--sidebar-width),var(--panel-max))-100%)] lg:[--panel-width:100%]'
                 : 'sm:w-(--sidebar-width) lg:[--panel-width:min(var(--sidebar-width),var(--panel-max))]',
               // Only opening and closing slide. `transition-none`, not just no transition class: the duration alone animates everything.
-              resizing ? 'transition-none' : 'transition-[translate,width,visibility]',
+              resizing ? 'transition-none' : 'transition-[translate,width,margin,visibility]',
               panel.open ? cx('lg:w-(--panel-width)', !full && 'border-l') : 'invisible translate-x-full lg:w-0',
             )}
             style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
@@ -943,8 +940,8 @@ function TaskView({ task, saved, requestLink }: { task: Task; saved: TaskLayout 
             }}
           >
             {(panelContent || keepPanel) && (
-              // Its own width, so sliding clips it instead of squeezing it.
-              <div ref={measurePanel} className="relative h-full lg:w-(--panel-width)">
+              // Its own width, so sliding clips it instead of squeezing it (at the right, where it stays as full screen ends).
+              <div ref={measurePanel} className="relative ml-auto h-full lg:w-(--panel-width)">
                 {!full && <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} onDragChange={setResizing} />}
                 <TaskSidebar
                   task={task}
