@@ -89,10 +89,14 @@ export default function TaskSidebar({
   return (
     <div className="flex h-full flex-col bg-background">
       <PanelBar state={bar} onClose={onClose}>
-        {/* The browser and desktop have their own. */}
-        {listShown && (
-          <IconButton label={REFRESH_LABEL[tool as SidebarTab]} onClick={refresh} disabled={tool === 'terminal' && !task.sandbox}>
-            <IconReload className={fetching ? 'animate-spin' : undefined} />
+        {/* The browser and desktop have their own. The editor has nothing to refresh: it's there so the buttons stay put. */}
+        {(listShown || tool === 'editor') && (
+          <IconButton
+            label={tool === 'editor' ? 'Refresh' : REFRESH_LABEL[tool as SidebarTab]}
+            onClick={refresh}
+            disabled={tool === 'editor' || (tool === 'terminal' && !task.sandbox)}
+          >
+            <IconReload className={fetching && listShown ? 'animate-spin' : undefined} />
           </IconButton>
         )}
       </PanelBar>
