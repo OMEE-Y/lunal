@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { TerminalInfo, TerminalPlace, TerminalState } from '@lunal/shared'
 import type { Subprocess } from 'bun'
 import { MethodError } from './rpc.ts'
+import type { ShellHost } from './shell-host.ts'
 import { ShellScreen } from './shell-screen.ts'
 import { WINDOWS } from './windows.ts'
 
@@ -162,16 +163,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const QUIET_MS = 400
 const ANSWER_MAX_MS = 3_000
 
-export class Shells {
+export class Shells implements ShellHost {
   private readonly sessions = new Map<string, Session>()
   /** Every id ever opened here. */
   private readonly opened = new Set<string>()
 
   constructor(private readonly events: ShellEvents) {}
-
-  has(id: string) {
-    return this.sessions.has(id)
-  }
 
   async open(params: OpenShell): Promise<{ pid: number | null; skipped?: boolean }> {
     const { id, cols, rows, run } = params

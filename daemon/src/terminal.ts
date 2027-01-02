@@ -1,12 +1,13 @@
 import type { TerminalPlace } from '@lunal/shared'
 import * as p from './params.ts'
 import { MethodError, type Rpc } from './rpc.ts'
-import { Shells, type ShellEvents, type SyncShell } from './shells.ts'
+import { makeShells } from './shell-host.ts'
+import type { ShellEvents, SyncShell } from './shells.ts'
 
 /*
- * The shells (shells.ts), for core and for browsers. Output goes to core as
- * `terminal.data` events, keystrokes come back as `terminal.input`
- * notifications. A shell outlives the link to core: a blip, a core restart or
+ * The shells (shells.ts, in a process of their own: shell-host.ts), for core
+ * and for browsers. Output goes to core as `terminal.data` events, keystrokes
+ * come back as `terminal.input` notifications. A shell outlives the link to core: a blip, a core restart or
  * the sandbox pausing doesn't end it (a dev server in it keeps running). Core
  * picks it back up with `terminal.attach`, which brings a browser up to date
  * from where it was (shared/src/terminal-stream.ts). Shells core never comes
@@ -48,7 +49,7 @@ let core: Rpc | null = null
 const asked = new Map<string, (state: ShellState | null) => void>()
 let tags = 0
 
-const shells = new Shells({
+const shells = makeShells({
   output: (id, data) => {
     const audience = audiences.get(id)
     if (audience?.core !== false) core?.emitTerminalData(id, data)
@@ -154,6 +155,10 @@ const syncParams = (params: Record<string, unknown>): (SyncShell & { tag: string
 
 export const registerTerminal = (rpc: Rpc) => {
   core = rpc
+  // Shells from before this daemon was started: nobody is looking at them until core says so.
+  void shells.adopt?.().then((ids) => {
+    for (const id of ids) if (!audiences.has(id)) audienceOf(id).core = false
+  })
 
   /** Brings core's browser up to date: `terminal.screen`, then the output that follows. */
   const show = (id: string, { tag, ...params }: SyncShell & { tag: string }) =>
@@ -171,24 +176,27 @@ export const registerTerminal = (rpc: Rpc) => {
     const params = p.object(raw)
     const id = p.frameId(params)
     const shown = syncParams(params)
-    // One that's there is picked up.
-    if (shown && shells.has(id)) {
-      await show(id, { ...shown, size: size(params) })
-      return { pid: null }
-    }
     const history = p.optionalString(params, 'history', 256 * 1024)
-    const opened = await shells.open({
-      id,
-      ...size(params),
-      cwd: p.optionalPath(params, 'cwd'),
-      env: p.env(params),
-      kind: p.optionalString(params, 'kind', 32) ?? null,
-      history: history ? new Uint8Array(Buffer.from(history, 'base64')) : undefined,
-      run: p.optionalString(params, 'run', 16 * 1024),
-      enter: params.enter !== false,
-      waitFor: p.optionalPath(params, 'waitFor'),
-      once: params.once === true,
-    })
+    const opened = await shells
+      .open({
+        id,
+        ...size(params),
+        cwd: p.optionalPath(params, 'cwd'),
+        env: p.env(params),
+        kind: p.optionalString(params, 'kind', 32) ?? null,
+        history: history ? new Uint8Array(Buffer.from(history, 'base64')) : undefined,
+        run: p.optionalString(params, 'run', 16 * 1024),
+        enter: params.enter !== false,
+        waitFor: p.optionalPath(params, 'waitFor'),
+        once: params.once === true,
+      })
+      .catch(async (error: unknown) => {
+        if (!shown || !(error instanceof MethodError) || error.code !== 'exists') throw error
+        // It's there already: picked up.
+        await show(id, { ...shown, size: size(params) })
+        return null
+      })
+    if (!opened) return { pid: null }
     if (opened.skipped) return opened
     if (shown) await show(id, shown)
     else if (params.unseen === true && !audiences.has(id)) audienceOf(id).core = false
