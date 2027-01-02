@@ -8,6 +8,7 @@ vi.mock('../src/middleware/auth.js', () => ({
     req.user = { id: 'u1', clerkId: 'clerk_1', firstName: 'Old' }
     next()
   },
+  requireBrowser: (_req: unknown, _res: unknown, next: () => void) => next(),
 }))
 vi.mock('../src/services/user-service.js', () => ({
   syncUserFromClerk: async (clerkId: string) => {

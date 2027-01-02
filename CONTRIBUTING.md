@@ -21,7 +21,7 @@ For anything bigger than a small fix, please [open an issue](https://github.com/
 | `core/`   | The API server (Express, Prisma, Postgres) on `localhost:4000`. Starts sandboxes and talks to their daemons. | Node |
 | `daemon/` | Runs inside each sandbox: drives the coding agents, terminals and files for core.              | Bun                  |
 | `shared/` | Types and protocol code shared by web, core and the daemon (`@lunal/shared`).                  | Anywhere             |
-| `cli/`    | `lunal-cli` on npm: signs agents in with your own plans.                                       | Node                 |
+| `cli/`    | `lunal-cli` on npm: `lunal` opens the app in a terminal; signs agents in with your own plans. | Node                 |
 | `landing/`| The website, lunal.cloud (Astro).                                                              | Cloudflare           |
 | `mobile/` | The mobile app (Expo, React Native). Start it with `pnpm dev:mobile`.                          | iOS and Android      |
 | `desktop/`| The desktop app: `web/` in Electron. Start it with `pnpm dev:desktop`, beside `pnpm dev`.      | macOS, Windows and Linux |

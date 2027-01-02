@@ -301,6 +301,19 @@ What the app actually does. Where these differ from the general notes below, **t
 
 ---
 
+### The terminal app (`lunal`)
+
+- **It opens at once** on a new task: the last lists are kept on the computer and shown while new ones load. Not signed in, it shows a code and opens `/cli` in the browser, then goes straight in.
+- **Text keeps the terminal's own colors**, so it reads on any theme. Lunal adds its pink (keys, marks, the focused box's border), washes behind your messages, the chosen row and diff lines, and green, yellow, red and blue for what they mean. It asks the terminal if its background is light or dark. `NO_COLOR` turns all of it off.
+- **Layout:** threads at the left (32 columns, from 96 wide, ctrl+b hides them; narrower, tab opens them as a list), the screen beside them, and one line at the bottom with the keys that work here (the key in pink, what it does dim), or a short note in its place.
+- **The message box** is rounded, with what the task runs with in one dim row under it (↓ goes there, or click). `/` lists Lunal's commands then the agent's, `@` the sandbox's files. ctrl+k lists everything, with threads.
+- **A finished reply** is "Worked for 1m 30s · 4 steps ▸" then the answer; ctrl+o or a click unfolds the steps. At work, the latest steps show with the end of their output.
+- **A question from the agent** is a yellow-bordered card over the box: numbered answers, Enter or the number. Keys answer it only after half a second and with the box empty, so typing never allows something by accident.
+- **What can't be undone asks first**, with Cancel chosen.
+- **A task's terminal takes the whole window**, byte for byte; ctrl+] comes back and leaves it running.
+- **What a terminal can't show** (the desktop, GitHub's permissions, paying, your picture) opens in the browser, or shows its address over SSH.
+- **Nothing from an agent, a file or a thread reaches the terminal raw:** control codes are taken out (`cli/src/tui/text.ts`).
+
 ## 1. The look in one paragraph
 
 Calm, neutral and precise. Almost everything is grayscale: near-black ink on white cards that sit inside soft gray trays. Color is used only for meaning (status, accents, the one thing that needs you). Type is small (12.5–14px), set in Inter at weight 500 for anything that labels and 400 for body. Edges are **half-pixel hairlines** (`0.5px`, one device pixel on retina) drawn as **ring shadows** (`0 0 0 0.5px`), not CSS borders; never 1px or thicker. Corners are rounded and nest (outer radius = inner radius + padding), kept a little tight (see 2.4). Motion is constant but tiny: one soft "ease-out-expo" curve, 140–260ms, content that **blurs in**, highlights that **glide**, checks that **draw themselves**, numbers that **roll**. Every component has a matching dark theme.

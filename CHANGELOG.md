@@ -9,6 +9,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- **Lunal in your terminal.** `npm install -g lunal-cli`, then type `lunal`: start tasks, follow and steer agents as they work, answer what they ask, review and commit changes, browse and edit files in your own editor, open a live terminal in the sandbox, and manage agents, sandboxes, environments and settings. Ctrl+K has everything. You sign in by approving a code in your browser; Settings → Account lists the terminals you're signed in on.
 - Settings → **Account**: change your name, picture, email and password. Deleting your account is there now too.
 - What's new shows as a small card in the corner of the web app, once in a while and gone for good when you close it. First up: Lunal on iPhone, with a code to scan.
 - New sandbox provider: Cubicle. Its sandboxes are virtual machines in Europe with Docker inside, which pause with their memory when idle and resume on use. Sizes your plan doesn't include are locked.
