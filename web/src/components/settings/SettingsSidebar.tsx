@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-// Not in the Jiggicons this project has (keyboard is in the paid set).
-import { LuKeyboard as IconKeyboard } from 'react-icons/lu'
+// Not in the Jiggicons this project has (both are in the paid set).
+import { LuKeyboard as IconKeyboard, LuUser as IconUser } from 'react-icons/lu'
 import {
   IconArrowRight,
   IconBot,
@@ -26,7 +26,14 @@ export const SETTINGS_PAGES = [
     to: '/settings',
     label: 'General',
     icon: IconSettings,
-    keywords: 'defaults new task harness model effort sounds notifications delete account',
+    keywords: 'defaults new task harness model effort sounds notifications',
+  },
+  {
+    group: null,
+    to: '/settings/account',
+    label: 'Account',
+    icon: IconUser,
+    keywords: 'profile name picture photo avatar email password sign in delete account',
   },
   {
     group: null,

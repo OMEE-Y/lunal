@@ -31,6 +31,7 @@ import {
   IconUnarchive,
   IconUnpin,
 } from '@/icons'
+import Avatar from '@/components/ui/Avatar'
 import Button, { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import Dialog from '@/components/ui/Dialog'
@@ -946,13 +947,7 @@ export function UserRow() {
             {...props}
             className="flex h-10 w-full items-center gap-2.5 rounded-[6px] px-1.5 text-left transition-colors hover:bg-wash aria-expanded:bg-wash"
           >
-            {user.imageUrl ? (
-              <img src={user.imageUrl} alt="" className="size-7 shrink-0 rounded-[6px] shadow-control" />
-            ) : (
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-muted text-[12px] font-medium">
-                {name[0]?.toUpperCase()}
-              </span>
-            )}
+            <Avatar src={user.imageUrl} name={name} className="size-7 rounded-[6px] text-[12px]" />
             <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{name}</span>
             <IconChevronUpDown className="size-3.5 shrink-0 text-fg-subtle" />
           </button>

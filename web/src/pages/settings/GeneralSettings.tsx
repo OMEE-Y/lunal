@@ -1,4 +1,3 @@
-import AccountSection from '@/components/settings/AccountSection'
 import EditorSetting from '@/components/settings/EditorSetting'
 import { desktop } from '@/lib/desktop'
 import { SettingsFrame } from '@/components/settings/SettingsFrame'
@@ -27,7 +26,6 @@ export default function GeneralSettings() {
       )}
       {desktop && <EditorSetting />}
       <SoundSettings />
-      <AccountSection />
     </SettingsFrame>
   )
 }

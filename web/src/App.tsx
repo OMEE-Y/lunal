@@ -14,6 +14,7 @@ import GithubCallbackPage from '@/pages/GithubCallbackPage'
 import SlackCallbackPage from '@/pages/SlackCallbackPage'
 import SlackLinkPage from '@/pages/SlackLinkPage'
 import NewTaskPage from '@/pages/NewTaskPage'
+import AccountSettings from '@/pages/settings/AccountSettings'
 import AgentsSettings from '@/pages/settings/AgentsSettings'
 import AppearanceSettings from '@/pages/settings/AppearanceSettings'
 import KeyboardSettings from '@/pages/settings/KeyboardSettings'
@@ -105,6 +106,7 @@ export default function App() {
         <Route path="/agents" element={<AgentsSettings />} />
         <Route path="/sandboxes" element={<SandboxesSettings />} />
         <Route path="/settings" element={<GeneralSettings />} />
+        <Route path="/settings/account" element={<AccountSettings />} />
         <Route path="/settings/appearance" element={<AppearanceSettings />} />
         <Route path="/settings/keyboard" element={<KeyboardSettings />} />
         <Route path="/settings/plan" element={<PlanSettings />} />

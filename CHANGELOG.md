@@ -9,6 +9,7 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## Unreleased
 
+- Settings → **Account**: change your name, picture, email and password. Deleting your account is there now too.
 - What's new shows as a small card in the corner of the web app, once in a while and gone for good when you close it. First up: Lunal on iPhone, with a code to scan.
 - New sandbox provider: Cubicle. Its sandboxes are virtual machines in Europe with Docker inside, which pause with their memory when idle and resume on use. Sizes your plan doesn't include are locked.
 - The web app makes a sound when an agent is done (a ting), and another when it needs your input (a double ting), for any of your threads and also while you're on another browser tab. Settings → General → **Agent sounds** turns it off.
