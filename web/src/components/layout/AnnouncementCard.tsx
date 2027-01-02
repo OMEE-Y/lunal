@@ -12,8 +12,8 @@ import { ANNOUNCEMENTS, currentDevice, isSettled, liveAnnouncements, pickAnnounc
 /** On screen this long, it was seen. */
 const SEEN_MS = 1000
 
-/** Onboarding has the screen to itself, and a task's message box is where the card would be. */
-const keptClear = (pathname: string) => /^\/(onboarding$|tasks\/(?!new$))/.test(pathname)
+/** Where the app opens. Elsewhere it would cover something: a task's message box, a settings page's buttons and Save bar. */
+const PAGE = '/tasks/new'
 
 /**
  * What's new, in the corner (lib/announcements.ts has the cards and who gets
@@ -45,7 +45,7 @@ export default function AnnouncementCard() {
   const [scanning, setScanning] = useState(false)
 
   const settled = !!shown && !shown.preview && isSettled(views.data?.find((view) => view.announcementId === shown.card.id))
-  const visible = !!shown && (!settled || scanning) && !keptClear(pathname)
+  const visible = !!shown && (!settled || scanning) && pathname === PAGE
   const counts = visible && !shown.preview
   const id = shown?.card.id
 
