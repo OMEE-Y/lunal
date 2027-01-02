@@ -84,14 +84,21 @@ const previewLabel = (hostHeader: string | undefined): Preview | null => {
 
 const sandboxes = new Map<string, { touch: () => void; expires: number }>()
 
-/** Makes sure the sandbox is awake with its daemon connected; counts as use. False if it's gone. */
+/** Has the next request for the sandbox's previews or desktop look it and its owner up again. */
+export const forgetPreviews = (sandboxId: string) => void sandboxes.delete(sandboxId)
+
+/** Makes sure the sandbox is awake with its daemon connected; counts as use. False if it's gone, or its owner is blocked. */
 const reach = async (sandboxId: string) => {
   const cached = sandboxes.get(sandboxId)
   if (cached && cached.expires > Date.now() && daemonStatus(sandboxId).connected) {
     cached.touch()
     return true
   }
-  const sandbox = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { userId: true, status: true } })
+  // A link to a preview or the desktop carries no sign-in, so a block is checked here.
+  const sandbox = await prisma.sandbox.findUnique({
+    where: { id: sandboxId, user: { blocked: false } },
+    select: { userId: true, status: true },
+  })
   if (!sandbox || sandbox.status === 'TERMINATED' || sandbox.status === 'ERROR') return false
   await withSandboxAwake(sandbox.userId, sandboxId, 60_000, () => ensureDaemon(sandbox.userId, sandboxId))
   const touch = await sandboxToucher(sandbox.userId, sandboxId)
