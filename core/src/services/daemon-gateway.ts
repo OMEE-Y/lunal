@@ -354,6 +354,18 @@ export const waitForDaemon = (sandboxId: string, timeoutMs: number) =>
   })
 
 /**
+ * Calls a listener with what a daemon sent. They're called from its socket,
+ * where nothing would catch one that throws: that ends here, not core.
+ */
+const tell = (sandboxId: string, event: string, listener: () => void) => {
+  try {
+    listener()
+  } catch (error) {
+    console.error('[daemon] event not handled', sandboxId, event, error)
+  }
+}
+
+/**
  * Follows one daemon connection: its events, and its end. Returns a function
  * that stops listening. Something opened through a connection (a terminal)
  * goes with it, so the listener ends when that connection does.
@@ -361,11 +373,11 @@ export const waitForDaemon = (sandboxId: string, timeoutMs: number) =>
 export const followDaemon = (sandboxId: string, listeners: { onEvent(event: string, data: unknown): void; onDisconnect(): void }) => {
   const socket = connections.get(sandboxId)?.socket
   let stopped = false
-  const onEvent = (event: string, data: unknown) => listeners.onEvent(event, data)
+  const onEvent = (event: string, data: unknown) => tell(sandboxId, event, () => listeners.onEvent(event, data))
   const onDisconnect = (closed: WebSocket) => {
     if (stopped || closed !== socket) return
     stop()
-    listeners.onDisconnect()
+    tell(sandboxId, 'disconnect', () => listeners.onDisconnect())
   }
   const stop = () => {
     stopped = true
@@ -385,7 +397,7 @@ export const followDaemon = (sandboxId: string, listeners: { onEvent(event: stri
 
 /** Listens for one event from every sandbox's daemon, for as long as core runs. Its data comes from inside a sandbox: check it. */
 export const onDaemonEvent = (event: DaemonEvent, listener: (sandboxId: string, data: unknown) => void) => {
-  bus.on(`any:${event}`, listener)
+  bus.on(`any:${event}`, (sandboxId: string, data: unknown) => tell(sandboxId, event, () => listener(sandboxId, data)))
 }
 
 /** Drops the sandbox's daemon, if connected: its sandbox has ended, or its tokens were revoked. The daemon exits. */
