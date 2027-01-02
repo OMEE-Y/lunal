@@ -1,16 +1,18 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { IconReload, IconTerminal } from '@/icons'
 import { PanelBar, PanelStart, type PanelTabsState } from '@/components/tasks/PanelBar'
 import PanelNote from '@/components/tasks/PanelNote'
 import { FileTree } from '@/components/tasks/FileEditor'
 import SearchPanel from '@/components/tasks/SearchPanel'
+import SidebarResizer from '@/components/tasks/SidebarResizer'
 import { IconButton } from '@/components/ui/Button'
 import { cx } from '@/components/ui/cx'
 import { Loading } from '@/components/ui/Spinner'
 import type { OpenOptions } from '@/hooks/useEditorTabs'
 import type { SavedTerminals, SidebarTab } from '@/lib/taskLayout'
 import { parseTarget } from '@/lib/gitStatus'
+import { FILE_LIST } from '@/lib/sidebarWidth'
 import { listsFiles, type PanelTool } from '@/lib/taskPanel'
 import { taskFilesKey, taskGitKey, type Task } from '@/hooks/useTasks'
 
@@ -74,6 +76,7 @@ export default function TaskSidebar({
   const queryClient = useQueryClient()
   const listShown = listsFiles(tool) || tool === 'terminal'
   const beside = split && listsFiles(tool)
+  const [listWidth, setListWidth] = useState(FILE_LIST.read)
   /** Bumped to reconnect the terminals (their shells keep running). */
   const [terminalKey, setTerminalKey] = useState(0)
   /** The file (or diff) open in the editor. */
@@ -125,11 +128,14 @@ export default function TaskSidebar({
       <div className="flex min-h-0 flex-1">
         <div
           className={cx(
-            'min-h-0 min-w-0 flex-col',
+            'relative min-h-0 min-w-0 flex-col',
             listShown ? 'flex' : 'hidden',
-            beside ? 'w-60 shrink-0 border-r border-border' : 'flex-1',
+            beside ? 'w-[min(var(--sidebar-width),calc(100%-360px))] shrink-0 border-r border-border' : 'flex-1',
           )}
+          style={{ '--sidebar-width': `${listWidth}px` } as CSSProperties}
+          data-sidebar-width
         >
+          {beside && <SidebarResizer width={listWidth} onResize={setListWidth} edge="right" limits={FILE_LIST} label="Resize list" />}
           {(['files', 'changes'] as const)
             .filter((mode) => bar.tabs.includes(mode))
             .map((mode) => (

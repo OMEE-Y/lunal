@@ -42,6 +42,14 @@ export const TASK_SIDEBAR = sidebarWidth({
 })
 export const readSidebarWidth = TASK_SIDEBAR.read
 
+/** The file list beside the editor in the task's panel. The panel also keeps 360px for the editor. */
+export const FILE_LIST = sidebarWidth({
+  key: 'task-list-width',
+  min: 320,
+  initial: 320,
+  max: () => window.innerWidth * 0.5,
+})
+
 /** The main (and settings) sidebar. The shell also keeps it under 40% of the window as that narrows. */
 export const MAIN_SIDEBAR = sidebarWidth({
   key: 'main-sidebar-width',
