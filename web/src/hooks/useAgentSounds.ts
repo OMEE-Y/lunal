@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { listenForAlerts } from '@/lib/agentAlerts'
+import { agentSoundsOn } from '@/lib/agentSounds'
 import { ting, unlockTing } from '@/lib/ting'
 
 const GESTURES = ['pointerup', 'keydown'] as const
@@ -19,7 +20,10 @@ export const useAgentSounds = () => {
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return
       for (const type of GESTURES) window.removeEventListener(type, start, true)
       void unlockTing().catch(() => {})
-      const listen = () => listenForAlerts(({ kind }) => void ting(kind === 'input' ? 2 : 1).catch(() => {}), signal)
+      const listen = () =>
+        listenForAlerts(({ kind }) => {
+          if (agentSoundsOn()) void ting(kind === 'input' ? 2 : 1).catch(() => {})
+        }, signal)
       // No locks on a plain http address (some self-hosted apps): every tab rings.
       if (navigator.locks) navigator.locks.request('lunal.agent-sounds', { signal }, listen).catch(() => {})
       else void listen()
